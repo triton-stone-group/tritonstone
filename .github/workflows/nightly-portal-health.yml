@@ -1,0 +1,148 @@
+name: Nightly portal health
+on:
+  schedule:
+    - cron: '15 3 * * *'
+      timezone: America/New_York
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/nightly-portal-health.yml'
+
+permissions: {}
+
+concurrency:
+  group: nightly-portal-health
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Run portal regression tests
+        run: node --test tests/*.test.mjs
+
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PORTAL_URL: https://triton-stone-group.github.io/tritonstone/
+      PORTAL_tasks/ devices/ rock-it-demo.html: 'ROUTES'
+    steps:
+      - name: Install Chromium and Playwright
+        run: |
+          npm install --no-save --no-package-lock playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Check live pages, internal links and mobile layout
+        run: |
+          node <<'JS'
+          const { chromium } = require('playwright');
+
+          async function checkPortal() {
+            const base = new URL(process.env.PORTAL_URL);
+            const routes = ['.', ...process.env.PORTAL_ROUTES.split(' ')];
+            const failures = new Set();
+            const internal = (url) => url.origin === base.origin && url.pathname.startsWith(base.pathname);
+            const browser = await chromium.launch();
+            try {
+              const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+              await context.route('**/*', async (route) => {
+                const req = route.request();
+                const url = new URL(req.url());
+                if (internal(url) && ['GET', 'HEAD'].includes(req.method())) {
+                  await route.continue();
+                } else {
+                  await route.abort();
+                }
+              });
+              const page = await context.newPage();
+              const links = new Set();
+              for (const route of routes) {
+                const target = new URL(route, base);
+                try {
+                  const response = await page.goto(target.href, { waitUntil: 'load', timeout: 30000 });
+                  if (!response?.ok() || !internal(new URL(page.url()))) {
+                    failures.add('Page unavailable: ' + target.pathname);
+                    continue;
+                  }
+                  const layout = await page.evaluate(() => ({
+                    viewport: document.querySelector('meta[name="viewport"]')?.content,
+                    contentWidth: document.documentElement.scrollWidth,
+                  }));
+                  if (!layout.viewport?.includes('width=device-width') || layout.contentWidth > 392) {
+                    failures.add('Mobile layout at 390px: ' + target.pathname + ' (width ' + layout.contentWidth + 'px)');
+                  }
+                  for (const href of await page.locator('a[href]').evaluateAll((anchors) => anchors.map((a) => a.href))) {
+                    const link = new URL(href, target);
+                    if (internal(link) && !link.search) {
+                      link.hash = '';
+                      links.add(link.href);
+                    }
+                  }
+                } catch (error) {
+                  failures.add('Page check failed: ' + target.pathname + ' (' + error.name + ')');
+                }
+              }
+              const pending = [...links];
+              async function checkLinks() {
+                while (pending.length) {
+                  const link = pending.pop();
+                  try {
+                    const response = await context.request.get(link, { timeout: 15000, maxRedirects: 0, maxRetries: 1 });
+                    const status = response.status();
+                    const location = response.headers().location;
+                    const redirect = location && new URL(location, link);
+                    await response.dispose();
+                    if (!(status >= 200 && status < 300) && !(status >= 300 && status < 400 && redirect && internal(redirect))) {
+                      failures.add('Internal link HTTP ' + status + ': ' + new URL(link).pathname);
+                    }
+                  } catch (error) {
+                    failures.add('Internal link check failed: ' + new URL(link).pathname + ' (' + error.name + ')');
+                  }
+                }
+              }
+              await Promise.all(Array.from({ length: 6 }, checkLinks));
+              console.log('Checked %d live pages and %d internal links.', routes.length, links.size);
+              for (const failure of failures) console.error(failure);
+              if (failures.size) process.exitCode = 1;
+            } finally {
+              await browser.close();
+            }
+          }
+
+          checkPortal().catch((error) => {
+            console.error(error);
+            process.exitCode = 1;
+          });
+          JS
+
+  automation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check recent scheduled and deployment workflows
+        run: |
+          set -euo pipefail
+          since=$(date -u -d '48 hours ago' '+%Y-%m-%dT%H:%M:%SZ')
+          {
+            for trigger in schedule workflow_run push; do
+              gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/actions/runs" \
+                -f branch="$GITHUB_REF_NAME" -f status=completed -f event="$trigger" \
+                -f "created=>=$since" -F per_page=100 --jq '.workflow_runs[]'
+            done
+          } | jq -s '
+            map(select(.path != ".github/workflows/nightly-portal-health.yml"))
+            | group_by(.workflow_id) | map(max_by(.created_at))
+          ' > "$RUNNER_TEMP/portal-workflows.json"
+          jq -r '.[] | [.name, .conclusion, .html_url] | @tsv' "$RUNNER_TEMP/portal-workflows.json"
+          jq -e 'all(.[]; .conclusion | IN("success", "skipped", "neutral", "cancelled"))' "$RUNNER_TEMP/portal-workflows.json"
