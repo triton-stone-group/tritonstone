@@ -29,7 +29,7 @@ jobs:
         run: node --test tests/*.test.mjs
 
   live:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       PORTAL_URL: https://triton-stone-group.github.io/tritonstone/
@@ -141,7 +141,7 @@ jobs:
                 -f "created=>=$since" -F per_page=100 --jq '.workflow_runs[]'
             done
           } | jq -s '
-            map(select(.path != ".github/workflows/nightly-portal-health.yml"))
+            map(select(.name != "Nightly portal health"))
             | group_by(.workflow_id) | map(max_by(.created_at))
           ' > "$RUNNER_TEMP/portal-workflows.json"
           jq -r '.[] | [.name, .conclusion, .html_url] | @tsv' "$RUNNER_TEMP/portal-workflows.json"
