@@ -336,7 +336,9 @@ export async function mountContractWorkspace(view,{signal,account,isCurrent,getS
   return scope;
  }
  function pump(){
-  if(!alive()||!runReady||loading)return;
+  if(!alive()||!runReady)return;
+  const browsingVendor=mode==='vendors'&&!!vendor.value;
+  if(loading&&!browsingVendor)return;
   const plan=currentPlan(),scope=candidates(plan),chosen=files.get(selectedId);
   const target=(mode==='deadlines'||mode==='readiness')?docs():mode==='vendors'&&vendor.value?scope:searchTarget(plan,scope);
   const todo=[...new Map([...(chosen?[chosen]:[]),...target].map(f=>[f.id,f])).values()].filter(f=>f.state==='Not indexed'&&!attempted.has(f.id)&&!active.has(f.id));
@@ -498,7 +500,7 @@ export async function mountContractWorkspace(view,{signal,account,isCurrent,getS
       if(values.length){add(box,'p',values.join(' / '));if(values.length>1)add(box,'small','Multiple values — verify controlling term.','ci-meta');}
       const details=add(box,'details');add(details,'summary',item.items.length+' supporting reference'+(item.items.length===1?'':'s'));
       for(const {f:source,hit,value} of item.items){add(details,'p',hit.text);button(details,'Read source · '+hit.ref,()=>preview(source,hit),'ct-textlink')}
-     }else add(box,'p',['Reading','Not indexed'].includes(f.state)?'Reading document…':f.state==='Unsupported'||f.state==='Review'?'Original review required':'Not found in readable text');
+     }else add(box,'p',f.state==='Not indexed'?'Waiting to read document…':f.state==='Reading'?'Reading document…':f.state==='Unsupported'||f.state==='Review'?'Original review required':'Not found in readable text');
     }
     for(const item of computedNoticeDates([f])){
      const box=add(attr,'article','','ci-attribute');add(box,'h3','Calculated notice deadline');add(box,'p',item.date+' · '+item.noticeDays+' calendar days before stated expiration');add(box,'small','Verify controlling agreement and renewal cycle before relying on this date.','ci-meta');button(box,'Notice clause',()=>preview(f,item.hit),'ct-textlink');button(box,'Expiration clause',()=>preview(f,item.basis),'ct-textlink');
@@ -628,7 +630,13 @@ export async function mountContractWorkspace(view,{signal,account,isCurrent,getS
  try{
   token=await getSharePointToken(interactive);const info=await get('/sites/tritonstonela.sharepoint.com:/sites/IT');drive='/drives/'+(await get('/sites/'+info.id+'/drive')).id;
   await list(drive+'/root/children'+fields,f=>{if(!f.folder||/contract|adcom|agcon|at&t|bluenote|camera|compucom|fusion|nexustek|nextiva|appdirect|sangoma|nu technology|old device|ringcentral|rock[- ]it|sps|zold aged|vendor|lease|agreement/i.test(f.name))collect(f)});
-  while(queue.length&&alive()){const ids=queue.splice(0,4);await Promise.all(ids.map(async id=>{try{await list(drive+'/items/'+id+'/children'+fields,collect)}catch{missed++}}));draw();if(q.value)runReady=true}
+  while(queue.length&&alive()){
+   const ids=queue.splice(0,4);
+   await Promise.all(ids.map(async id=>{
+    try{await list(drive+'/items/'+id+'/children'+fields,collect)}catch{missed++}
+    if(alive()){scheduleDraw();pump()}
+   }));
+  }
   if(!alive())return;loading=false;runReady=true;draw();pump();
  }catch(err){
   if(!alive())return;loading=false;overview.hidden=true;layout.hidden=true;filters.hidden=true;progress.textContent='Unable to read the IT library. Connect your authorized Triton Microsoft account.';
