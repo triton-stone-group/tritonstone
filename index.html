@@ -3269,7 +3269,7 @@ function render() {
     const signal=resourceRequest.signal;
     if(new URLSearchParams(location.search).get('section')==='inventory'){
       const back=node('button','← Admin Center','records-hub-back');back.onclick=()=>go('Admin Center');view.append(back);
-      import(new URL('inventory/dashboard.mjs?v=branchsort261218',portalRoot)).then(({mountInventoryCalendarAdmin})=>{
+      import(new URL('inventory/dashboard.mjs?v=calendar-year-default261220',portalRoot)).then(({mountInventoryCalendarAdmin})=>{
         if(!signal.aborted&&microsoftAccount?.username?.toLowerCase()==='thumphrey@tritonstone.com')mountInventoryCalendarAdmin(view,signal,portalRoot,{getReadToken:getSharePointToken,onViewChange:saveInventoryView,getWriteToken:async()=>{if(microsoftAccount?.username?.toLowerCase()!=='thumphrey@tritonstone.com')throw Error('Admin access required.');return getWorkbookWriteToken();}});
       }).catch(()=>{if(!signal.aborted)view.append(node('p','Inventory administration could not load. Refresh the portal to retry.'));});
     }else{
@@ -3322,7 +3322,7 @@ function render() {
   }
   else if(current==='Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('inventory/dashboard.mjs?v=branchsort261218', portalRoot))
+    import(new URL('inventory/dashboard.mjs?v=calendar-year-default261220', portalRoot))
       .then(({mountInventory}) => { if (!signal.aborted) return mountInventory(view, signal, operationsToken, portalRoot, {getReadToken:getSharePointToken,getWriteToken:getWorkbookWriteToken,onViewChange:saveInventoryView}); })
       .catch(() => { if (!signal.aborted) view.append(node('p', 'Inventory comparison could not load.')); });
   }

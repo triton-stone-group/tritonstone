@@ -569,11 +569,21 @@ export async function mountInventory(view, signal, getToken, root, shared) {
   show(choices.find(([label])=>label===requested)?.[1]||calendar);
 }
 
+export function inventoryCalendarYears(search, currentYear=new Date().getFullYear()){
+  const min=2022;
+  // Open the active year, but keep next year available for planning and imports.
+  const defaultYear=Math.max(2027,currentYear);
+  const max=Math.max(defaultYear,currentYear+1);
+  const requested=Number(new URLSearchParams(search).get('invYear'));
+  const selected=Number.isInteger(requested)&&requested>=min&&requested<=max?requested:defaultYear;
+  return {min,max,selected};
+}
+
 function setupCalendar(calendar,signal,root,shared,adminMode=false){
     const label=el('label','Year ','ic-year-picker'),years=el('select');years.setAttribute('aria-label','Calendar year');
-    const max=Math.max(2027,new Date().getFullYear()+1);
-    for(let year=max;year>=2022;year--){const option=el('option',String(year));years.append(option)}
-    const requested=Number(new URLSearchParams(location.search).get('invYear'));years.value=String(Number.isInteger(requested)&&requested>=2022&&requested<=max?requested:max);label.append(years);const content=el('div');calendar.append(label,content);
+    const {min,max,selected}=inventoryCalendarYears(location.search);
+    for(let year=max;year>=min;year--){const option=el('option',String(year));years.append(option)}
+    years.value=String(selected);label.append(years);const content=el('div');calendar.append(label,content);
     let controller;
     const load=async()=>{if(controller)controller.abort();controller=new AbortController();const sub=controller.signal;const year=Number(years.value);calendar.insertBefore(label,content);content.replaceChildren();try{const {mountCalendar}=await import(new URL('inventory/calendar.mjs?v=coverage261218',root));if(!sub.aborted&&!signal.aborted)await mountCalendar(content,{...shared,year,signal:sub,yearPicker:label,adminMode});}catch(error){if(!sub.aborted&&!signal.aborted){calendar.insertBefore(label,content);content.append(el('p','Calendar is temporarily unavailable.'));}}};
     signal.addEventListener('abort',()=>controller?.abort(),{once:true});years.onchange=()=>{shared.onViewChange?.({invYear:years.value});void load();};void load();
