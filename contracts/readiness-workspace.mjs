@@ -31,7 +31,15 @@ function reviewTerms(f){
    if(/beginning (?:from|on) (?:the )?effective date/i.test(t))fromEffective=hit
   }
   if(/(?:automatic(?:ally)? renew|renew(?:s|ed)? automatically|non[- ]?renewal|notice of (?:intent (?:not )?to renew|cancellation)|notice.{0,95}(?:expir|renew|end of (?:the )?term)|(?:expir|renew).{0,95}notice)/i.test(t))record('Renewal or notice clause',t,hit);
-  if(/will not be charged.{0,90}recurring monthly charge|months? of monthly recurring charges.{0,80}credit/i.test(t))record('Billing credit',t,hit);
+  const recurringTotal=t.match(/\bmonthly recurring total\s*:?\s*(\$[\d,]+\.\d{2})\b/i);
+  if(recurringTotal)record('Quoted monthly total',recurringTotal[1]+' per month as quoted',hit);
+  const waiver=t.match(/\bwill not be charged\b.{0,100}\brecurring monthly charge\b.{0,100}\bfollowing month\(s\) of the term:\s*((?:month \d{1,2}(?:, and | and |, )?)+)(?=\s*(?:[.;]|$))/i);
+  if(waiver){
+   const months=[...waiver[1].matchAll(/\bmonth (\d{1,2})\b/gi)].map(m=>Number(m[1]));
+   if(months.length>1&&months.every((month,index)=>month===months[0]+index)){
+    record('Billing credit','Recurring monthly charge waived in months '+months[0]+'–'+months.at(-1),hit);
+   }
+  }
   if(/(?:subject to|governed by).{0,85}master service[s]? agreement/i.test(t))record('Governing terms',t,hit);
  }
  for(const page of f.pages){
@@ -261,7 +269,7 @@ export async function mountContractWorkspace(view,{signal,account,isCurrent,getS
  function displayTerms(parent,f){
   for(const row of reviewTerms(f)){
    const box=add(parent,'article','','ci-attribute');box.style.overflowWrap='anywhere';
-   add(box,'h3',row.label);add(box,'p',row.value);button(box,row.hit.ref,()=>preview(f,row.hit),'ct-textlink')
+   add(box,'h3',row.label);add(box,'p',row.value);button(box,'Source · '+row.hit.ref.split(' · ')[0],()=>preview(f,row.hit),'ct-textlink')
   }
  }
  const docs=()=>[...files.values()];
@@ -497,9 +505,15 @@ export async function mountContractWorkspace(view,{signal,account,isCurrent,getS
      const box=add(attr,'article','','ci-attribute');add(box,'h3',item.label);
      if(item.items.length){
       const values=[...new Set(item.items.map(x=>x.value).filter(Boolean))];
-      if(values.length){add(box,'p',values.join(' / '));if(values.length>1)add(box,'small','Multiple values — verify controlling term.','ci-meta');}
-      const details=add(box,'details');add(details,'summary',item.items.length+' supporting reference'+(item.items.length===1?'':'s'));
-      for(const {f:source,hit,value} of item.items){add(details,'p',hit.text);button(details,'Read source · '+hit.ref,()=>preview(source,hit),'ct-textlink')}
+      const first=item.items[0];
+      add(box,'p',values.length===1?values[0]:values.length>1?'Multiple values found':item.label==='Contract duration'&&reviewTerms(f).some(row=>row.label==='Term')?reviewTerms(f).filter(row=>row.label==='Term').map(row=>row.value).join(' / '):'See source for exact terms');
+      button(box,'Source · '+first.hit.ref.split(' · ')[0],()=>preview(first.f,first.hit),'ct-textlink');
+      const details=add(box,'details');add(details,'summary','View supporting clauses');
+      details.addEventListener('toggle',()=>{
+       if(!details.open||details.childElementCount>1)return;
+       for(const {f:source,hit} of item.items){add(details,'p',hit.text);button(details,'Read source · '+hit.ref,()=>preview(source,hit),'ct-textlink')}
+      });
+
      }else add(box,'p',f.state==='Not indexed'?'Waiting to read document…':f.state==='Reading'?'Reading document…':f.state==='Unsupported'||f.state==='Review'?'Original review required':'Not found in readable text');
     }
     for(const item of computedNoticeDates([f])){
