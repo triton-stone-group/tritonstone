@@ -1727,7 +1727,7 @@ async function renderContracts(view,signal,interactive=false){
  const account=microsoftAccount;
  const loading=node('div','Opening Contract Management…','module-documents');view.replaceChildren(loading);
  try{
-  const {mountContractWorkspace}=await import(new URL('contracts/readiness-workspace.mjs?v=contract-source-261219',portalRoot));
+  const {mountContractWorkspace}=await import(new URL('contracts/readiness-workspace.mjs?v=vendor-index-261220',portalRoot));
   if(signal.aborted||account!==microsoftAccount)return;
   await mountContractWorkspace(view,{signal,account,isCurrent:()=>account===microsoftAccount,getSharePointToken,getWorkbookWriteToken,portalRoot,initialQuery:portalQueryFor('Contract Management'),onRefresh:()=>render(),cache:contractTextCache,pdfPageLines,readPdfPage,appendHighlights,interactive});
  }catch(err){if(!signal.aborted){loading.textContent='Contract Management could not load. Refresh the portal and try again.';if(!loading.isConnected)view.replaceChildren(loading);console.error('Contract workspace load failed',err)}}
