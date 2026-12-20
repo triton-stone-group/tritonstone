@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 20
     env:
       PORTAL_URL: https://triton-stone-group.github.io/tritonstone/
-      PORTAL_tasks/ devices/ rock-it-demo.html: 'ROUTES'
+      PORTAL_ROUTES: 'tasks/ devices/ rock-it-demo.html'
     steps:
       - name: Install Chromium and Playwright
         run: |
