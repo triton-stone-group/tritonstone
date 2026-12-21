@@ -569,11 +569,13 @@ export async function mountInventory(view, signal, getToken, root, shared) {
   show(choices.find(([label])=>label===requested)?.[1]||calendar);
 }
 
-export function inventoryCalendarYears(search, currentYear=new Date().getFullYear()){
+export function inventoryCalendarYears(search, date=new Date(), adminMode=false){
   const min=2022;
-  // Open the active year, but keep next year available for planning and imports.
+  const currentYear=date.getFullYear();
   const defaultYear=Math.max(2027,currentYear);
-  const max=Math.max(defaultYear,currentYear+1);
+  // Admins can prepare next year's calendar early; the regular view waits until December.
+  const showNextYear=adminMode||date.getMonth()===11;
+  const max=Math.max(defaultYear,currentYear+(showNextYear?1:0));
   const requested=Number(new URLSearchParams(search).get('invYear'));
   const selected=Number.isInteger(requested)&&requested>=min&&requested<=max?requested:defaultYear;
   return {min,max,selected};
@@ -581,7 +583,7 @@ export function inventoryCalendarYears(search, currentYear=new Date().getFullYea
 
 function setupCalendar(calendar,signal,root,shared,adminMode=false){
     const label=el('label','Year ','ic-year-picker'),years=el('select');years.setAttribute('aria-label','Calendar year');
-    const {min,max,selected}=inventoryCalendarYears(location.search);
+    const {min,max,selected}=inventoryCalendarYears(location.search,new Date(),adminMode);
     for(let year=max;year>=min;year--){const option=el('option',String(year));years.append(option)}
     years.value=String(selected);label.append(years);const content=el('div');calendar.append(label,content);
     let controller;
