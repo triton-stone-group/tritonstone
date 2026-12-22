@@ -52,6 +52,13 @@ const styles = `
 .hr-vision .hr-vision-status{font-size:.78rem!important;color:#c4dcf1;margin-top:11px!important;overflow-wrap:anywhere}
 .hr-vision--playing .hr-vision-layout{display:flex;flex-direction:column-reverse;align-items:stretch}
 .hr-vision--full .hr-vision-copy{width:100%}
+.hr-vision dialog.hr-vision-cinema{position:fixed!important;inset:0!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;max-width:none!important;max-height:none!important;width:100vw!important;height:100dvh!important;background:#000!important;overflow:hidden!important;color:#fff!important}
+.hr-vision dialog.hr-vision-cinema:not([open]){display:none!important}
+.hr-vision dialog.hr-vision-cinema[open]{display:grid!important;place-items:center}
+.hr-vision-cinema::backdrop{background:#000}
+.hr-vision .hr-vision-cinema video{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:contain;aspect-ratio:auto}
+.hr-vision .hr-vision-cinema-close{position:absolute!important;z-index:3;top:18px;right:18px;width:46px;height:46px;padding:0!important;display:grid;place-items:center;font:400 28px/1 system-ui,sans-serif;color:white;background:#142e48d9;border:1px solid #9bc4ec99;border-radius:50%;cursor:pointer}
+.hr-vision .hr-vision-cinema-close:hover,.hr-vision .hr-vision-cinema-close:focus-visible{background:#2468a9;outline:2px solid #80d9ff}
 @media(max-width:1050px){.hr-insights .ix-hero.ix-hero--vision{grid-template-columns:minmax(0,1fr) minmax(230px,290px);gap:18px}}
 @media(max-width:820px){.hr-insights .ix-hero.ix-hero--vision{grid-template-columns:minmax(0,1fr);gap:15px;padding:22px}.hr-vision--overview{max-width:500px;margin:0 auto}.hr-vision--full .hr-vision-layout{padding:14px}.hr-vision .hr-vision-heading{font-size:1.25rem}}
 `;
@@ -79,6 +86,11 @@ export function mountHRVision(view, {signal, overview = false}) {
   video.preload='metadata'; video.poster=poster; video.src=movie; video.hidden=true;
   video.setAttribute('aria-label','Triton HR executive vision demonstration narrated by Andrew');
   media.append(cover,video); layout.append(media);
+  const cinema=make('dialog','hr-vision-cinema');
+  cinema.setAttribute('aria-label','HR Possibilities video');
+  const close=make('button','hr-vision-cinema-close','×');close.type='button';close.setAttribute('aria-label','Close video');close.title='Close video (Esc)';
+  close.onclick=showPoster;cinema.append(close);panel.append(cinema);
+  cinema.addEventListener('close',()=>{if(video.parentNode===cinema)showPoster();});
   let primary,secondary,status;
   if(!overview){
     const copy=make('div','hr-vision-copy');
@@ -98,7 +110,12 @@ export function mountHRVision(view, {signal, overview = false}) {
     else if(video.webkitEnterFullscreen)try{video.webkitEnterFullscreen()}catch{}
   }
   function showPoster(){
-    video.pause();video.hidden=true;cover.hidden=false;panel.classList.remove('hr-vision--playing');
+    video.pause();
+    if(document.fullscreenElement===video)document.exitFullscreen().catch(()=>{});
+    if(cinema.open)cinema.close();
+    if(video.parentNode!==media)media.append(video);
+    video.hidden=true;cover.hidden=false;panel.classList.remove('hr-vision--playing');
+    if(!signal.aborted)cover.focus({preventScroll:true});
     if(primary){primary.textContent='Watch demonstration';primary.onclick=play;secondary.hidden=true;}
   }
   function play(){
@@ -107,14 +124,18 @@ export function mountHRVision(view, {signal, overview = false}) {
     if(primary){primary.textContent='Back to cover';primary.onclick=showPoster;secondary.hidden=false;}
     if(status)status.hidden=true;
     if(video.error){video.load();}
+    if(overview&&typeof cinema.showModal==='function'&&!cinema.open){
+      try{cinema.append(video);cinema.showModal();}catch{media.append(video);}
+    }
+    const playback=video.play();
     if(overview)fullscreen();
-    video.play().catch(()=>{
+    playback.catch(()=>{
       if(status){status.hidden=false;status.textContent='Press Play in the video controls to begin.';}
       if(video.error){if(document.fullscreenElement===video)document.exitFullscreen().catch(()=>{});showPoster();window.alert('The video could not load. Please refresh the portal and try again.');}
     });
   }
   cover.onclick=play;
   video.addEventListener('ended',()=>{if(document.fullscreenElement===video)document.exitFullscreen().catch(()=>{});video.currentTime=0;showPoster();cover.focus({preventScroll:true});});
-  signal.addEventListener('abort',()=>{video.pause();video.removeAttribute('src');video.load();},{once:true});
+  signal.addEventListener('abort',()=>{showPoster();video.removeAttribute('src');video.load();},{once:true});
   return panel;
 }
