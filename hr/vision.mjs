@@ -1,4 +1,8 @@
 const movie = new URL('./vision.mp4?v=andrew261222', import.meta.url).href;
+// The real-data review is stored only in the signed-in user's work OneDrive.
+const privateReviewName = 'Triton-HR-Possibilities-Internal-Review.mp4';
+const privateReviewEndpoint = 'https://graph.microsoft.com/v1.0/me/drive/root:/' +
+  ['Triton Management Portal',privateReviewName].map(encodeURIComponent).join('/');
 const poster = new URL('./vision-cover.jpg', import.meta.url).href;
 const styles = `
 .hr-vision{position:relative;color:#f4f8ff;max-width:1220px;margin:18px auto 24px;min-width:0;border:1px solid #466589;border-radius:16px;background:linear-gradient(130deg,#132947,#1c365c);overflow:hidden;box-shadow:0 12px 30px #09192b30}
@@ -68,7 +72,7 @@ const make = (tag, name='', text='') => {
   if(text) element.textContent = text;
   return element;
 };
-export function mountHRVision(view, {signal, overview = false}) {
+export function mountHRVision(view, {signal, overview = false, getToken}) {
   if(signal.aborted) return;
   const panel=make('section','hr-vision '+(overview?'hr-vision--overview':'hr-vision--full'));
   panel.setAttribute('aria-label','Triton HR executive vision demonstration');
@@ -91,26 +95,81 @@ export function mountHRVision(view, {signal, overview = false}) {
   const close=make('button','hr-vision-cinema-close','×');close.type='button';close.setAttribute('aria-label','Close video');close.title='Close video (Esc)';
   close.onclick=showPoster;cinema.append(close);panel.append(cinema);
   cinema.addEventListener('close',()=>{if(video.parentNode===cinema)showPoster();});
-  let primary,secondary,status;
+  let primary,secondary,status,meta,privateUpload;
+  let isPrivate = false, checking = false, playbackRequested = false;
   if(!overview){
     const copy=make('div','hr-vision-copy');
     copy.append(make('h1','hr-vision-heading','HR Possibilities'),make('p','','Explore the HR portal, follow the simulated ADP Active Roster transfer, and see how equipment and employee transitions could work together.'));
-    const meta=make('div','hr-vision-meta'); meta.append(make('span','','9:29'),make('span','','1080p HD'),make('span','','Proposed integration · Fictional data'));
+    meta=make('div','hr-vision-meta'); meta.append(make('span','','9:29'),make('span','','1080p HD'),make('span','','Proposed integration · Fictional data'));
     primary=make('button','hr-vision-action','Watch demonstration');primary.type='button';primary.onclick=play;
     secondary=make('button','hr-vision-action','Full screen');secondary.type='button';secondary.hidden=true;secondary.onclick=fullscreen;
     const actions=make('div','hr-vision-actions'); actions.append(primary,secondary);
     status=make('p','hr-vision-status');status.setAttribute('role','status');status.hidden=true;
+    if(typeof getToken==='function'){
+      const picker=make('input');picker.type='file';picker.accept='video/mp4,.mp4';picker.hidden=true;
+      privateUpload=make('button','hr-vision-action','Set private review video');privateUpload.type='button';privateUpload.onclick=()=>picker.click();
+      picker.addEventListener('change',async()=>{
+        const file=picker.files?.[0];picker.value='';if(!file||signal.aborted)return;
+        if(!/\.mp4$/i.test(file.name)||file.size===0||file.size>250*1024*1024){
+          status.hidden=false;status.textContent='Choose an MP4 video smaller than 250 MB.';return;
+        }
+        showPoster();privateUpload.disabled=true;cover.disabled=true;primary.disabled=true;
+        status.hidden=false;status.textContent='Saving to your private work OneDrive…';
+        try{
+          const token=await getToken(true);
+          const response=await fetch(privateReviewEndpoint+':/content',{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'video/mp4'},body:file,signal});
+          if(!response.ok)throw Error('Upload failed ('+response.status+').');
+          const ok=await loadPrivateReview();
+          if(!ok)throw Error('The upload completed but the private playback link could not be retrieved.');
+          status.hidden=false;status.textContent='Private review saved. Click play on HR Overview or here.';
+        }catch(error){
+          if(!signal.aborted){status.hidden=false;status.textContent='Could not set the private review video. '+String(error.message||error);}
+        }finally{if(!signal.aborted){privateUpload.disabled=false;cover.disabled=false;primary.disabled=false;}}
+      });
+      actions.append(privateUpload,picker);
+    }
     copy.append(meta,actions,status);layout.append(copy);
   }
   panel.append(layout);
   const hero=overview?view.querySelector('.ix-hero'):null;
   if(hero){const intro=make('div','hr-vision-hero-copy');intro.append(...hero.childNodes);hero.classList.add('ix-hero--vision');hero.append(intro,panel);}else view.append(panel);
+  async function loadPrivateReview(){
+    if(typeof getToken!=='function'||signal.aborted)return false;
+    try{
+      const token=await getToken(false,false);
+      const response=await fetch(privateReviewEndpoint,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});
+      if(!response.ok)return false;
+      const metadata=await response.json();
+      const url=metadata['@microsoft.graph.downloadUrl'];
+      if(signal.aborted||!metadata.file||metadata.name!==privateReviewName||!metadata.size||typeof url!=='string'||new URL(url).protocol!=='https:')return false;
+      // Signed URL remains in this authenticated session; never persist it.
+      if(playbackRequested&&panel.classList.contains('hr-vision--playing'))return false;
+      video.src=url;video.load();isPrivate=true;
+      panel.dataset.reviewSource='private-onedrive';
+      video.setAttribute('aria-label','Private HR Possibilities internal review narrated by Andrew');
+      cover.title='Play private HR Possibilities review';cover.setAttribute('aria-label','Play HR Possibilities — private internal review');
+      if(meta)meta.replaceChildren(make('span','','1080p HD'),make('span','','Internal review · Private work OneDrive'));
+      return true;
+    }catch(error){return false;}
+  }
+  // Resolve the private version before enabling the cover. On a missing file or
+  // unavailable OneDrive session, continue offering only the existing fictional demo.
+  if(typeof getToken==='function'){
+    checking=true;cover.disabled=true;if(primary)primary.disabled=true;
+    panel.setAttribute('aria-busy','true');
+    const timeout=setTimeout(()=>{if(!signal.aborted){checking=false;cover.disabled=false;if(primary)primary.disabled=false;panel.removeAttribute('aria-busy');}},7000);
+    loadPrivateReview().finally(()=>{
+      clearTimeout(timeout);checking=false;
+      if(!signal.aborted){cover.disabled=false;if(primary)primary.disabled=false;panel.removeAttribute('aria-busy');}
+    });
+    signal.addEventListener('abort',()=>clearTimeout(timeout),{once:true});
+  }
   function fullscreen(){
     if(video.requestFullscreen)video.requestFullscreen().catch(()=>{});
     else if(video.webkitEnterFullscreen)try{video.webkitEnterFullscreen()}catch{}
   }
   function showPoster(){
-    video.pause();
+    playbackRequested=false;video.pause();
     if(document.fullscreenElement===video)document.exitFullscreen().catch(()=>{});
     if(cinema.open)cinema.close();
     if(video.parentNode!==media)media.append(video);
@@ -119,7 +178,8 @@ export function mountHRVision(view, {signal, overview = false}) {
     if(primary){primary.textContent='Watch demonstration';primary.onclick=play;secondary.hidden=true;}
   }
   function play(){
-    if(signal.aborted)return;
+    if(signal.aborted||checking)return;
+    playbackRequested=true;
     cover.hidden=true;video.hidden=false;panel.classList.add('hr-vision--playing');
     if(primary){primary.textContent='Back to cover';primary.onclick=showPoster;secondary.hidden=false;}
     if(status)status.hidden=true;
@@ -131,7 +191,7 @@ export function mountHRVision(view, {signal, overview = false}) {
     if(overview)fullscreen();
     playback.catch(()=>{
       if(status){status.hidden=false;status.textContent='Press Play in the video controls to begin.';}
-      if(video.error){if(document.fullscreenElement===video)document.exitFullscreen().catch(()=>{});showPoster();window.alert('The video could not load. Please refresh the portal and try again.');}
+      if(video.error){if(document.fullscreenElement===video)document.exitFullscreen().catch(()=>{});showPoster();window.alert(isPrivate?'The private review could not load. Please refresh the portal and retry.':'The video could not load. Please refresh the portal and try again.');}
     });
   }
   cover.onclick=play;
