@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TRITON Management Portal</title>
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261218">
 <meta name="apple-mobile-web-app-title" content="Triton">
-<meta name="portal-release" content="portal-hr-vision-20261222-v6"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=asset-audit261222"><style>
+<meta name="portal-release" content="portal-hr-vision-20261222-v6"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=asset-audit261222"><link rel="stylesheet" href="/tritonstone/portal-audit.css"><style>
 :root{color-scheme:dark;--ink:#f4f8ff;--muted:#c6d9f6;--line:#466589;--surface:#1c365c;--canvas:#132747;--charcoal:#162d50;--accent:#2856bd;--rail:232px}
 *{box-sizing:border-box}
 body{margin:0;background:var(--canvas);color:var(--ink);font:1rem/1.5 system-ui,-apple-system,sans-serif}
@@ -884,6 +884,18 @@ function node(tag,text,cls) {
 }
 
 const portalRoot = new URL('/tritonstone/',location.origin);
+const portalAuditReady=import(new URL('portal-audit.mjs',portalRoot)).then(audit=>{
+ audit.configureAudit(()=>microsoftAccount?{id:microsoftAccount.homeAccountId+':'+sessionAbsoluteExpires,getToken:getWorkbookWriteToken}:null);
+ return audit;
+});
+async function portalWriteFetch(input,init,scope,changes){
+ const audit=await portalAuditReady;
+ return audit.makeAuditedFetch(scope||current,changes)(input,init);
+}
+async function auditedRecordsFetch(input,init,scope,before,after){
+ const audit=await portalAuditReady;
+ return audit.makeAuditedFetch(scope,audit.describeRecordChanges(before,after))(input,init);
+}
 
 
 const moduleDocumentFolders = {
@@ -1162,7 +1174,7 @@ async function manageLocations(view,signal,action,id,refreshLocations){
  const download=node('button'),importButton=node('button');
  const dialog=document.createElement('dialog');dialog.className='branch-dialog';view.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  const close=()=>{dialog.close();dialog.replaceChildren();};signal.addEventListener('abort',()=>{if(dialog.open)close();},{once:true});
- async function save(next){const token=await operationsToken(true),latest=await readOperations('Branch Directory',token,signal);if(latest.etag!==etag)throw Error('The directory changed on another device. Refresh before saving.');const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};if(etag)headers['If-Match']=etag;const response=await fetch(operationsEndpoint('Branch Directory')+':/content',{method:'PUT',headers,body:JSON.stringify({records:next}),signal});if(!response.ok)throw Error('Directory could not be saved ('+response.status+').');const meta=await response.json();etag=meta.eTag;records=next;void refreshLocations();}
+ async function save(next){const token=await operationsToken(true),latest=await readOperations('Branch Directory',token,signal);if(latest.etag!==etag)throw Error('The directory changed on another device. Refresh before saving.');const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};if(etag)headers['If-Match']=etag;const response=await auditedRecordsFetch(operationsEndpoint('Branch Directory')+':/content',{method:'PUT',headers,body:JSON.stringify({records:next}),signal},'Branch Directory',latest.records,next);if(!response.ok)throw Error('Directory could not be saved ('+response.status+').');const meta=await response.json();etag=meta.eTag;records=next;void refreshLocations();}
  function editor(r){dialog.replaceChildren(node('h2',r?'Edit branch':'Add branch'));const form=document.createElement('form'),inputs={};for(const key of branchFields){const label=node('label',key),input=document.createElement(['Notes','Address','Regional contacts'].includes(key)?'textarea':'input');input.value=r?val(r,key):key==='Status'?'Active':'';input.name=key;if(key==='Branch')input.required=true;label.append(input);form.append(label);inputs[key]=input;}const message=node('p'),submit=node('button','Save branch','primary');submit.type='submit';const cancel=node('button','Cancel');cancel.type='button';cancel.onclick=close;form.append(message,submit,cancel);if(r){const del=node('button','Delete branch');del.type='button';del.onclick=async()=>{if(del.textContent!=='Confirm delete'){del.textContent='Confirm delete';return;}try{await save(records.filter(x=>x.id!==r.id));close();}catch(e){message.textContent=e.message;}};form.append(del);}form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{const entry={id:r?.id||crypto.randomUUID(),values:Object.fromEntries(branchFields.map(k=>[k,inputs[k].value.trim()])),updatedAt:new Date().toISOString()};await save(r?records.map(x=>x.id===r.id?entry:x):[...records,entry]);close();}catch(e){message.textContent=e.message;submit.disabled=false;}};dialog.append(form);if(!dialog.open)dialog.showModal();}
  importButton.onclick=()=>{dialog.replaceChildren(node('h2','Import directory'));const text=document.createElement('textarea');text.setAttribute('aria-label','Directory JSON');text.rows=12;const note=node('p','Import adds new locations and updates matching IDs. Other locations are retained.'),message=node('p'),apply=node('button','Save imported branches','primary'),cancel=node('button','Cancel');cancel.onclick=close;apply.onclick=async()=>{apply.disabled=true;try{const data=JSON.parse(text.value),incoming=Array.isArray(data)?data:data.records;if(!Array.isArray(incoming)||!incoming.length||incoming.some(r=>!r.id||!r.values?.Branch))throw Error('Use a directory containing branch IDs and names.');const merged=new Map(records.map(r=>[r.id,r]));incoming.forEach(r=>merged.set(r.id,{id:String(r.id),values:Object.fromEntries(branchFields.map(k=>[k,String(r.values[k]||'')])),updatedAt:new Date().toISOString()}));await save([...merged.values()]);close();}catch(e){message.textContent=e.message;apply.disabled=false;}};dialog.append(note,text,message,apply,cancel);dialog.showModal();};
  download.onclick=()=>{const lines=['<!doctype html><meta charset="utf-8"><title>Branch Directory</title><style>body{font:16px system-ui;max-width:900px;margin:40px auto}article{break-inside:avoid;border-bottom:1px solid #aaa;padding:20px}dt{font-weight:bold}dd{margin:0 0 8px;white-space:pre-wrap}</style><h1>Branch Directory</h1>'];const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));for(const r of records){lines.push('<article><h2>'+esc(val(r,'Branch'))+'</h2><dl>'+branchFields.filter(k=>val(r,k)).map(k=>'<dt>'+esc(k)+'</dt><dd>'+esc(val(r,k))+'</dd>').join('')+'</dl></article>');}const url=URL.createObjectURL(new Blob(lines,{type:'text/html'})),a=document.createElement('a');a.href=url;a.download='Branch Directory.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
@@ -1384,7 +1396,7 @@ function renderSpeedShip(panel, signal) {
           values: {...match?.values, ...supplied, 'Last update': new Date().toISOString()}
         };
         const next = match ? latest.records.map(record => record === match ? updated : record) : [...latest.records, updated];
-        const response = await fetch(operationsEndpoint('Shipment Tracker', speedShipFile) + ':/content', {
+        const response = await auditedRecordsFetch(operationsEndpoint('Shipment Tracker', speedShipFile) + ':/content', {
           method: 'PUT', signal,
           headers: {
             Authorization: 'Bearer ' + token,
@@ -1392,7 +1404,7 @@ function renderSpeedShip(panel, signal) {
             ...(latest.etag ? {'If-Match': latest.etag} : {'If-None-Match': '*'})
           },
           body: JSON.stringify({records: next})
-        });
+        },'Shipment Tracker',latest.records,next);
         if (!response.ok) throw Error(response.status === 412
           ? 'The feed changed while saving. Try again.'
           : 'OneDrive could not save the shipment (' + response.status + ').');
@@ -1620,7 +1632,7 @@ async function renderOperations(view,name,signal,{showHero = true} = {}) {
       if(latest.etag!==etag)throw Error('Records changed on another device. Close this form, refresh, and try again.');
       const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
       if(etag)headers['If-Match']=etag;
-      const response=await fetch(operationsEndpoint(name)+':/content',{method:'PUT',headers,body:JSON.stringify({records:next}),signal});
+      const response=await auditedRecordsFetch(operationsEndpoint(name)+':/content',{method:'PUT',headers,body:JSON.stringify({records:next}),signal},name,latest.records,next);
       if(!response.ok)throw Error(response.status===412?'Records changed on another device. Refresh before saving.':'OneDrive did not save the record ('+response.status+'). Microsoft write access may need approval.');
       if(editedTask){
         const expected=editedTask.values['Due date']||'';
@@ -2225,7 +2237,7 @@ function renderRockItHub(view) {
    status.textContent='Saving the presentation to your private work OneDrive…';
    try{
     const token=await operationsToken(true);
-    const res=await fetch(endpoint+':/content?@microsoft.graph.conflictBehavior=fail',{method:'PUT',signal,headers:{Authorization:'Bearer '+token,'Content-Type':'video/mp4','If-None-Match':'*'},body:file});
+    const res=await portalWriteFetch(endpoint+':/content?@microsoft.graph.conflictBehavior=fail',{method:'PUT',signal,headers:{Authorization:'Bearer '+token,'Content-Type':'video/mp4','If-None-Match':'*'},body:file},'HR video');
     if(!res.ok)throw Error();
     status.textContent='Saved to OneDrive. Press play to begin.';
    }catch{tools.hidden=false;action.hidden=true;status.textContent='Ready for this session. The OneDrive copy could not be saved.'}
@@ -3042,7 +3054,7 @@ header .pulse-tools-toggle[aria-expanded="true"]::before{content:"›"}
       status.textContent = 'Saving the November issue to your work OneDrive…';
       const token = await operationsToken(true);
       const endpoint = 'https://graph.microsoft.com/v1.0/me/drive/root:/' + novemberPulsePath.map(encodeURIComponent).join('/') + ':/content';
-      const response = await fetch(endpoint, {
+      const response = await portalWriteFetch(endpoint, {
         method:'PUT', headers:{Authorization:'Bearer ' + token, 'Content-Type':'text/html; charset=utf-8'}, body:file, signal
       });
       if (!response.ok) throw Error('OneDrive could not save the issue (' + response.status + '). Try setup again.');
@@ -3283,14 +3295,17 @@ function render() {
   if(current==='Admin Center') {
     if(!canViewToddFiles){go('Dashboard');return;}
     const signal=resourceRequest.signal;
-    if(new URLSearchParams(location.search).get('section')==='inventory'){
+    if(new URLSearchParams(location.search).get('section')==='audit'){
+      const back=node('button','Admin Center','records-hub-back');back.onclick=()=>go('Admin Center');view.append(back);
+      portalAuditReady.then(audit=>{if(!signal.aborted)return audit.mountPortalAudit(view,signal,{node,assetLink:()=>go('Asset Management',new URLSearchParams({inventory:'audit'}))})}).catch(()=>{if(!signal.aborted)view.append(node('p','Audit journal could not load.'))});
+    }else if(new URLSearchParams(location.search).get('section')==='inventory'){
       const back=node('button','← Admin Center','records-hub-back');back.onclick=()=>go('Admin Center');view.append(back);
       import(new URL('inventory/dashboard.mjs?v=branchsort261218',portalRoot)).then(({mountInventoryCalendarAdmin})=>{
         if(!signal.aborted&&microsoftAccount?.username?.toLowerCase()==='thumphrey@tritonstone.com')mountInventoryCalendarAdmin(view,signal,portalRoot,{getReadToken:getSharePointToken,onViewChange:saveInventoryView,getWriteToken:async()=>{if(microsoftAccount?.username?.toLowerCase()!=='thumphrey@tritonstone.com')throw Error('Admin access required.');return getWorkbookWriteToken();}});
       }).catch(()=>{if(!signal.aborted)view.append(node('p','Inventory administration could not load. Refresh the portal to retry.'));});
     }else{
       const page=node('section','','records-hub'),hero=node('header','','records-hub-heading'),grid=node('div','','records-hub-grid');hero.append(node('h1','Admin Center'));
-      const card=node('button','','records-hub-card');card.type='button';card.append(node('span','','records-hub-photo records-photo-reference'));const copy=node('span','','records-hub-copy');copy.append(node('strong','Inventory'),node('span','Calendar imports, original source files and source discrepancies.'));card.append(copy);card.onclick=()=>go('Admin Center',new URLSearchParams({section:'inventory'}));grid.append(card);const assets=node('button','','records-hub-card');assets.type='button';assets.append(node('span','','records-hub-photo records-photo-devices'));const assetsCopy=node('span','','records-hub-copy');assetsCopy.append(node('strong','Asset Management'),node('span','Source and specifications administration'));assets.append(assetsCopy);assets.onclick=()=>go('Device Inventory',new URLSearchParams({inventory:'sources'}));grid.append(assets);page.append(hero,grid);view.append(page);
+      const card=node('button','','records-hub-card');card.type='button';card.append(node('span','','records-hub-photo records-photo-reference'));const copy=node('span','','records-hub-copy');copy.append(node('strong','Inventory'),node('span','Calendar imports, original source files and source discrepancies.'));card.append(copy);card.onclick=()=>go('Admin Center',new URLSearchParams({section:'inventory'}));grid.append(card);const assets=node('button','','records-hub-card');assets.type='button';assets.append(node('span','','records-hub-photo records-photo-devices'));const assetsCopy=node('span','','records-hub-copy');assetsCopy.append(node('strong','Asset Management'),node('span','Source and specifications administration'));assets.append(assetsCopy);assets.onclick=()=>go('Device Inventory',new URLSearchParams({inventory:'sources'}));grid.append(assets);const audit=node('button','','records-hub-card');audit.type='button';audit.append(node('span','','records-hub-photo records-photo-reference'));const auditCopy=node('span','','records-hub-copy');auditCopy.append(node('strong','Portal audit log'),node('span','Shared operation history and asset activity'));audit.append(auditCopy);audit.onclick=()=>go('Admin Center',new URLSearchParams({section:'audit'}));grid.append(audit);page.append(hero,grid);view.append(page);
     }
   }
   else if (current === 'Rock-It CRM') {

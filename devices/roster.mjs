@@ -1,3 +1,5 @@
+import {makeAuditedFetch} from '../portal-audit.mjs';
+const fetch=makeAuditedFetch("Asset Management");
 import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit} from './asset-audit.mjs';
 import {mountBranchMap} from './branch-map.mjs';
 import {financials} from './financials.mjs?v=2';

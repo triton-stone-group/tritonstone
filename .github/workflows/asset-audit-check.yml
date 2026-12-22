@@ -1,9 +1,14 @@
-name: Asset map and audit regression checks
+name: Asset and portal audit regression checks
 on:
   pull_request:
     paths:
       - 'devices/**'
       - 'index.html'
+      - 'portal-audit.*'
+      - 'contracts/**'
+      - 'inventory/**'
+      - 'hr/**'
+      - 'outbound-mail/**'
       - 'tests/**'
       - '.github/workflows/asset-audit-check.yml'
 permissions:
@@ -20,5 +25,21 @@ jobs:
           node --check devices/roster.mjs
           node --check devices/asset-audit.mjs
           node --check devices/branch-map.mjs
+          node --check portal-audit.mjs
+          node --check contracts/milestones.mjs
+          node --check inventory/calendar.mjs
+          node --check inventory/historical-audit.mjs
+          node --check hr/vision.mjs
       - name: Run regression tests
         run: node --test tests/*.test.mjs
+      - name: Install browser QA dependency
+        run: |
+          npm install --no-save --no-package-lock playwright@1.52.0
+          npx playwright install --with-deps chromium
+      - name: Desktop and mobile browser regression tests (fictional fixture)
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/portal-test-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          for i in {1..30}; do curl -fsS http://127.0.0.1:8765/tests/portal-audit-fixture.html >/dev/null && break; sleep 1; done
+          node tests/portal-audit-browser.mjs
