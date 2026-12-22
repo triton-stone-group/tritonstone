@@ -7,16 +7,18 @@ try {
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
  await page.route('https://tile.openstreetmap.org/**',route=>route.fulfill({status:200,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+XhOQAAAAASUVORK5CYII=','base64')}));
  let deny=false, businessWrites=0;const journal=[];
+ await page.route('https://audit.example.invalid/api/audit/append',async route=>{
+ const req=route.request();
+ if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'POST,OPTIONS'}});
+ assert.equal(req.method(),'POST');
+ if(deny)return route.fulfill({status:403,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:'{"error":"denied"}'});
+ journal.push(JSON.parse(req.postData()));
+ return route.fulfill({status:201,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:'{"accepted":true}'});
+ });
  await page.route('https://graph.microsoft.com/**',async route=>{
-  const req=route.request(),url=new URL(req.url()),path=decodeURIComponent(url.pathname);
-  const send=(body,status=200)=>route.fulfill({status,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(body)});
-  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET,PUT,OPTIONS'}});
-  if(path.includes('/sites/tritonstonela.sharepoint.com:/sites/IT'))return send({id:'site-id'});
-  if(path.includes('/sites/site-id/drives'))return send({value:[{id:'drive-id',webUrl:'https://tritonstonela.sharepoint.com/sites/IT/Shared%20Documents'}]});
-  if(path.includes('/root:/Triton Management Portal/Portal Audit Events'))return send({id:'audit-folder',folder:{}});
-  if(path.includes('/items/audit-folder:/')){if(deny)return send({error:'denied'},403);journal.push(JSON.parse(req.postData()));return send({id:'event-file'},201);}
-  if(path.includes('/Fictional:/content')){businessWrites++;return send({id:'test-record'},200);}
-  return send({error:'Unexpected request'},404);
+  const req=route.request(),path=decodeURIComponent(new URL(req.url()).pathname);
+  if(path.includes('/Fictional:/content')){businessWrites++;return route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:'{"id":"test-record"}'});}
+  return route.fulfill({status:404,body:'unexpected request'});
  });
  await page.goto('http://127.0.0.1:8765/tests/portal-audit-fixture.html');
  await page.getByLabel('Search audit journal').fill('Purchasing');

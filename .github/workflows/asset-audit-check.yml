@@ -5,6 +5,8 @@ on:
       - 'devices/**'
       - 'index.html'
       - 'portal-audit.*'
+      - 'audit-service/**'
+      - 'audit-service.config.mjs'
       - 'contracts/**'
       - 'inventory/**'
       - 'hr/**'
@@ -26,6 +28,8 @@ jobs:
           node --check devices/asset-audit.mjs
           node --check devices/branch-map.mjs
           node --check portal-audit.mjs
+          node --check audit-service/core.mjs
+          node --check audit-service/index.mjs
           node --check contracts/milestones.mjs
           node --check inventory/calendar.mjs
           node --check inventory/historical-audit.mjs

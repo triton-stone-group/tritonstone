@@ -884,8 +884,14 @@ function node(tag,text,cls) {
 }
 
 const portalRoot = new URL('/tritonstone/',location.origin);
-const portalAuditReady=import(new URL('portal-audit.mjs',portalRoot)).then(audit=>{
- audit.configureAudit(()=>microsoftAccount?{id:microsoftAccount.homeAccountId+':'+sessionAbsoluteExpires,getToken:getWorkbookWriteToken}:null);
+const portalAuditReady=Promise.all([import(new URL('portal-audit.mjs',portalRoot)),import(new URL('audit-service.config.mjs',portalRoot))]).then(([audit,{auditService}])=>{
+ audit.configureAudit(()=>microsoftAccount?{id:microsoftAccount.homeAccountId+':'+sessionAbsoluteExpires,endpoint:auditService.endpoint,getAppendToken:async()=>{
+   if(!auditService.scope)throw Error('Audit service has not been configured.');
+   const account=microsoftAccount,request={scopes:[auditService.scope],account};let result;
+   try{result=await microsoft.acquireTokenSilent(request)}catch(error){if(error.name!=='InteractionRequiredAuthError')throw error;result=await microsoft.acquireTokenPopup(request)}
+   if(!account||result.account?.homeAccountId!==account.homeAccountId||microsoftAccount?.homeAccountId!==account.homeAccountId)throw Error('Choose the same Triton account.');
+   return result.accessToken;
+ },getReadToken:()=>getSharePointToken(false)}:null);
  return audit;
 });
 async function portalWriteFetch(input,init,scope,changes){
@@ -3293,10 +3299,11 @@ function render() {
     appendConstructionNotice(view);
   }
   if(current==='Admin Center') {
-    if(!canViewToddFiles){go('Dashboard');return;}
+    const auditPage=new URLSearchParams(location.search).get('section')==='audit';
+    if(!canViewToddFiles&&!auditPage){go('Dashboard');return;}
     const signal=resourceRequest.signal;
-    if(new URLSearchParams(location.search).get('section')==='audit'){
-      const back=node('button','Admin Center','records-hub-back');back.onclick=()=>go('Admin Center');view.append(back);
+    if(auditPage){
+      const back=node('button',canViewToddFiles?'Admin Center':'Dashboard','records-hub-back');back.onclick=()=>go(canViewToddFiles?'Admin Center':'Dashboard');view.append(back);
       portalAuditReady.then(audit=>{if(!signal.aborted)return audit.mountPortalAudit(view,signal,{node,assetLink:()=>go('Asset Management',new URLSearchParams({inventory:'audit'}))})}).catch(()=>{if(!signal.aborted)view.append(node('p','Audit journal could not load.'))});
     }else if(new URLSearchParams(location.search).get('section')==='inventory'){
       const back=node('button','← Admin Center','records-hub-back');back.onclick=()=>go('Admin Center');view.append(back);

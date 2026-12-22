@@ -1,7 +1,7 @@
 // Portal-level operation journal. It intentionally excludes request/response contents,
 // tokens, URL paths, filenames and employee/contract values. Asset details remain
 // in the shared asset workbook. The journal folder must be provisioned by IT with
-// appropriate SharePoint permissions before enabling portal mutations.
+// appropriate SharePoint permissions before enabling portal mutations. Writes are accepted only by the authenticated audit service.
 const GRAPH='https://graph.microsoft.com/v1.0';
 const SITE='tritonstonela.sharepoint.com:/sites/IT';
 const LIB='/sites/IT/Shared Documents';
@@ -52,10 +52,13 @@ export async function resolveAuditFolder(token,session){
  folderCache={session,root:itemRoot};
  return itemRoot;
 }
-async function append(root,token,event){
- const name=event.id+'-'+event.phase+'.json';
- const response=await graph(root+':/'+encodeURIComponent(name)+':/content?@microsoft.graph.conflictBehavior=fail',token,{method:'PUT',headers:{'Content-Type':'application/json','If-None-Match':'*'},body:JSON.stringify(event)});
- if(!response.ok)throw errorMessage('Cannot append audit event ('+response.status+').');
+async function append(endpoint,token,event){
+ const target=new URL(endpoint);
+ if(target.protocol!=='https:'||target.username||target.password||target.search||target.hash)throw errorMessage('Invalid audit service endpoint.');
+ const response=await nativeFetch(target,{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(event),cache:'no-store'});
+ if(response.status!==201)throw errorMessage('Cannot append audit event ('+response.status+').');
+ const accepted=await response.json();
+ if(accepted?.accepted!==true)throw errorMessage('Audit service did not confirm the append.');
 }
 export async function runAuditedWrite({description,module,write,store,makeId=()=>crypto.randomUUID(),clock=()=>new Date().toISOString()}){
  const event={version:1,id:makeId(),module:String(module||'Portal'),method:description.method,action:description.action,recordChanges:description.recordChanges,startedAt:clock()};
@@ -86,14 +89,14 @@ export async function auditedFileUpload(module,input,init){
 }
 async function perform(description,module,input,init){
  const session=sessionContext();
- if(!session?.id||!session.getToken){warn('Portal audit is not connected. No data was changed. Please sign in again.');throw errorMessage('Audit session unavailable.');}
+ if(!session?.id||!session.getAppendToken||!session.endpoint){warn('Portal audit is not configured. No data was changed. Contact IT.');throw errorMessage('Audit service unavailable.');}
  const scope=typeof module==='function'?module():module;
- let token,root;
- try{token=await session.getToken();root=await resolveAuditFolder(token,session.id);}
+ let token;
+ try{token=await session.getAppendToken();}
  catch(error){warn('Portal audit storage is unavailable. The requested write was not started. Contact IT.');throw error;}
  if(sessionContext()?.id!==session.id)throw errorMessage('Portal sign-in changed.');
- try{return await runAuditedWrite({description,module:scope,write:()=>nativeFetch(input,init),store:event=>append(root,token,event)});}
- catch(error){if(error.name==='PortalAuditError')warn('Portal audit could not record the action. No write was started. Contact IT.');throw error;}
+ try{return await runAuditedWrite({description,module:scope,write:()=>nativeFetch(input,init),store:event=>append(session.endpoint,token,event)});}
+ catch(error){if(error.name==='PortalAuditError')warn('Portal audit could not record or confirm the action. Check the journal before retrying.');throw error;}
 }
 // Match outcomes to intents; an intent without its outcome remains visibly unconfirmed.
 export function combineEvents(items){
@@ -106,14 +109,14 @@ export function combineEvents(items){
  }).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
 }
 export async function readJournal(){
- const session=sessionContext();if(!session?.id||!session.getToken)throw errorMessage('Sign in to view the audit journal.');
- const token=await session.getToken(),root=await resolveAuditFolder(token,session.id);let next=root+'/children?$select=id,name,createdBy,createdDateTime,file&$top=100';
+ const session=sessionContext();if(!session?.id||!session.getReadToken)throw errorMessage('Sign in to view the audit journal.');
+ const token=await session.getReadToken(),root=await resolveAuditFolder(token,session.id);let next=root+'/children?$select=id,name,createdBy,createdDateTime,file&$top=100';
  const events=[];let skipped=0;
  while(next){
  const data=await json(next,token);
  for(const item of data.value||[]){
- if(!item.file||!/^[-a-f0-9]+-(started|succeeded|failed|unconfirmed)\.json$/i.test(item.name))continue;
- try{const r=await graph(root.replace(/\/items\/[^/]+$/,'')+'/items/'+encodeURIComponent(item.id)+'/content',token);if(!r.ok)throw Error();const event=await r.json();events.push({...event,actor:item.createdBy?.user?.displayName||item.createdBy?.user?.email||'Not recorded',at:item.createdDateTime||event.startedAt});}catch{skipped++;}
+ if(!item.file||!/^[-a-f0-9]+-(started|outcome|succeeded|failed|unconfirmed)\.json$/i.test(item.name))continue;
+ try{const r=await graph(root.replace(/\/items\/[^/]+$/,'')+'/items/'+encodeURIComponent(item.id)+'/content',token);if(!r.ok)throw Error();const event=await r.json();events.push({...event,actor:event.verifiedActor===true&&event.actor?event.actor:item.createdBy?.user?.displayName||item.createdBy?.user?.email||'Not recorded',at:item.createdDateTime||event.startedAt});}catch{skipped++;}
  }
  next=data['@odata.nextLink'];if(sessionContext()?.id!==session.id)throw errorMessage('Portal session changed.');
  }
