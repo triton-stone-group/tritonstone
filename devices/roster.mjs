@@ -1,6 +1,6 @@
 import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=audit261222c';
 const fetch=makeAuditedFetch("Asset Management");
-import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit} from './asset-audit.mjs';
+import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit} from './asset-audit.mjs?v=history261222a';
 import {mountBranchMap} from './branch-map.mjs?v=locations261222b';
 import {financials} from './financials.mjs?v=2';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
@@ -765,6 +765,7 @@ export async function mountRoster(view, signal, {
     demoButton.hidden=sections[i]!=='Lifecycle';
     if(i!==2)locationQuery='';
     section=sections[i];scope=subset;limit=8;
+    search.hidden=section==='Audit log';
     if(save){
       const url=new URL(location.href);url.searchParams.set('inventory',routes[i]);url.searchParams.delete('category');startCategory=null;
       history.pushState({...history.state},'',url);
@@ -783,6 +784,7 @@ export async function mountRoster(view, signal, {
   const allowed=admin?[...assignment,...hardware]:assignment;
   const uniqueKey=r=>['serial','imei','tag','device'].filter(k=>valid(r[k])&&!/contact|guest|warehouse|reception/i.test(r[k])).map(k=>k+'='+compact(r[k])).join('|');
   let edits=Object.create(null),ready=false,workbookId,auditRows=[],assetEvents=[];
+  const auditViewState={query:'',kind:''};
   const sharedPath = name => {
     if (!driveRoot) throw Error('Connect to IT SharePoint before accessing shared inventory records.');
     return activeFolderId ? driveRoot+'/items/'+encodeURIComponent(activeFolderId)+':/'+encodeURIComponent(name) : driveRoot + '/root:/' + [...activeFolderPath, name].map(encodeURIComponent).join('/');
@@ -1083,6 +1085,24 @@ export async function mountRoster(view, signal, {
 .mdl-roster .mdl-detail summary{cursor:pointer;margin-top:16px}
 `;
   style.textContent+=deviceViewerStyles;
+  style.textContent+=`
+.mdl-roster .asset-history-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:10px;margin:14px 0 16px}
+.mdl-roster .asset-history-metric{border:1px solid #8aaac966;border-radius:10px;padding:12px 14px;display:grid;gap:3px;background:#95b8da12;min-width:0}
+.mdl-roster .asset-history-metric strong{font-size:25px;line-height:1.2;color:inherit}.mdl-roster .asset-history-metric small{font-size:12px;color:inherit}
+.mdl-roster .asset-history-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:12px}
+.mdl-roster .asset-history-header>div{display:grid;gap:4px;min-width:0;flex:1 1 210px}
+.mdl-roster .asset-history-header strong{font-size:16px}.mdl-roster .asset-history-header small{display:block;color:inherit;opacity:.85}
+.mdl-roster .asset-history-header button{padding:8px 12px;border-radius:8px;min-height:38px;white-space:normal}
+.mdl-roster .asset-history-entries{display:grid;gap:10px}
+.mdl-roster .asset-history-entry{border-left:3px solid #72849a;padding:10px 12px;background:#8baad013;border-radius:7px;min-width:0;overflow-wrap:anywhere}
+.mdl-roster .asset-history-workbook{border-left-color:#f9b568}.mdl-roster .asset-history-portal{border-left-color:#71d2ac}
+.mdl-roster .asset-history-original{white-space:pre-wrap;line-height:1.55;margin:8px 0}
+.mdl-roster .asset-history-source{display:block;opacity:.8;line-height:1.5}
+.mdl-roster .asset-history-legacy-field{display:flex;flex-wrap:wrap;gap:6px 14px;padding:6px 0;font-size:14px}
+.mdl-roster .asset-history-count{margin:0 0 4px;line-height:1.4}
+.mdl-roster .asset-audit-controls input,.mdl-roster .asset-audit-controls select{min-width:0;flex:1 1 210px;width:100%}
+@media(max-width:600px){.mdl-roster .asset-history-header button{width:100%}.mdl-roster .asset-history-entry{padding:10px}.mdl-roster .asset-history-header>div{flex-basis:100%}.mdl-roster .asset-history-metric{padding:10px}.mdl-roster .asset-audit-controls input,.mdl-roster .asset-audit-controls select{flex-basis:100%}}
+`;
   style.textContent+='.mdl-roster .inventory-search{background:#fff;padding:14px 18px;border-radius:12px;color:#222;border:1px solid #d9dfe4}.mdl-roster .inventory-search input:focus{outline:2px solid #e76c25;outline-offset:1px}';
   style.textContent+=`@media screen{
 .mdl-roster.night{color-scheme:dark;--mdl-ink:#f4f8ff;--mdl-muted:#afc2df;--mdl-line:#41608b;--mdl-accent:#59dbff;--sky:#61dbff;--muted:#c4d6f0;--line:#41608b;--panel:linear-gradient(130deg,#234370,#19345a);padding:clamp(12px,2vw,25px);background:radial-gradient(ellipse at 12% -20%,#264992,transparent 56%),#132747;border-radius:22px;gap:15px;box-shadow:0 18px 60px #0004;container-type:inline-size;font-family:Inter,"Segoe UI",sans-serif}
@@ -1614,7 +1634,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         input.oninput();
       }
     }
-    if(section==='Audit log'){cards.remove();const panel=add(root,'div','','directory');add(panel,'h2','Asset audit log');add(panel,'p','Private OneDrive activity. Earlier workbook records may not include the actor, prior value or reason.');if(!ready)add(panel,'p','Refresh inventory to load shared history.');else renderAssetAudit(panel,assetEvents,{node,filter:true,openAsset:key=>{const record=records.find(r=>r.key===key);if(record)showDetails(record);else status.textContent='Asset no longer found in current inventory.'}});return}
+    if(section==='Audit log'){cards.remove();const panel=add(root,'div','','directory');add(panel,'h2','Equipment history & audit log');add(panel,'p','Historical notes and prior users from the inventory workbook, plus individual portal changes. Notes retain their original wording; missing dates, actors and transfer details are not inferred.');if(!ready)add(panel,'p','Refresh inventory to load shared history.');else renderAssetAudit(panel,assetEvents,{node,records,filter:true,state:auditViewState,openAsset:record=>showDetails(record,'Activity & notes')});return}
     if(section==='Locations'){cards.remove();sites(root,true);return}
     if(admin&&!demo&&section==='Financials'){cards.remove();finance(root,{drill,unassigned,upload:uploadPurchase});return}
     if(section==='Dashboard'){
@@ -2001,7 +2021,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     return assignmentRoster;
   }
 
-  function showDetails(record) {
+  function showDetails(record,startTab='Equipment') {
     const openedVersion=version;
     const dialog = node('dialog', '', 'operation-dialog mdl-detail'),
       head = node('div', '', 'mdl-detail-heading'),
@@ -2119,9 +2139,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(panes.has('Financials')){
       const pane=panes.get('Financials');form.append(pane);finance(pane,{detail:record});
     }
-    const activityPane=panes.get('Activity & notes');form.append(activityPane);activityPane.append(node('h3','Activity & notes'));const importedNotes=[...new Set(record.sources.map(source=>get(source,'notes')).filter(valid))];if(importedNotes.length){activityPane.append(node('h4','Original inventory notes'));for(const note of importedNotes)activityPane.append(node('p',note));}if(admin)renderAssetAudit(activityPane,assetEvents.filter(e=>e.key===record.key),{node});
+    const activityPane=panes.get('Activity & notes');form.append(activityPane);activityPane.append(node('h3','Activity & notes'));if(admin)renderAssetAudit(activityPane,assetEvents.filter(e=>record.key&&e.key===record.key),{node,records:[record]});else{const importedNotes=[...new Set(record.sources.map(source=>get(source,'notes')).filter(valid))];if(importedNotes.length){activityPane.append(node('h4','Original inventory notes'));for(const note of importedNotes)activityPane.append(node('p',note));}}
     form.append(actions);
-    select('Equipment');
+    select(panes.has(startTab)?startTab:'Equipment');
     edit.disabled=preview||loading||!ready||!record.key;
     message.textContent=preview||loading?'Read-only during refresh. Reopen after the update to edit.':!record.key?'A unique identifier is required for editing.':!ready?'Shared editing unavailable. Refresh inventory to retry.':admin?'Web administrator access':'You can edit the employee and location.';
     edit.onclick=async()=>{
