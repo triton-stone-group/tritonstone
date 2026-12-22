@@ -111,83 +111,211 @@ export function filterHistory(groups,query='',kind=''){
   const words=norm(query).split(/\s+/).filter(Boolean);
   return groups.filter(group=>words.every(word=>group.search.includes(word))).map(group=>({...group,entries:kind?group.entries.filter(e=>e.kind===kind):group.entries})).filter(group=>group.entries.length);
 }
+
+// A previous-user cell is reference information, not a dated transfer event.
+export const isPreviousUser=entry=>entry.kind==='workbook'&&/^(?:old|previous|prior|former)\s+(?:users?|employees?|owners?|assignees?)(?:\s+name)?(?:\s*\d+)?$/i.test(String(entry.label||'').trim().replace(/[_-]+/g,' '));
+export function historyBreakdown(entries){
+ const previous=[],notes=[],portal=[],legacy=[];
+ for(const e of entries){
+   if(isPreviousUser(e))previous.push(e);
+   else if(e.kind==='workbook')notes.push(e);
+   else if(e.kind==='legacy')legacy.push(e);
+   else portal.push(e);
+ }
+ return {previous,notes,portal,legacy,passages:notes.reduce((n,e)=>n+workbookNoteSegments(e.note).length,0)};
+}
+export function readableWorkbookDate(value){
+ if(!value)return 'Date not recorded';
+ const [month,day,year]=String(value).split('/');
+ const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+ if(!months[Number(month)-1]||!Number(day))return String(value);
+ return months[Number(month)-1]+' '+Number(day)+(year?year.length===2?", '"+year:', '+year:' · year unknown');
+}
+export function workbookPassageText(part){
+ if(!part.date)return part.text;
+ // Strip only the visible date prefix from the rendered passage. The full note
+ // and original date spelling are retained under Source / original note.
+ return part.text.slice(part.date.length).replace(/^\s*-+\s*/,'')||part.text;
+}
+const plural=(n,label)=>n+' '+label+(n===1?'':'s');
+const sourceSummary=parts=>parts.filter(Boolean).join(' · ');
+function dateLabel(value){
+ if(!value)return 'Date not recorded';
+ const d=new Date(value);
+ return isNaN(d)?String(value):d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+}
+function timeLabel(value){
+ if(!value)return '';
+ const d=new Date(value);return isNaN(d)?'':d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+}
+export function historySort(groups,order='history'){
+ const scored=groups.map(g=>({group:g,stats:historyBreakdown(g.entries)}));
+ const name=(a,b)=>a.group.label.localeCompare(b.group.label)||a.group.identifiers.localeCompare(b.group.identifiers,undefined,{numeric:true});
+ scored.sort((a,b)=>{
+   if(order==='name')return name(a,b);
+   // Real portal changes first, then the most documented equipment. Do not
+   // infer a last transfer date from free-form notes or incomplete dates.
+   const pa=a.stats.portal[0],pb=b.stats.portal[0];
+   return Number(!!pb)-Number(!!pa)||(pa&&pb?timeOrder(pa,pb):0)
+     ||(b.stats.passages+b.stats.legacy.length+b.stats.previous.length)-(a.stats.passages+a.stats.legacy.length+a.stats.previous.length)||name(a,b);
+ });
+ return scored;
+}
 export function renderAssetAudit(host,events,{node,records=[],filter=false,openAsset,state={query:'',kind:''}}){
-  const groups=buildAssetHistory(records,events);
-  const all=groups.flatMap(g=>g.entries);
-  const counts=Object.fromEntries(['workbook','portal','legacy'].map(kind=>[kind,all.filter(e=>e.kind===kind).length]));
-  const summary=node('div','','asset-history-summary');
+  const groups=buildAssetHistory(records,events),all=groups.flatMap(g=>g.entries);
+  const totals=historyBreakdown(all),workbook=totals.notes.length+totals.previous.length;
+  const make=(tag,txt,cls)=>node(tag,txt,cls);
+  const el=(tag,cls)=>make(tag,'',cls);
+  const add=(parent,tag,txt,cls)=>{const e=make(tag,txt,cls);parent.append(e);return e};
+  const makeButton=(txt,fn,cls)=>{const b=make('button',txt,cls);b.type='button';b.onclick=fn;return b};
   if(filter){
-    for(const [label,value] of [['Equipment with history',groups.length],['Workbook notes / prior users',counts.workbook],['Portal activity',counts.portal],['Earlier edits',counts.legacy]]){
-      const item=node('div','','asset-history-metric');item.append(node('strong',String(value)),node('small',label));summary.append(item);
+    const summary=el('div','asset-history-summary asset-history-summary-simple');
+    for(const [value,label,sub] of [[groups.length,'Equipment records','With available history'],[workbook,'Workbook entries','Notes and previous users'],[totals.portal.length,'Portal changes','Individual logged changes'],[totals.legacy.length,'Earlier edits','Limited change details']]){
+      const item=el('div','asset-history-metric');item.append(make('strong',String(value)),make('small',label),make('small',sub,'asset-history-muted'));summary.append(item);
     }
     host.append(summary);
   }
-  const bar=node('div','','asset-audit-controls'),list=node('div','','asset-audit-list');
-  const search=node('input'),kind=node('select');
-  search.type='search';search.placeholder='Search asset #, serial, employee, previous user or notes';search.setAttribute('aria-label','Search activity');
+  const bar=el('div','asset-history-toolbar'),list=el('div','asset-history-list');
+  const search=el('input'),kind=el('select'),sort=el('select');
+  search.type='search';search.placeholder='Asset #, serial, current or former employee…';search.setAttribute('aria-label','Search activity');
   kind.setAttribute('aria-label','Filter activity type');
-  kind.append(new Option('All history',''),new Option('Historical workbook notes','workbook'),new Option('Portal activity','portal'),new Option('Earlier edits','legacy'));
-  search.value=state.query||'';kind.value=state.kind||'';
-  if(filter){bar.append(search,kind);host.append(bar)}
+  kind.append(new Option('All records',''),new Option('Workbook history','workbook'),new Option('Portal changes','portal'),new Option('Earlier edits','legacy'));
+  sort.setAttribute('aria-label','Sort equipment');sort.append(new Option('Portal activity, then most history','history'),new Option('Equipment name A–Z','name'));
+  const searchLabel=el('label','asset-history-search');searchLabel.append(make('span','Find equipment','asset-history-control-label'),search);
+  const filterLabel=el('label','asset-history-filter');filterLabel.append(make('span','Show','asset-history-control-label'),kind);
+  const sortLabel=el('label','asset-history-sort');sortLabel.append(make('span','Sort by','asset-history-control-label'),sort);
+  search.value=state.query||'';kind.value=state.kind||'';sort.value=state.order||'history';
+  if(filter){bar.append(searchLabel,filterLabel,sortLabel);host.append(bar)}
   host.append(list);
-  let limit=20;
-  function entryNode(event){
-    const card=node('div','','asset-history-entry asset-history-'+event.kind);
-    const top=node('div','','asset-audit-title');
-    const date=event.at&&new Date(event.at);
-    if(event.kind==='workbook'){
-      const parts=workbookNoteSegments(event.note),dated=parts.some(p=>p.date);
-      top.append(node('strong',event.label),node('small',dated?'Historical · dates as written in workbook':'Historical · date not recorded'));
-      card.append(top);
-      if(parts.length>1){
-        const chronology=node('div','','asset-history-entries');
-        for(const part of parts){
-          const passage=node('div','','asset-history-entry');
-          passage.append(node('p',part.text,'asset-history-original'));chronology.append(passage);
-        }
-        card.append(chronology);
-        const original=node('details');original.append(node('summary','View original workbook note'),node('p',event.note,'asset-history-original'));card.append(original);
-      }else card.append(node('p',event.note,'asset-history-original'));
-      if(event.sources.length)card.append(node('small','Workbook source: '+event.sources.join(' • '),'asset-history-source'));
-      return card;
-    }
-    const legacy=event.kind==='legacy';
-    top.append(node('strong',legacy?'Earlier workbook edit':event.action),node('small',date&&!isNaN(date)?date.toLocaleString():String(event.at||'Time not recorded')));
-    card.append(top,node('small',legacy?'Historical edit · actor not recorded':'Portal activity · '+(event.actor||'Actor not recorded')));
-    if(!legacy&&event.note)card.append(node('p','Reason / note: '+event.note));
-    const fields=Object.entries(event.fields||{});
-    for(const [field,{before,after}] of fields){
-      if(legacy&&before===null){
-        const row=node('div','','asset-history-legacy-field');
-        row.append(node('b',fieldLabels[field]||field),node('span','Recorded value: '+String(after||'Blank')));card.append(row);
-      }else{
-        const row=node('div','','asset-audit-diff');
-        row.append(node('b',fieldLabels[field]||field),node('span',before===null?'Not recorded':String(before||'Blank / unassigned')),node('span',String(after||'Blank / unassigned')));card.append(row);
+  let limit=15;
+  let selected=state.selected||null;
+  const uniqueId=g=>g.record?.key||g.identifiers||g.label;
+  function sourceDetails(event,original=false){
+    const details=el('details','asset-history-evidence');
+    details.append(make('summary',original?'Source & original workbook note':'Workbook source'));
+    if(event.sources?.length)add(details,'p',event.sources.join(' • '),'asset-history-source');
+    if(original)add(details,'p',event.note,'asset-history-original');
+    return details;
+  }
+  function section(title,description,cls=''){
+    const block=el('section','asset-history-section '+cls);
+    block.append(make('h4',title));if(description)add(block,'p',description,'asset-history-muted');
+    return block;
+  }
+  function timelineItem(date,time,kindLabel,body,klass){
+    const row=el('div','asset-history-timeline-row '+klass),when=el('div','asset-history-when'),content=el('div','asset-history-what');
+    when.append(make('strong',date));if(time)add(when,'small',time,'asset-history-muted');
+    if(kindLabel)add(content,'span',kindLabel,'asset-history-event-label');
+    content.append(body);row.append(when,content);return row;
+  }
+  function diffRows(event,legacy){
+    const root=el('div','asset-history-changes');
+    for(const [field,value] of Object.entries(event.fields||{})){
+      const {before,after}=value||{},row=el('div','asset-history-change');
+      add(row,'b',fieldLabels[field]||field,'asset-history-change-name');
+      const pair=el('div','asset-history-pair');
+      if(!(legacy&&before===null)){
+        const left=el('div','asset-history-value');left.append(make('small','Before'),make('span',before===null?'Not recorded':String(before||'Blank / unassigned')));pair.append(left);
+        const arrow=make('span','→','asset-history-arrow');arrow.setAttribute('aria-hidden','true');pair.append(arrow);
       }
+      const right=el('div','asset-history-value');right.append(make('small',legacy&&before===null?'Recorded value':'After'),make('strong',String(after||'Blank / unassigned')));pair.append(right);
+      row.append(pair);root.append(row);
     }
-    if(legacy)card.append(node('small','Previous values and reason were not captured in this edit.','asset-history-source'));
+    return root;
+  }
+  function loggedTimeline(entries,legacy){
+    const timeline=el('div','asset-history-timeline');
+    for(const e of entries){
+      const body=el('div','asset-history-event-body');
+      body.append(make('strong',legacy?'Workbook field updated':e.action,'asset-history-event-title'));
+      if(!legacy){add(body,'small','Changed by: '+(e.actor||'Not recorded'),'asset-history-muted');if(e.note)add(body,'p','Reason: '+e.note,'asset-history-original')}
+      else if(Object.values(e.fields||{}).some(v=>v?.before===null))add(body,'small','Original value and reason not captured.','asset-history-muted');
+      body.append(diffRows(e,legacy));
+      timeline.append(timelineItem(dateLabel(e.at),timeLabel(e.at),legacy?'Earlier edit':'Portal activity',body,legacy?'history-legacy':'history-portal'));
+    }
+    return timeline;
+  }
+  function workbookTimeline(entries){
+    const timeline=el('div','asset-history-timeline');
+    for(const e of entries){
+      const noteBlock=el('div','asset-history-note-group');
+      for(const part of workbookNoteSegments(e.note)){
+        const body=el('div','asset-history-event-body');
+        add(body,'p',workbookPassageText(part),'asset-history-original');
+        noteBlock.append(timelineItem(readableWorkbookDate(part.date),'','',body,'history-workbook'));
+      }
+      noteBlock.append(sourceDetails(e,true));timeline.append(noteBlock);
+    }
+    return timeline;
+  }
+  function historyBody(group,stats){
+    const body=el('div','asset-history-expanded');
+    if(stats.previous.length){
+      const block=section('Previous users recorded','From the workbook; dates and order may not be available.','history-previous-section');
+      const people=el('div','asset-history-previous-users');
+      for(const e of stats.previous){
+        const item=el('div','asset-history-previous-user');add(item,'strong',e.note);item.append(sourceDetails(e));people.append(item);
+      }
+      block.append(people);body.append(block);
+    }
+    if(stats.portal.length){
+      const block=section('Portal changes','Recorded individually, newest first.','history-portal-section');block.append(loggedTimeline(stats.portal,false));body.append(block);
+    }
+    if(stats.notes.length){
+      const block=section('Historical activity','Dates as written. Source notes are shown in their original order.','history-workbook-section');block.append(workbookTimeline(stats.notes));body.append(block);
+    }
+    if(stats.legacy.length){
+      const block=section('Earlier workbook edits','Older recorded changes with limited detail.','history-legacy-section');block.append(loggedTimeline(stats.legacy,true));body.append(block);
+    }
+    if(filter&&openAsset&&group.record)body.append(makeButton('Open equipment record',()=>openAsset(group.record),'asset-history-open-record'));
+    return body;
+  }
+  function assetAccordion(group,stats,autoOpen){
+    const card=el('details','asset-history-accordion'),head=el('summary','asset-history-row');
+    const identity=el('div','asset-history-identity'),assignment=el('div','asset-history-assignment'),count=el('div','asset-history-row-count');
+    const r=group.record;
+    add(identity,'strong',group.label,'asset-history-asset-name');
+    add(identity,'small',r?sourceSummary([r.tag&&'Asset #'+r.tag,r.serial&&'Serial '+r.serial,!r.serial&&r.imei&&'IMEI '+r.imei,!r.tag&&!r.serial&&!r.imei&&r.device])||'Identifier not recorded':group.identifiers,'asset-history-muted');
+    if(r){
+      add(assignment,'small','CURRENT ASSIGNMENT','asset-history-control-label');
+      add(assignment,'strong',r.person||'Unassigned','asset-history-assignee');
+      add(assignment,'small',r.location||'Location not recorded','asset-history-muted');
+    }else add(assignment,'small','Current record not matched','asset-history-muted');
+    const activityCount=stats.passages+stats.portal.length+stats.legacy.length;
+    add(count,'strong',activityCount?plural(activityCount,'activity item'):'Previous users only','asset-history-activity-count');
+    add(count,'small',stats.previous.length?plural(stats.previous.length,'previous-user record'):'','asset-history-muted');
+    const toggle=add(count,'span','View history','asset-history-toggle');toggle.setAttribute('aria-hidden','true');
+    head.append(identity,assignment,count);card.append(head);
+    const id=uniqueId(group);card.dataset.historyId=id;
+    const fill=()=>{if(!card.querySelector('.asset-history-expanded'))card.append(historyBody(group,stats));};
+    if(autoOpen||selected===id){fill();card.open=true;toggle.textContent='Hide history';}
+    card.addEventListener('toggle',()=>{
+      toggle.textContent=card.open?'Hide history':'View history';
+      if(card.open){
+        fill();selected=id;state.selected=id;
+        for(const other of list.querySelectorAll('.asset-history-accordion[open]'))if(other!==card)other.open=false;
+      }else if(selected===id){selected=null;state.selected=null;}
+    });
     return card;
   }
   function draw(){
-    const matches=filterHistory(groups,search.value,kind.value),total=matches.reduce((n,g)=>n+g.entries.length,0);
-    const count=node('p',filter?matches.length+' equipment record'+(matches.length===1?'':'s')+' · '+total+' history entr'+(total===1?'y':'ies'):total+' history entr'+(total===1?'y':'ies'),'asset-history-count');
-    count.setAttribute('role','status');list.replaceChildren(count);
-    if(!matches.length)list.append(node('p',filter?'No matching history. Try a different filter or search.':'No historical notes or recorded portal activity for this equipment.'));
-    for(const group of matches.slice(0,filter?limit:matches.length)){
-      const card=node('article','','asset-audit-event asset-history-card');
-      if(filter){
-        const top=node('div','','asset-history-header'),identity=node('div');
-        identity.append(node('strong',group.label),node('small',group.identifiers||'Identifier not recorded'));
-        if(group.record)identity.append(node('small','Current assignment: '+(group.record.person||'Unassigned')+' · '+(group.record.location||'Location not recorded')));
-        top.append(identity);
-        if(openAsset&&group.record){const btn=node('button','Open equipment history');btn.type='button';btn.onclick=()=>openAsset(group.record);top.append(btn);}
-        card.append(top);
-      }
-      const entries=node('div','','asset-history-entries');
-      for(const event of group.entries)entries.append(entryNode(event));
-      card.append(entries);list.append(card);
+    const matches=historySort(filterHistory(groups,search.value,kind.value),sort.value);
+    const matched=matches.reduce((n,{group})=>n+group.entries.length,0);
+    const visible=filter?Math.min(limit,matches.length):matches.length;
+    const line=el('div','asset-history-result-line');
+    const count=make('p',filter?matches.length+' matching equipment record'+(matches.length===1?'':'s')+(visible<matches.length?' · showing '+visible:''):matched+' source entr'+(matched===1?'y':'ies'),'asset-history-count');
+    count.setAttribute('role','status');line.append(count);
+    if(filter&&matches.length>0)add(line,'span','Select a device to expand its history.','asset-history-muted');
+    list.replaceChildren(line);
+    if(!matches.length){
+      const empty=el('div','asset-history-empty');
+      add(empty,'strong',filter&&kind.value==='portal'&&!search.value?'No portal changes recorded yet':'No matching history');
+      add(empty,'p',filter?'Try a different search or choose All records.':'No historical notes or recorded portal activity for this equipment.');list.append(empty);
     }
-    if(filter&&matches.length>limit){const more=node('button','Show more history ('+(matches.length-limit)+' remaining)');more.type='button';more.onclick=()=>{limit+=20;draw()};list.append(more)}
+    for(const {group,stats} of matches.slice(0,visible))list.append(filter?assetAccordion(group,stats,matches.length===1):historyBody(group,stats));
+    if(filter&&matches.length>visible)list.append(makeButton('Show more equipment ('+(matches.length-visible)+' remaining)',()=>{limit+=15;draw()},'asset-history-more'));
   }
-  search.oninput=kind.onchange=()=>{state.query=search.value;state.kind=kind.value;limit=20;draw()};draw();
+  search.oninput=kind.onchange=sort.onchange=()=>{
+    state.query=search.value;state.kind=kind.value;state.order=sort.value;selected=null;state.selected=null;limit=15;draw();
+  };draw();
 }

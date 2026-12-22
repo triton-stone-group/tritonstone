@@ -1,6 +1,6 @@
 import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=audit261222c';
 const fetch=makeAuditedFetch("Asset Management");
-import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit} from './asset-audit.mjs?v=history261222b';
+import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit} from './asset-audit.mjs?v=history261222c';
 import {mountBranchMap} from './branch-map.mjs?v=locations261222b';
 import {financials} from './financials.mjs?v=2';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
@@ -1086,22 +1086,73 @@ export async function mountRoster(view, signal, {
 `;
   style.textContent+=deviceViewerStyles;
   style.textContent+=`
-.mdl-roster .asset-history-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:10px;margin:14px 0 16px}
-.mdl-roster .asset-history-metric{border:1px solid #8aaac966;border-radius:10px;padding:12px 14px;display:grid;gap:3px;background:#95b8da12;min-width:0}
-.mdl-roster .asset-history-metric strong{font-size:25px;line-height:1.2;color:inherit}.mdl-roster .asset-history-metric small{font-size:12px;color:inherit}
-.mdl-roster .asset-history-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:12px}
-.mdl-roster .asset-history-header>div{display:grid;gap:4px;min-width:0;flex:1 1 210px}
-.mdl-roster .asset-history-header strong{font-size:16px}.mdl-roster .asset-history-header small{display:block;color:inherit;opacity:.85}
-.mdl-roster .asset-history-header button{padding:8px 12px;border-radius:8px;min-height:38px;white-space:normal}
-.mdl-roster .asset-history-entries{display:grid;gap:10px}
-.mdl-roster .asset-history-entry{border-left:3px solid #72849a;padding:10px 12px;background:#8baad013;border-radius:7px;min-width:0;overflow-wrap:anywhere}
-.mdl-roster .asset-history-workbook{border-left-color:#f9b568}.mdl-roster .asset-history-portal{border-left-color:#71d2ac}
-.mdl-roster .asset-history-original{white-space:pre-wrap;line-height:1.55;margin:8px 0}
-.mdl-roster .asset-history-source{display:block;opacity:.8;line-height:1.5}
-.mdl-roster .asset-history-legacy-field{display:flex;flex-wrap:wrap;gap:6px 14px;padding:6px 0;font-size:14px}
-.mdl-roster .asset-history-count{margin:0 0 4px;line-height:1.4}
-.mdl-roster .asset-audit-controls input,.mdl-roster .asset-audit-controls select{min-width:0;flex:1 1 210px;width:100%}
-@media(max-width:600px){.mdl-roster .asset-history-header button{width:100%}.mdl-roster .asset-history-entry{padding:10px}.mdl-roster .asset-history-header>div{flex-basis:100%}.mdl-roster .asset-history-metric{padding:10px}.mdl-roster .asset-audit-controls input,.mdl-roster .asset-audit-controls select{flex-basis:100%}}
+.mdl-roster .asset-history-summary-simple{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
+.mdl-roster .asset-history-metric{display:grid;align-content:start;gap:3px;padding:13px 15px;border:1px solid #9bacc94d;border-radius:12px;background:#738fa714;min-width:0}
+.mdl-roster .asset-history-metric strong{font-size:25px;line-height:1.2;font-variant-numeric:tabular-nums}
+.mdl-roster .asset-history-metric small{font-size:13px;font-weight:600}
+.mdl-roster .asset-history-muted{color:inherit;opacity:.77;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+.mdl-roster .asset-history-metric .asset-history-muted{font-weight:400;font-size:11px}
+.mdl-roster .asset-history-toolbar{display:grid;grid-template-columns:minmax(0,2fr) minmax(145px,1fr) minmax(155px,1fr);gap:12px;margin:16px 0 12px;align-items:end}
+.mdl-roster .asset-history-toolbar label{display:grid;gap:6px;min-width:0}
+.mdl-roster .asset-history-control-label{font-size:11px;text-transform:uppercase;letter-spacing:.065em;font-weight:750;opacity:.78;line-height:1.35}
+.mdl-roster .asset-history-toolbar input,.mdl-roster .asset-history-toolbar select{min-width:0;width:100%;font:inherit;padding:10px 12px;min-height:44px;border:1px solid #8ba1ba80;border-radius:8px;background:#f3f7fc;color:#273241;box-sizing:border-box}
+.mdl-roster.night .asset-history-toolbar input,.mdl-roster.night .asset-history-toolbar select{color:#ecf4ff;background:#23354a;border-color:#54718b}
+.mdl-roster .asset-history-list{display:grid;gap:9px;min-width:0}
+.mdl-roster .asset-history-result-line{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0}
+.mdl-roster .asset-history-count{font-size:13px;font-weight:650;margin:0}
+.mdl-roster .asset-history-accordion{border:1px solid #8ca5bf55;border-radius:11px;overflow:hidden;min-width:0;background:#7b9fc30b}
+.mdl-roster .asset-history-accordion[open]{border-color:#7ba6d0;box-shadow:0 0 0 1px #7ba6d025}
+.mdl-roster .asset-history-row{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(125px,.65fr);gap:16px;align-items:center;padding:15px;cursor:pointer;list-style:none;min-width:0}
+.mdl-roster .asset-history-row::-webkit-details-marker{display:none}
+.mdl-roster .asset-history-row:hover{background:#7999b71a}
+.mdl-roster .asset-history-row:focus-visible{outline:2px solid #74b8f0;outline-offset:-3px}
+.mdl-roster .asset-history-row>div{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.mdl-roster .asset-history-row-count{text-align:right;justify-items:end}
+.mdl-roster .asset-history-asset-name{font-size:15px;line-height:1.35}
+.mdl-roster .asset-history-assignee{font-size:14px}
+.mdl-roster .asset-history-activity-count{font-size:13px}
+.mdl-roster .asset-history-toggle{font-size:12px;font-weight:700;color:#2165a6;text-decoration:underline;text-underline-offset:3px}
+.mdl-roster.night .asset-history-toggle{color:#a5d6ff}
+.mdl-roster .asset-history-accordion[open]>.asset-history-row{background:#729bc11c;border-bottom:1px solid #8ca5bf55}
+.mdl-roster .asset-history-expanded{display:grid;gap:17px;padding:16px;min-width:0}
+.mdl-roster .asset-pane>.asset-history-list>.asset-history-expanded{padding:0}
+.mdl-roster .asset-history-section{display:grid;gap:7px;min-width:0}
+.mdl-roster .asset-history-section h4{margin:0;font-size:16px;line-height:1.4}
+.mdl-roster .asset-history-section>p{margin:0}
+.mdl-roster .asset-history-previous-users{display:flex;flex-wrap:wrap;gap:8px}
+.mdl-roster .asset-history-previous-user{flex:0 1 auto;min-width:0;max-width:100%;display:grid;gap:5px;padding:9px 12px;border:1px solid #bfa0616b;background:#b3894112;border-radius:9px;overflow-wrap:anywhere}
+.mdl-roster .asset-history-previous-user strong{font-size:14px;white-space:pre-wrap}
+.mdl-roster .asset-history-timeline{display:grid;gap:6px;min-width:0}
+.mdl-roster .asset-history-note-group{padding:2px 0 7px;border-bottom:1px solid #8ca5bf3d;min-width:0}
+.mdl-roster .asset-history-note-group:last-child{border-bottom:0}
+.mdl-roster .asset-history-timeline-row{display:grid;grid-template-columns:minmax(115px,140px) minmax(0,1fr);gap:12px;min-width:0;padding:8px 0;align-items:stretch}
+.mdl-roster .asset-history-when{display:grid;align-content:start;gap:4px;padding:9px 1px 8px 0;font-size:13px;overflow-wrap:anywhere}
+.mdl-roster .asset-history-when strong{font-variant-numeric:tabular-nums;line-height:1.35}
+.mdl-roster .asset-history-what{min-width:0;display:grid;gap:7px;border-left:3px solid #c49b56;border-radius:0 9px 9px 0;background:#8ba6c216;padding:10px 13px;overflow-wrap:anywhere}
+.mdl-roster .history-portal .asset-history-what{border-left-color:#5ca789}
+.mdl-roster .history-legacy .asset-history-what{border-left-color:#8396aa}
+.mdl-roster .asset-history-event-label{font-size:10px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;opacity:.76}
+.mdl-roster .asset-history-event-body{min-width:0;display:grid;gap:5px}
+.mdl-roster .asset-history-event-title{font-size:14px}
+.mdl-roster .asset-history-original{white-space:pre-wrap;line-height:1.6;margin:0;overflow-wrap:anywhere;font-size:14px}
+.mdl-roster .asset-history-evidence{max-width:100%;min-width:0;margin:2px 0 0;border:0;background:none;color:inherit}
+.mdl-roster .asset-history-note-group>.asset-history-evidence{margin-left:152px}
+.mdl-roster .asset-history-evidence summary{cursor:pointer;font-size:12px;font-weight:650;color:inherit;opacity:.82;padding:3px 0;overflow-wrap:anywhere}
+.mdl-roster .asset-history-evidence p{margin:6px 0;font-size:12px;line-height:1.5}
+.mdl-roster .asset-history-source{opacity:.75;overflow-wrap:anywhere;white-space:pre-wrap}
+.mdl-roster .asset-history-changes{display:grid;gap:6px}
+.mdl-roster .asset-history-change{display:grid;gap:5px;padding:7px 0;border-top:1px solid #8ca5bf55}
+.mdl-roster .asset-history-change-name{font-size:12px}
+.mdl-roster .asset-history-pair{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.mdl-roster .asset-history-value{display:grid;gap:3px;padding:7px 9px;min-width:0;max-width:100%;flex:1 1 120px;background:#849aac1c;border-radius:6px;font-size:13px;overflow-wrap:anywhere}
+.mdl-roster .asset-history-value small{font-size:11px;font-weight:650;opacity:.75}
+.mdl-roster .asset-history-arrow{font-size:15px;opacity:.8}
+.mdl-roster .asset-history-open-record,.mdl-roster .asset-history-more{justify-self:start;min-height:42px;padding:9px 15px;border-radius:8px}
+.mdl-roster .asset-history-empty{padding:24px;border:1px dashed #8ca5bf77;border-radius:10px;text-align:center}
+.mdl-roster .asset-history-empty p{margin:7px 0 0}
+@media(max-width:850px){.mdl-roster .asset-history-summary-simple{grid-template-columns:repeat(2,minmax(0,1fr))}.mdl-roster .asset-history-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}.mdl-roster .asset-history-search{grid-column:1/-1}.mdl-roster .asset-history-row{gap:10px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.mdl-roster .asset-history-row-count{grid-column:1/-1;text-align:left;justify-items:start;display:flex!important;align-items:center;flex-wrap:wrap;gap:7px!important}.mdl-roster .asset-history-toggle{margin-left:auto}}
+@media(max-width:560px){.mdl-roster .asset-history-metric{padding:10px}.mdl-roster .asset-history-metric strong{font-size:22px}.mdl-roster .asset-history-toolbar{gap:8px}.mdl-roster .asset-history-row{padding:12px;column-gap:8px}.mdl-roster .asset-history-asset-name{font-size:14px}.mdl-roster .asset-history-assignee{font-size:13px}.mdl-roster .asset-history-expanded{padding:12px}.mdl-roster .asset-history-timeline-row{grid-template-columns:1fr;gap:3px;padding:5px 0}.mdl-roster .asset-history-when{padding:3px 0;display:flex;gap:7px;flex-wrap:wrap;align-items:center}.mdl-roster .asset-history-what{padding:9px 11px}.mdl-roster .asset-history-note-group>.asset-history-evidence{margin-left:0}.mdl-roster .asset-history-open-record,.mdl-roster .asset-history-more{width:100%}.mdl-roster .asset-history-arrow{display:none}}
+
 `;
   style.textContent+='.mdl-roster .inventory-search{background:#fff;padding:14px 18px;border-radius:12px;color:#222;border:1px solid #d9dfe4}.mdl-roster .inventory-search input:focus{outline:2px solid #e76c25;outline-offset:1px}';
   style.textContent+=`@media screen{
@@ -1634,7 +1685,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         input.oninput();
       }
     }
-    if(section==='Audit log'){cards.remove();const panel=add(root,'div','','directory');add(panel,'h2','Equipment history & audit log');add(panel,'p','Historical notes and prior users from the inventory workbook, plus individual portal changes. Notes retain their original wording; missing dates, actors and transfer details are not inferred.');if(!ready)add(panel,'p','Refresh inventory to load shared history.');else renderAssetAudit(panel,assetEvents,{node,records,filter:true,state:auditViewState,openAsset:record=>showDetails(record,'Activity & notes')});return}
+    if(section==='Audit log'){cards.remove();const panel=add(root,'div','','directory');add(panel,'h2','Equipment history & audit log');add(panel,'p','Find a piece of equipment, then expand its history to see previous users, workbook notes and recorded portal changes.');if(!ready)add(panel,'p','Refresh inventory to load shared history.');else renderAssetAudit(panel,assetEvents,{node,records,filter:true,state:auditViewState,openAsset:record=>showDetails(record,'Activity & notes')});return}
     if(section==='Locations'){cards.remove();sites(root,true);return}
     if(admin&&!demo&&section==='Financials'){cards.remove();finance(root,{drill,unassigned,upload:uploadPurchase});return}
     if(section==='Dashboard'){
