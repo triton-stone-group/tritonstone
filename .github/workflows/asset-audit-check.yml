@@ -1,0 +1,24 @@
+name: Asset map and audit regression checks
+on:
+  pull_request:
+    paths:
+      - 'devices/**'
+      - 'index.html'
+      - 'tests/**'
+      - '.github/workflows/asset-audit-check.yml'
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check updated modules
+        run: |
+          node --check devices/roster.mjs
+          node --check devices/asset-audit.mjs
+          node --check devices/branch-map.mjs
+      - name: Run regression tests
+        run: node --test tests/*.test.mjs
