@@ -3,7 +3,7 @@ import {configureAudit,makeAuditedFetch,renderJournal} from '../portal-audit.mjs
 import {renderAssetAudit,makeAssetEvent} from '../devices/asset-audit.mjs';
 import {mountBranchMap} from '../devices/branch-map.mjs';
 function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
-const events=[{id:'fixture-a',module:'Purchasing',action:'Save file',phase:'succeeded',actor:'QA user',at:'2026-01-01T00:00:00Z',status:200},{id:'fixture-b',module:'Asset Management',action:'Save file',phase:'unconfirmed',actor:'QA user',at:'2026-01-02T00:00:00Z'}];
+const events=[{id:'fixture-a',module:'Purchasing',action:'Save file',phase:'succeeded',actor:'QA user',at:'2026-01-01T00:00:00Z',status:200,reason:'Fictional purchase correction',recordDetails:[{action:'Updated',id:'FAKE-PO',fields:{Status:{before:'Pending',after:'Received'}}}]},{id:'fixture-b',module:'Asset Management',action:'Save file',phase:'unconfirmed',actor:'QA user',at:'2026-01-02T00:00:00Z',reason:'Fictional asset move',assetDetail:{asset:'FAKE-1',action:'Location transfer',fields:{location:{before:'A',after:'B'}}}}];
 renderJournal(document.querySelector('#journal'),events,{node});
 const event=makeAssetEvent({location:'A',tag:'FAKE-1'},{location:'B'},'Fictional test transfer','qa@example.invalid','2026-01-01T00:00:00Z','test-a');
 renderAssetAudit(document.querySelector('#asset'),[{...event,key:'fake'}],{node,filter:true});

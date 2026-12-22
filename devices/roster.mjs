@@ -792,7 +792,7 @@ export async function mountRoster(view, signal, {
     const rows = tabs.find(tab => tab.name === portalSheet)?.changes || [];
     auditRows=rows.length?rows:[['Asset key','Changed fields','Saved at UTC']];
     assetEvents=admin?readAssetEvents(auditRows):[];
-    if(admin)void readJournal().then(({events})=>{if(signal.aborted)return;const privateEvents=events.filter(e=>e.phase==='succeeded'&&e.assetDetail).map(e=>({...e.assetDetail,actor:e.actor,at:e.at,key:e.assetDetail.key}));assetEvents=[...privateEvents,...assetEvents.filter(e=>!privateEvents.some(p=>p.id===e.id))];if(section==='Audit log')draw();}).catch(()=>{status.textContent='Private audit history could not be retrieved. Refresh to retry.'});
+    if(admin)void readJournal().then(({events})=>{if(signal.aborted)return;const privateEvents=events.filter(e=>e.phase==='succeeded'&&e.assetDetail).map(e=>({...e.assetDetail,actor:e.actor,sourceTimestamp:e.assetDetail.at,at:e.at,key:e.assetDetail.key}));assetEvents=[...privateEvents,...assetEvents.filter(e=>!privateEvents.some(p=>p.id===e.id||(p.key===e.key&&p.sourceTimestamp===e.at)))];if(section==='Audit log')draw();}).catch(()=>{status.textContent='Private audit history could not be retrieved. Refresh to retry.'});
     for (const [asset, fields] of rows.slice(1)) {
       const change = JSON.parse(fields);
       if (!asset || !change || typeof change !== 'object' || Array.isArray(change)) {
