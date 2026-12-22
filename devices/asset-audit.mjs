@@ -180,7 +180,7 @@ export function renderAssetAudit(host,events,{node,records=[],filter=false,openA
   search.type='search';search.placeholder='Asset #, serial, current or former employee…';search.setAttribute('aria-label','Search activity');
   kind.setAttribute('aria-label','Filter activity type');
   kind.append(new Option('All records',''),new Option('Workbook history','workbook'),new Option('Portal changes','portal'),new Option('Earlier edits','legacy'));
-  sort.setAttribute('aria-label','Sort equipment');sort.append(new Option('Portal activity, then most history','history'),new Option('Equipment name A–Z','name'));
+  sort.setAttribute('aria-label','Sort equipment');sort.append(new Option('Activity first','history'),new Option('Name A–Z','name'));
   const searchLabel=el('label','asset-history-search');searchLabel.append(make('span','Find equipment','asset-history-control-label'),search);
   const filterLabel=el('label','asset-history-filter');filterLabel.append(make('span','Show','asset-history-control-label'),kind);
   const sortLabel=el('label','asset-history-sort');sortLabel.append(make('span','Sort by','asset-history-control-label'),sort);
