@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TRITON Management Portal</title>
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261218">
 <meta name="apple-mobile-web-app-title" content="Triton">
-<meta name="portal-release" content="portal-contract-answers-20261218-v2"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=sky261215"><style>
+<meta name="portal-release" content="portal-hr-vision-20261222-v1"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=sky261215"><style>
 :root{color-scheme:dark;--ink:#f4f8ff;--muted:#c6d9f6;--line:#466589;--surface:#1c365c;--canvas:#132747;--charcoal:#162d50;--accent:#2856bd;--rail:232px}
 *{box-sizing:border-box}
 body{margin:0;background:var(--canvas);color:var(--ink);font:1rem/1.5 system-ui,-apple-system,sans-serif}
@@ -1879,7 +1879,7 @@ function renderDashboard(view) {
   operational(after(3000,()=>read('Employee Onboarding & Offboarding')),'Employee transitions',rows=>follow('Open employee transitions',rows.length,route('Employee Onboarding & Offboarding')));
   drawProgress();
 }
-const hrSections = ['Overview','People Directory','Org Chart','ADP','Benefits & Leave','Open Enrollment','Hiring','Onboarding','HR Requests',
+const hrSections = ['Overview','Executive Vision','People Directory','Org Chart','ADP','Benefits & Leave','Open Enrollment','Hiring','Onboarding','HR Requests',
   'Payroll & Job Changes','Training & Compliance','Performance & Development','Employee Relations','Offboarding',
   'Employee Reference Guide','Employee Resources','Triton Pulse','Employee Onboarding Resources','Triton 360'];
 const hrResourceRoutes = new Map([
@@ -3191,7 +3191,7 @@ function render() {
   }
   if (hrSection) {
     const groups = [
-      ['People & Insights',['Overview','People Directory','Org Chart','ADP']],
+      ['People & Insights',['Overview',...(canViewToddFiles?['Executive Vision']:[]),'People Directory','Org Chart','ADP']],
       ['Benefits & Payroll',['Benefits & Leave','Open Enrollment','Payroll & Job Changes']],
       ['Talent & Experience',['Hiring','Onboarding','Performance & Development','Training & Compliance']],
       ['HR Services',['HR Requests','Employee Relations','Offboarding']],
@@ -3219,6 +3219,14 @@ function render() {
   view.replaceChildren();
   if (!el('login').hidden) return;
   resourceRequest = new AbortController();
+  if (hrSection === 'Executive Vision') {
+    if (!canViewToddFiles) { go('HR: Overview'); return; }
+    const signal=resourceRequest.signal;
+    import(new URL('hr/vision.mjs?v=andrew261222',portalRoot))
+      .then(({mountHRVision})=>{if(!signal.aborted)mountHRVision(view,{signal,getToken:operationsToken});})
+      .catch(()=>{if(!signal.aborted)view.append(node('p','The HR executive vision player could not load. Refresh the portal to retry.'));});
+    return;
+  }
   if (hrSection === 'Triton Pulse') {
     appendConstructionNotice(view);
     renderTritonPulse(view, resourceRequest.signal);
@@ -3245,7 +3253,13 @@ function render() {
     const signal = resourceRequest.signal;
     import(new URL('hr/workspace.mjs?v=sky261215', portalRoot))
       .then(({mountHR}) => {
-        if (!signal.aborted) mountHR(view, hrSection, section => go('HR: ' + section));
+        if (signal.aborted) return;
+        mountHR(view, hrSection, section => go('HR: ' + section));
+        if(hrSection==='Overview'&&canViewToddFiles){
+          import(new URL('hr/vision.mjs?v=andrew261222',portalRoot))
+            .then(({mountHRVision})=>{if(!signal.aborted)mountHRVision(view,{signal,getToken:operationsToken,overview:true});})
+            .catch(()=>{if(!signal.aborted)view.append(node('p','Executive Vision could not load. Select Executive Vision in the HR navigation to retry.'));});
+        }
       })
       .catch(() => {
         if (!signal.aborted) view.append(node('p', 'Triton HR could not load. Refresh the portal to try again.'));
@@ -4438,7 +4452,7 @@ function portalResult(parent,title,detail,action,url){
 }
 function portalSearchNavigation(term){
  const terms=portalSearchWords(term),personal=microsoftAccount?.username?.toLowerCase()==='thumphrey@tritonstone.com';
- const privateRoutes=new Set(['Files - Todd','Todd Documents','My Certificates','Rock-It CRM']);
+ const privateRoutes=new Set(['Files - Todd','Todd Documents','My Certificates','Rock-It CRM','HR: Executive Vision']);
  const candidates=searchModules.filter(([route])=>routes.has(route)&&(!privateRoutes.has(route)||personal));
  const matched=candidates.filter(([,title,keywords])=>portalSearchMatched(title+' '+keywords,terms));
  const ranked=matched.map(m=>({m,score:portalSearchMatched(m[1],terms)?10:0})).sort((a,b)=>b.score-a.score).slice(0,8);
