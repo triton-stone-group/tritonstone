@@ -23,10 +23,15 @@ try {
  await page.goto('http://127.0.0.1:8765/tests/portal-audit-fixture.html');
  await page.getByLabel('Search audit journal').fill('Purchasing');
  assert.equal(await page.locator('.portal-audit-card').count(),1);
+ assert.match(await page.locator('.portal-audit-card').innerText(),/Fictional purchase correction/);
+ assert.match(await page.locator('.portal-audit-card').innerText(),/Pending/);
+ assert.match(await page.locator('.portal-audit-card').innerText(),/Received/);
  await page.getByLabel('Search audit journal').fill('');
  await page.getByLabel('Filter outcome').selectOption('unconfirmed');
  assert.equal(await page.locator('.portal-audit-card').count(),1);
  assert.match(await page.locator('.portal-audit-card').innerText(),/Asset Management/);
+ assert.match(await page.locator('.portal-audit-card').innerText(),/Fictional asset move/);
+ assert.match(await page.locator('.portal-audit-card').innerText(),/FAKE-1/);
  assert.match(await page.locator('#asset').innerText(),/Fictional test transfer/);
  const chooser=page.getByLabel('Choose a mapped location');await chooser.selectOption('0');
  await page.getByRole('button',{name:'Branch details & equipment'}).click();

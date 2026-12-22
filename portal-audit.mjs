@@ -142,17 +142,22 @@ export async function readJournal(){
 }
 export function renderJournal(host,events,{node}){
  const panel=node('section','','portal-audit-panel'),controls=node('div','','portal-audit-controls'),search=node('input'),select=node('select'),status=node('select'),results=node('div','','portal-audit-results');
- search.type='search';search.placeholder='Search module, action or user';search.setAttribute('aria-label','Search audit journal');
+ search.type='search';search.placeholder='Search module, action, user or reason';search.setAttribute('aria-label','Search audit journal');
  select.setAttribute('aria-label','Filter module');select.append(new Option('All modules',''),...([...new Set(events.map(x=>x.module))].sort().map(x=>new Option(x,x))));
  status.setAttribute('aria-label','Filter outcome');status.append(new Option('All outcomes',''),...['succeeded','failed','unconfirmed'].map(x=>new Option(x,x)));
  controls.append(search,select,status);panel.append(controls,results);host.append(panel);
  function draw(){
- const query=search.value.trim().toLowerCase(),matched=events.filter(e=>(!select.value||select.value===e.module)&&(!status.value||status.value===e.phase)&&(!query||[e.actor,e.module,e.action,e.id].join(' ').toLowerCase().includes(query)));
+ const query=search.value.trim().toLowerCase(),matched=events.filter(e=>(!select.value||select.value===e.module)&&(!status.value||status.value===e.phase)&&(!query||[e.actor,e.module,e.action,e.id,e.reason,e.assetDetail?.asset,JSON.stringify(e.recordDetails||[]),JSON.stringify(e.assetDetail?.fields||{})].join(' ').toLowerCase().includes(query)));
  results.replaceChildren(node('p',matched.length+' operation'+(matched.length===1?'':'s')));
  for(const e of matched){
  const card=node('article','','portal-audit-card'),title=node('div','','portal-audit-heading');
  title.append(node('strong',e.module+' · '+e.action),node('span',e.phase,'portal-audit-outcome '+e.phase));
- card.append(title,node('p',e.actor||'Not recorded'));if(e.recordChanges)card.append(node('p',e.recordChanges.created+' created · '+e.recordChanges.updated+' updated · '+e.recordChanges.deleted+' deleted'+(e.recordChanges.fields?.length?' · Fields: '+e.recordChanges.fields.join(', '):'')));card.append(node('small',e.at?new Date(e.at).toLocaleString():'Time not recorded'),node('small','Operation '+e.id+(e.status?' · HTTP '+e.status:'')));
+ card.append(title,node('p',e.actor||'Not recorded'));
+ if(e.reason)card.append(node('p','Reason: '+e.reason,'portal-audit-reason'));
+ const addDiffs=(fields)=>{for(const [field,diff] of Object.entries(fields||{})){const detail=node('div','','asset-audit-diff');detail.append(node('b',field),node('span',String(diff?.before??'Not recorded')),node('span',String(diff?.after??'Not recorded')));card.append(detail);}};
+ if(e.assetDetail){card.append(node('strong',String(e.assetDetail.asset||'Asset')+' · '+String(e.assetDetail.action||'Change')));addDiffs(e.assetDetail.fields);}
+ for(const change of e.recordDetails||[]){card.append(node('strong',String(change.action||'Changed')+' · '+String(change.id||'Record')));addDiffs(change.fields);}
+ if(e.recordChanges)card.append(node('p',e.recordChanges.created+' created · '+e.recordChanges.updated+' updated · '+e.recordChanges.deleted+' deleted'+(e.recordChanges.fields?.length?' · Fields: '+e.recordChanges.fields.join(', '):'')));card.append(node('small',e.at?new Date(e.at).toLocaleString():'Time not recorded'),node('small','Operation '+e.id+(e.status?' · HTTP '+e.status:'')));
  results.append(card);
  }
  if(!matched.length)results.append(node('p','No matching journal entries.'));
@@ -163,8 +168,8 @@ export async function mountPortalAudit(host,signal,{node,assetLink}){
  host.append(node('h1','Portal audit log'),node('p','Operations recorded in your private Triton work OneDrive. Asset details include before and after values and the change reason.'));
  const actions=node('div','','portal-audit-controls'),reload=node('button','Refresh audit log'),assets=node('button','Detailed asset audit'),test=node('button','Verify audit storage'),message=node('p'),list=node('div');
  reload.type=assets.type=test.type='button';assets.onclick=assetLink;actions.append(reload,assets,test);host.append(actions,message,list);
- async function load(){reload.disabled=true;message.textContent='Reading shared audit journal…';list.replaceChildren();
- try{const result=await readJournal();if(signal.aborted)return;message.textContent=result.skipped?result.skipped+' journal files could not be read. Results are incomplete.':'Shared audit journal · '+result.events.length+' operations';renderJournal(list,result.events,{node});}
+ async function load(){reload.disabled=true;message.textContent='Reading private audit journal…';list.replaceChildren();
+ try{const result=await readJournal();if(signal.aborted)return;message.textContent=result.skipped?result.skipped+' journal files could not be read. Results are incomplete.':'Private audit journal · '+result.events.length+' operations';renderJournal(list,result.events,{node});}
  catch(e){if(!signal.aborted)message.textContent='Audit journal unavailable. Verify your private work OneDrive folder and permissions before making changes.';}
  finally{reload.disabled=false;}}
  test.onclick=async()=>{test.disabled=true;try{const s=sessionContext();if(!s?.privatePilot||!s.isOwner)throw errorMessage('Pilot owner required.');const token=await s.getAppendToken();const id=crypto.randomUUID();await runAuditedWrite({description:{method:'POST',action:'Verify audit storage',reason:'Fictional audit-only connectivity test; no business data changed.'},module:'Audit diagnostics',makeId:()=>id,write:async()=>({ok:true,status:200}),store:e=>appendPrivate(token,s.id,e)});await load();const result=await readJournal();message.textContent=result.events.some(e=>e.id===id&&e.phase==='succeeded')?'Audit storage verified: test record saved and reopened.':'Audit storage verification incomplete.';}catch{message.textContent='Audit storage verification failed. No business data was changed.';}finally{test.disabled=false;}};reload.onclick=load;await load();

@@ -12,3 +12,5 @@
 .portal-audit-outcome.failed{color:#a42a2a;background:#ffe9e9}
 .portal-audit-outcome.unconfirmed{color:#846114;background:#fff3ce}
 @media(max-width:600px){.portal-audit-controls>*{flex:1 1 100%;width:100%}.portal-audit-heading{align-items:start}.portal-audit-card{padding:10px}}
+
+.portal-audit-card .asset-audit-diff{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:start;padding:8px;border-radius:8px;background:rgba(120,145,170,.10)}.portal-audit-card .asset-audit-diff>*{min-width:0;overflow-wrap:anywhere}.portal-audit-card p,.portal-audit-card strong,.portal-audit-card small{overflow-wrap:anywhere}.portal-audit-reason{white-space:pre-wrap}@media(max-width:540px){.portal-audit-card .asset-audit-diff{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.portal-audit-card .asset-audit-diff>b{grid-column:1/-1}}
