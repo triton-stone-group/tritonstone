@@ -20,6 +20,9 @@ const cities={
  'tulsa ok':[36.154,-95.993],'oklahoma city ok':[35.468,-97.516],'denver co':[39.739,-104.99],
  'greenville sc':[34.852,-82.394],'columbia sc':[34.001,-81.035],'chattanooga tn':[35.045,-85.31],
  'baltimore md':[39.29,-76.612],'jacksonville fl':[30.332,-81.656],'tampa fl':[27.951,-82.457],
+ 'doraville ga':[33.9053,-84.2739],'west chester oh':[39.3529,-84.3647],'lenexa ks':[38.9661,-94.7339],
+ 'loxley al':[30.61825,-87.75305],'portsmouth va':[36.83543,-76.29827],'glen allen va':[37.66598,-77.50637],
+ 'shreveport la':[32.46389,-93.79444],
  'portland me':[43.659,-70.256],'portland or':[45.515,-122.678],'springdale ar':[36.186,-94.129]
 };
 const states={'alabama':'al','arkansas':'ar','colorado':'co','florida':'fl','georgia':'ga','illinois':'il','indiana':'in','kansas':'ks','louisiana':'la','maryland':'md','maine':'me','mississippi':'ms','missouri':'mo','nebraska':'ne','north carolina':'nc','ohio':'oh','oklahoma':'ok','oregon':'or','pennsylvania':'pa','south carolina':'sc','tennessee':'tn','texas':'tx','virginia':'va'};
@@ -41,7 +44,7 @@ export function mountBranchMap(host,entries,{node,onSelect,tileUrl='https://tile
   for(const b of [plus,minus,reset])b.type='button';
   plus.setAttribute('aria-label','Zoom in');minus.setAttribute('aria-label','Zoom out');chooser.setAttribute('aria-label','Choose a mapped location');
   const mapped=entries.map(e=>({...e,point:branchPosition(e.branch.values)})).filter(e=>e.point);
-  chooser.append(new Option('Select a location',''),...mapped.map((e,i)=>new Option(e.branch.branchName+' · '+e.count+' assets',String(i))));
+  chooser.append(new Option('Select a location',''),...mapped.map((e,i)=>new Option(e.branch.branchName+' ('+(e.branch.code||'location')+') · '+e.count+' assets',String(i))));
   header.append(node('h3','United States locations'),chooser,minus,plus,reset);
   viewport.tabIndex=0;viewport.setAttribute('aria-label','Interactive location map. Arrow keys pan; plus and minus zoom.');
   const layer=node('div','','branch-map-layer'),pins=node('div','','branch-map-pins');
@@ -74,7 +77,7 @@ export function mountBranchMap(host,entries,{node,onSelect,tileUrl='https://tile
   }
   function showGroup(group){
     info.replaceChildren(node('strong',group.length+' nearby locations'));
-    for(const {e,i} of group){const b=node('button',e.branch.branchName+' · '+e.count+' assets');b.type='button';b.onclick=()=>select(i);info.append(b);}
+    for(const {e,i} of group){const b=node('button',e.branch.branchName+' ('+(e.branch.code||'location')+') · '+e.count+' assets');b.type='button';b.onclick=()=>select(i);info.append(b);}
   }
   function zoom(next){const value=Math.max(2,Math.min(15,next)),scale=2**(value-z);center=center.map(v=>v*scale);z=value;draw();}
   function select(i){
