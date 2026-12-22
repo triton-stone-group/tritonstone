@@ -34,6 +34,10 @@ jobs:
           mkdir _site
           git archive HEAD | tar -x -C _site
           rm -rf _site/.github _site/scripts _site/tests _site/README.md
+          # Reassemble the approved fictional HR demonstration without recompressing it.
+          cat _site/hr/vision-parts/part-00 _site/hr/vision-parts/part-01 _site/hr/vision-parts/part-02 > _site/hr/vision.mp4
+          printf '%s  %s\n' 'ea439c3f843e44b8d2282621e0f57c14a9b835c2647e1608c777d1dee2e12e21' '_site/hr/vision.mp4' | sha256sum -c -
+          rm -rf _site/hr/vision-parts
           touch _site/.nojekyll
           test -f _site/index.html
           test -f _site/microsoft-auth.html

@@ -1,8 +1,4 @@
-const fileName = 'Triton-HR-Executive-Vision-Demonstration.mp4';
-const fileSize = 23296647;
-const fileHash = 'ea439c3f843e44b8d2282621e0f57c14a9b835c2647e1608c777d1dee2e12e21';
-const endpoint = 'https://graph.microsoft.com/v1.0/me/drive/root:/' +
-  ['Triton Management Portal', fileName].map(encodeURIComponent).join('/');
+const movie = new URL('./vision.mp4?v=andrew261222', import.meta.url).href;
 const poster = new URL('./vision-cover.jpg', import.meta.url).href;
 const styles = `
 .hr-vision{position:relative;color:#f4f8ff;max-width:1220px;margin:18px auto 24px;min-width:0;border:1px solid #466589;border-radius:16px;background:linear-gradient(130deg,#132947,#1c365c);overflow:hidden;box-shadow:0 12px 30px #09192b30}
@@ -65,96 +61,60 @@ const make = (tag, name='', text='') => {
   if(text) element.textContent = text;
   return element;
 };
-function sha256Hex(bytes) {
-  return Array.from(new Uint8Array(bytes), n=>n.toString(16).padStart(2,'0')).join('');
-}
-export function mountHRVision(view, {signal, getToken, overview = false}) {
-  if (signal.aborted) return;
-  const panel = make('section', 'hr-vision ' + (overview?'hr-vision--overview':'hr-vision--full'));
+export function mountHRVision(view, {signal, overview = false}) {
+  if(signal.aborted) return;
+  const panel=make('section','hr-vision '+(overview?'hr-vision--overview':'hr-vision--full'));
   panel.setAttribute('aria-label','Triton HR executive vision demonstration');
-  const style = make('style');style.textContent=styles;panel.append(style);
-  const layout = make('div','hr-vision-layout');
-  const media = make('div','hr-vision-media');
-  const cover = make('button','hr-vision-poster');cover.type='button';cover.disabled=true;
+  const style=make('style'); style.textContent=styles; panel.append(style);
+  const layout=make('div','hr-vision-layout');
+  const media=make('div','hr-vision-media');
+  const cover=make('button','hr-vision-poster'); cover.type='button';
+  cover.title='Play HR Possibilities';
   cover.setAttribute('aria-label','Play HR Possibilities — executive vision demonstration');
-  const artwork=make('span','hr-vision-cover-art');artwork.setAttribute('aria-hidden','true');const title=make('span','hr-vision-cover-text');title.append(make('span','','HR'),make('span','','Possibilities'));artwork.append(title,make('span','hr-vision-cover-play'));cover.append(artwork);
-  const video=make('video');video.controls=true;video.playsInline=true;video.preload='metadata';video.poster=poster;video.hidden=true;
+  const artwork=make('span','hr-vision-cover-art'); artwork.setAttribute('aria-hidden','true');
+  const title=make('span','hr-vision-cover-text');
+  title.append(make('span','','HR'),make('span','','Possibilities'));
+  artwork.append(title,make('span','hr-vision-cover-play')); cover.append(artwork);
+  const video=make('video'); video.controls=true; video.playsInline=true;
+  video.preload='metadata'; video.poster=poster; video.src=movie; video.hidden=true;
   video.setAttribute('aria-label','Triton HR executive vision demonstration narrated by Andrew');
-  media.append(cover,video);
-  const copy=make('div','hr-vision-copy');
-  if(!overview) copy.append(make('h1','hr-vision-heading','HR Possibilities'),
-    make('p','','Explore the HR portal, follow the simulated ADP Active Roster transfer, and see how equipment and employee transitions could work together.'));
-  const meta=make('div','hr-vision-meta');
-  meta.append(make('span','',overview?'Executive vision · 9:29':'9:29'),make('span','','1080p HD')); if(!overview)meta.append(make('span','','Proposed integration · Fictional data'));
-  const actions=make('div','hr-vision-actions');
-  const primary=make('button','hr-vision-action','Checking video…');primary.type='button';primary.disabled=true;
-  const secondary=make('button','hr-vision-action','Full screen');secondary.type='button';secondary.hidden=true;
-  const pick=make('input');pick.type='file';pick.accept='video/mp4,.mp4';pick.hidden=true;
-  const status=make('p','hr-vision-status','Looking for the approved recording in your work OneDrive.');status.setAttribute('role','status');
-  actions.append(primary,secondary,pick);
-  copy.append(meta,actions,status);
-  layout.append(media,copy);panel.append(layout);
+  media.append(cover,video); layout.append(media);
+  let primary,secondary,status;
+  if(!overview){
+    const copy=make('div','hr-vision-copy');
+    copy.append(make('h1','hr-vision-heading','HR Possibilities'),make('p','','Explore the HR portal, follow the simulated ADP Active Roster transfer, and see how equipment and employee transitions could work together.'));
+    const meta=make('div','hr-vision-meta'); meta.append(make('span','','9:29'),make('span','','1080p HD'),make('span','','Proposed integration · Fictional data'));
+    primary=make('button','hr-vision-action','Watch demonstration');primary.type='button';primary.onclick=play;
+    secondary=make('button','hr-vision-action','Full screen');secondary.type='button';secondary.hidden=true;secondary.onclick=fullscreen;
+    const actions=make('div','hr-vision-actions'); actions.append(primary,secondary);
+    status=make('p','hr-vision-status');status.setAttribute('role','status');status.hidden=true;
+    copy.append(meta,actions,status);layout.append(copy);
+  }
+  panel.append(layout);
   const hero=overview?view.querySelector('.ix-hero'):null;
   if(hero){const intro=make('div','hr-vision-hero-copy');intro.append(...hero.childNodes);hero.classList.add('ix-hero--vision');hero.append(intro,panel);}else view.append(panel);
-  let objectUrl=null, ready=false;
+  function fullscreen(){
+    if(video.requestFullscreen)video.requestFullscreen().catch(()=>{});
+    else if(video.webkitEnterFullscreen)try{video.webkitEnterFullscreen()}catch{}
+  }
   function showPoster(){
-    video.pause();video.hidden=true;cover.hidden=false;panel.classList.remove('hr-vision--playing');secondary.hidden=true;
+    video.pause();video.hidden=true;cover.hidden=false;panel.classList.remove('hr-vision--playing');
+    if(primary){primary.textContent='Watch demonstration';primary.onclick=play;secondary.hidden=true;}
   }
   function play(){
-    if(!ready||signal.aborted){pick.click();return;}
-    cover.hidden=true;video.hidden=false;panel.classList.add('hr-vision--playing');secondary.hidden=false;
-    primary.textContent='Back to cover';primary.onclick=showPosterAndReset;
-    if(overview){if(video.requestFullscreen)video.requestFullscreen().catch(()=>{});else if(video.webkitEnterFullscreen)try{video.webkitEnterFullscreen()}catch{}}
-    video.play().catch(()=>{if(!video.error) status.textContent='Press Play in the video controls to begin.';});
-  }
-  function showPosterAndReset(){showPoster();primary.textContent='Watch demonstration';primary.onclick=play;}
-  function setReady(src,message){
     if(signal.aborted)return;
-    ready=true;cover.title='Play HR Possibilities';panel.classList.add('hr-vision--ready');video.src=src;cover.disabled=false;cover.onclick=play;primary.disabled=false;primary.textContent='Watch demonstration';primary.onclick=play;status.textContent=message;status.dataset.quiet=message.startsWith('Ready to watch ·')?'true':'false';
+    cover.hidden=true;video.hidden=false;panel.classList.add('hr-vision--playing');
+    if(primary){primary.textContent='Back to cover';primary.onclick=showPoster;secondary.hidden=false;}
+    if(status)status.hidden=true;
+    if(video.error){video.load();}
+    if(overview)fullscreen();
+    video.play().catch(()=>{
+      if(status){status.hidden=false;status.textContent='Press Play in the video controls to begin.';}
+      if(video.error){if(document.fullscreenElement===video)document.exitFullscreen().catch(()=>{});showPoster();window.alert('The video could not load. Please refresh the portal and try again.');}
+    });
   }
-  function missing(message){
-    if(signal.aborted)return;
-    ready=false;cover.title='Choose the approved 9:29 MP4 once to enable playback';panel.classList.remove('hr-vision--ready');showPoster();cover.disabled=false;cover.onclick=()=>pick.click();primary.disabled=false;primary.textContent='Choose review video';primary.onclick=()=>pick.click();status.textContent=message;
-  }
-  secondary.onclick=()=>{
-    if(video.requestFullscreen)video.requestFullscreen().catch(()=>{});
-    else if(video.webkitEnterFullscreen)try{video.webkitEnterFullscreen();}catch{}
-  };
-  video.addEventListener('ended',()=>{if(document.fullscreenElement===video)document.exitFullscreen().catch(()=>{});video.currentTime=0;showPosterAndReset();cover.focus({preventScroll:true});});
-  video.addEventListener('error',()=>{if(ready&&!signal.aborted)missing('Playback unavailable. Choose the approved Andrew MP4 again, or return to this page to retry OneDrive.');});
-  signal.addEventListener('abort',()=>{
-    video.pause();video.removeAttribute('src');video.load();if(objectUrl)URL.revokeObjectURL(objectUrl);
-  },{once:true});
-  pick.addEventListener('change',async()=>{
-    const file=pick.files?.[0];pick.value='';if(!file||signal.aborted)return;
-    primary.disabled=true;cover.disabled=true;status.textContent='Verifying the Andrew review video…';
-    try{
-      if(file.size!==fileSize||sha256Hex(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))!==fileHash){
-        missing('Select the final Andrew-narrated Triton-HR-Executive-Vision-Demonstration.mp4 (9:29).');if(overview)window.alert('Select the final Andrew-narrated Triton-HR-Executive-Vision-Demonstration.mp4 (9:29).');return;
-      }
-    }catch{missing('Unable to verify that file. Choose the approved video again.');return;}
-    if(signal.aborted)return;
-    if(objectUrl)URL.revokeObjectURL(objectUrl);
-    objectUrl=URL.createObjectURL(file);setReady(objectUrl,'Ready to watch. Saving a private copy in your work OneDrive…');
-    try{
-      const token=await getToken(true);
-      if(signal.aborted)return;
-      const res=await fetch(endpoint+':/content?@microsoft.graph.conflictBehavior=fail',{method:'PUT',signal,headers:{Authorization:'Bearer '+token,'Content-Type':'video/mp4','If-None-Match':'*'},body:file});
-      if(!res.ok)throw Error('Private save was not accepted');
-      if(!signal.aborted)status.textContent='Saved in your private work OneDrive. Available when you return to this page.';
-    }catch{if(!signal.aborted)status.textContent='Ready for this session. Your private OneDrive copy could not be saved; select the approved file again when needed.';}
-  });
-  void (async()=>{
-    try{
-      const token=await getToken(false,false);
-      if(signal.aborted)return;
-      const response=await fetch(endpoint,{signal,cache:'no-store',headers:{Authorization:'Bearer '+token}});
-      if(response.status===404){missing(overview?'Choose the final 9:29 MP4 once to save it privately in your work OneDrive.':'Choose the approved Andrew video once. It will be saved in your private work OneDrive, not in the public website.');return;}
-      if(!response.ok)throw Error();
-      const item=await response.json();const url=item['@microsoft.graph.downloadUrl'];
-      if(item.size!==fileSize||!url||new URL(url).protocol!=='https:')throw Error();
-      setReady(url,'Ready to watch · Private work OneDrive.');
-    }catch{missing('OneDrive is unavailable or does not have the approved video. Choose the final Andrew MP4 to play it in the portal.');}
-  })();
+  cover.onclick=play;
+  video.addEventListener('ended',()=>{if(document.fullscreenElement===video)document.exitFullscreen().catch(()=>{});video.currentTime=0;showPoster();cover.focus({preventScroll:true});});
+  signal.addEventListener('abort',()=>{video.pause();video.removeAttribute('src');video.load();},{once:true});
   return panel;
 }
