@@ -1,3 +1,5 @@
+import {makeAuditedFetch} from '../portal-audit.mjs';
+const fetch=makeAuditedFetch("Inventory calendar");
 const base='https://graph.microsoft.com/v1.0';
 const sourcePath=year=>'Triton Management Portal/Inventory Calendar '+year+'.json';
 const phases=['Scheduled','Preparing','Counting','Reconciling','Review pending','Completed'];

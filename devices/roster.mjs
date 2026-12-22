@@ -1,3 +1,7 @@
+import {makeAuditedFetch,readJournal} from '../portal-audit.mjs';
+const fetch=makeAuditedFetch("Asset Management");
+import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit} from './asset-audit.mjs';
+import {mountBranchMap} from './branch-map.mjs';
 import {financials} from './financials.mjs?v=2';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
@@ -750,6 +754,7 @@ export async function mountRoster(view, signal, {
   }
   const routes=['dashboard','equipment','locations','lifecycle','assets','sources'];
   if(admin){sections.push('Financials');routes.push('financials','automation');sections.push('Automation Center')}
+  if(admin){sections.push('Audit log');routes.push('audit');}
   const navButtons=sections.map((name,i)=>{
     const btn=node('button',name);
     btn.onclick=()=>go(i);
@@ -766,7 +771,8 @@ export async function mountRoster(view, signal, {
     }
     mode=i===4?'assets':i===5?'sources':'overview';
     heading.firstChild.textContent=i?'IT Assets · '+section:'IT Assets';
-    heading.lastChild.textContent=['Equipment, locations and replacement planning','Equipment families and manufacturers','All location labels in the source inventory','Warranty coverage and end-of-life planning','Find equipment by tag, employee or serial number','Inventory workbooks and Dell imports','Acquisition costs and replacement planning','Automation Center · Private GitHub Actions'][i];
+    heading.lastChild.textContent=['Equipment, locations and replacement planning','Equipment families and manufacturers','All location labels in the source inventory','Warranty coverage and end-of-life planning','Find equipment by tag, employee or serial number','Inventory workbooks and Dell imports','Acquisition costs and replacement planning','Automation Center · Private GitHub Actions'][i]||'Asset changes, transfers and notes';
+    if(section==='Audit log')heading.lastChild.textContent='Asset changes, transfers and notes';
     overview.hidden=mode!=='overview';explorer.hidden=mode!=='assets';sources.hidden=mode!=='sources';
     navButtons.forEach((b,n)=>b.setAttribute('aria-pressed',String(n===i)));
     search.value='';for(const [key,input] of Object.entries(selectors))input.value=key==='sort'?'title':'';
@@ -776,7 +782,7 @@ export async function mountRoster(view, signal, {
   const assignment=['person','location'];
   const allowed=admin?[...assignment,...hardware]:assignment;
   const uniqueKey=r=>['serial','imei','tag','device'].filter(k=>valid(r[k])&&!/contact|guest|warehouse|reception/i.test(r[k])).map(k=>k+'='+compact(r[k])).join('|');
-  let edits=Object.create(null),ready=false,workbookId;
+  let edits=Object.create(null),ready=false,workbookId,auditRows=[],assetEvents=[];
   const sharedPath = name => {
     if (!driveRoot) throw Error('Connect to IT SharePoint before accessing shared inventory records.');
     return activeFolderId ? driveRoot+'/items/'+encodeURIComponent(activeFolderId)+':/'+encodeURIComponent(name) : driveRoot + '/root:/' + [...activeFolderPath, name].map(encodeURIComponent).join('/');
@@ -784,22 +790,26 @@ export async function mountRoster(view, signal, {
   function loadWorkbookEdits(tabs) {
     const next = Object.create(null);
     const rows = tabs.find(tab => tab.name === portalSheet)?.changes || [];
+    auditRows=rows.length?rows:[['Asset key','Changed fields','Saved at UTC']];
+    assetEvents=admin?readAssetEvents(auditRows):[];
+    if(admin)void readJournal().then(({events})=>{if(signal.aborted)return;const privateEvents=events.filter(e=>e.phase==='succeeded'&&e.assetDetail).map(e=>({...e.assetDetail,actor:e.actor,at:e.at,key:e.assetDetail.key}));assetEvents=[...privateEvents,...assetEvents.filter(e=>!privateEvents.some(p=>p.id===e.id))];if(section==='Audit log')draw();}).catch(()=>{status.textContent='Private audit history could not be retrieved. Refresh to retry.'});
     for (const [asset, fields] of rows.slice(1)) {
       const change = JSON.parse(fields);
       if (!asset || !change || typeof change !== 'object' || Array.isArray(change)) {
         throw Error('Check the Portal Asset Changes worksheet.');
       }
-      next[asset] = {...next[asset], ...change};
+      const { [auditKey]:audit, ...fieldsOnly }=change;
+      next[asset] = {...next[asset], ...fieldsOnly};
     }
     edits = next;
     ready = true;
   }
 
-  async function appendWorkbookRows(rows) {
+  async function appendWorkbookRows(rows,detail) {
     const token = await getWorkbookWriteToken();
     const endpoint = driveRoot + '/items/' + encodeURIComponent(workbookId) + '/workbook';
     async function request(path, method = 'GET', data) {
-      return fetch(endpoint + path, {
+      return (detail?makeAuditedFetch('Asset Management',path===table+'/rows/add'?{assetDetail:detail,reason:detail.note}:{reason:'Prepare asset change worksheet: '+detail.note}):fetch)(endpoint + path, {
         method, signal, cache:'no-store',
         headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
         body:data === undefined ? undefined : JSON.stringify(data)
@@ -857,18 +867,24 @@ export async function mountRoster(view, signal, {
     records.forEach((r,i)=>{
       r.key=keys[i]&&keys.indexOf(keys[i])===keys.lastIndexOf(keys[i])?keys[i]:'';
       if(!r.key||!edits[r.key])return;
-      for(const k of allowed)if(typeof edits[r.key][k]==='string')r[k]=edits[r.key][k];
+      for(const k of [...assignment,...hardware])if(typeof edits[r.key][k]==='string')r[k]=edits[r.key][k];
       r.title=r.device||r.model||r.type;
       r.identifiers=[r.tag,r.serial,r.imei,r.device].filter(valid).map(compact);
       r.search=fold([...hardware,...assignment].map(k=>r[k]).join(' '));
     });
   }
-  async function persist(r,changes){
+  async function persist(r,changes,reason){
     if(Object.hasOwn(changes,'location')&&!assignmentLocations().has(changes.location)){
       throw Error('Select a current location from the Branch Directory.');
     }
     if(!ready||!r.key||Object.keys(changes).some(k=>!allowed.includes(k)))throw Error('Refresh the inventory and check the asset identifier.');
-    await appendWorkbookEdit(r.key,changes);
+    const event=makeAssetEvent(r,changes,reason,account,new Date().toISOString(),crypto.randomUUID());
+    const latest=await client.readPrimary(await getToken(false));
+    const rows=latest.next.find(t=>t.name===portalSheet)?.changes||[];
+    if(latest.itemId!==workbookId||assetRowsSignature(rows,r.key)!==assetRowsSignature(auditRows,r.key))throw Error('This asset changed on another device. Refresh inventory before saving.');
+    const row=[r.key,JSON.stringify(changes),event.at];
+    await appendWorkbookRows([row],{...event,key:r.key});
+    auditRows.push(row);assetEvents.unshift({...event,key:r.key});
     edits[r.key]={...edits[r.key],...changes};
   }
   const dellTag=r=>r.manufacturer==='Dell'&&/^[a-z0-9]{7}$/i.test(r.serial);
@@ -1523,6 +1539,13 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         const state=directoryState==='loading'?'Loading branch details…':directoryState==='failed'?'Directory unavailable. Refresh inventory to retry.':branches.length+' directory records · '+matched.size+' matched branches · '+locations.filter(([key])=>directoryMatch(key).possible).length+' possible links';
         add(panel,'small',named(locations)+' inventory labels · '+state);
       }else button(top,'All '+named(locations)+' locations',()=>go(2),'chip');
+      if(full&&directoryState==='ready'){
+        const entries=branches.map(branch=>{
+          const items=records.filter(r=>{const match=directoryMatch(r.location);return match.branch===branch&&!match.possible});
+          return {branch,items,count:items.length};
+        });
+        mountBranchMap(panel,entries,{node,onSelect:({branch,items})=>branchDetails(branch,branch.code||branch.branchName,items,false,()=>drill(branch.code||branch.branchName,items))});
+      }
       const grid=add(panel,'div','','sites');
       const selected=full?[...locations].sort(([a],[b])=>a.localeCompare(b)):locations.filter(([k])=>k!=='Unclassified').slice(0,4);
       function card(host,key,items,branch,possible,only=false){
@@ -1591,6 +1614,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         input.oninput();
       }
     }
+    if(section==='Audit log'){cards.remove();const panel=add(root,'div','','directory');add(panel,'h2','Asset audit log');add(panel,'p','Private OneDrive activity. Earlier workbook records may not include the actor, prior value or reason.');if(!ready)add(panel,'p','Refresh inventory to load shared history.');else renderAssetAudit(panel,assetEvents,{node,filter:true,openAsset:key=>{const record=records.find(r=>r.key===key);if(record)showDetails(record);else status.textContent='Asset no longer found in current inventory.'}});return}
     if(section==='Locations'){cards.remove();sites(root,true);return}
     if(admin&&!demo&&section==='Financials'){cards.remove();finance(root,{drill,unassigned,upload:uploadPurchase});return}
     if(section==='Dashboard'){
@@ -2004,7 +2028,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     edit.type='button';save.type='submit';save.hidden=true;body.append(form);
     const inputs=new Map(),panes=new Map();
     const eligibleEmployees = new Set();
-    const labels=['Equipment','Assignment','Warranty & lifecycle',...(admin&&!demo?['Financials']:[]),...(record.manufacturer==='Dell'?['Dell configuration']:[])];
+    const labels=['Equipment','Assignment','Warranty & lifecycle',...(admin&&!demo?['Financials']:[]),...(record.manufacturer==='Dell'?['Dell configuration']:[]),'Activity & notes'];
     const buttons=labels.map((name,i)=>{
       const tab=node('button',name),panel=node('div','','asset-pane');
       tab.type='button';tab.id='asset-tab-'+i;panel.id='asset-panel-'+i;
@@ -2026,7 +2050,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         buttons[i].tabIndex=active?0:-1;
         panes.get(k).hidden=!active;
       });
-      if(!edit.hidden)actions.hidden=name!=='Assignment'&&(!admin||!['Equipment','Warranty & lifecycle'].includes(name));
+      if(!edit.hidden)actions.hidden=!['Assignment','Activity & notes'].includes(name)&&(!admin||!['Equipment','Warranty & lifecycle'].includes(name));
       body.scrollTop=0;
     }
     function fields(name,keys){
@@ -2087,18 +2111,20 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     }
     const actions=node('div','','asset-actions');
     message.setAttribute('role','status');
-    actions.append(message,edit,save);
+    const reasonField=node('label','Reason / note','asset-reason');const reason=node('textarea');reason.rows=3;reason.maxLength=2000;reason.placeholder='Explain why this asset is changing, or add a standalone note.';reasonField.append(reason);reasonField.hidden=true;
+    actions.append(reasonField,message,edit,save);
     form.append(panes.get('Assignment'),panes.get('Equipment'),panes.get('Warranty & lifecycle'));
     if(panes.has('Dell configuration'))form.append(panes.get('Dell configuration'));
     if(panes.has('Financials')){
       const pane=panes.get('Financials');form.append(pane);finance(pane,{detail:record});
     }
+    const activityPane=panes.get('Activity & notes');form.append(activityPane);activityPane.append(node('h3','Activity & notes'));const importedNotes=[...new Set(record.sources.map(source=>get(source,'notes')).filter(valid))];if(importedNotes.length){activityPane.append(node('h4','Original inventory notes'));for(const note of importedNotes)activityPane.append(node('p',note));}if(admin)renderAssetAudit(activityPane,assetEvents.filter(e=>e.key===record.key),{node});
     form.append(actions);
     select('Equipment');
     edit.disabled=preview||loading||!ready||!record.key;
     message.textContent=preview||loading?'Read-only during refresh. Reopen after the update to edit.':!record.key?'A unique identifier is required for editing.':!ready?'Shared editing unavailable. Refresh inventory to retry.':admin?'Web administrator access':'You can edit the employee and location.';
     edit.onclick=async()=>{
-      edit.hidden=true;save.hidden=false;
+      edit.hidden=true;save.hidden=false;reasonField.hidden=false;reason.required=true;
       const locations=assignmentLocations();
       const location=inputs.get('location'), current=location.value;
       location.replaceChildren();
@@ -2130,7 +2156,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         }
         employee.value = currentEmployee;
         employee.disabled = !allowed.includes('person');
-        message.textContent = 'Changes will be saved.' + locationStatus;
+        message.textContent = 'Enter a reason or standalone note before saving.' + locationStatus;
       } catch (error) {
         if (dialog.open && !signal.aborted) {
           message.textContent = 'Employee choices are unavailable. Reopen the asset to retry.' + locationStatus;
@@ -2149,10 +2175,10 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           if(k==='manufacturer'&&fold(v)==='dell')v='Dell';
           changes[k]=v||(['type','manufacturer'].includes(k)?'Unclassified':'');
         }
-        if(!Object.keys(changes).length)throw Error('No changes to save.');
+        if(!reason.value.trim())throw Error('Enter a reason or note before saving.');
         if(openedVersion!==version||loading||preview)throw Error('Inventory changed. Reopen the asset to review the latest values.');
-        await persist(record,changes);dialog.close();rebuild();remember();status.textContent='Changes saved.';
-      }catch(error){message.textContent='Unable to complete this request. Please try again.';save.disabled=false}
+        await persist(record,changes,reason.value);dialog.close();rebuild();remember();status.textContent='Activity saved to shared inventory.';
+      }catch(error){message.textContent=error.message||'Unable to save activity. Please try again.';save.disabled=false}
     };
     const w=coverage(record),est=estimate(record);
     const life=panes.get('Warranty & lifecycle');

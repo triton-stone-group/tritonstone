@@ -1,3 +1,5 @@
+import {makeAuditedFetch,auditedFileUpload} from '../portal-audit.mjs';
+const fetch=makeAuditedFetch("Contract Management");
 const DAY=86400000;
 const ROOT='https://graph.microsoft.com/v1.0';
 const FOLDER='Contract Readiness';
@@ -97,7 +99,7 @@ export function readinessStore({drive,getReadToken,getWriteToken,signal}){
   const session=await graph(endpoint,{method:'POST',token,headers:old?{'If-Match':old.eTag}:{},body:{item:{'@microsoft.graph.conflictBehavior':old?'replace':'fail',name}}});
   const uploadUrl=session.uploadUrl;if(!uploadUrl||new URL(uploadUrl).protocol!=='https:')throw Error('No secure upload session.');
   const bytes=new TextEncoder().encode(JSON.stringify(p,null,2));
-  const res=await fetch(uploadUrl,{method:'PUT',body:bytes,headers:{'Content-Type':'application/octet-stream','Content-Range':'bytes 0-'+(bytes.length-1)+'/'+bytes.length},signal,credentials:'omit',referrerPolicy:'no-referrer'});
+  const res=await auditedFileUpload('Contract Management',uploadUrl,{method:'PUT',body:bytes,headers:{'Content-Type':'application/octet-stream','Content-Range':'bytes 0-'+(bytes.length-1)+'/'+bytes.length},signal,credentials:'omit',referrerPolicy:'no-referrer'});
   if(![200,201].includes(res.status))throw Error('SharePoint did not confirm the save ('+res.status+'). Refresh before retrying.');
   const item=await res.json();if(!item.id||!item.eTag)throw Error('Save outcome is uncertain. Refresh to check the shared record.');
   return {...p,itemId:item.id,eTag:item.eTag}

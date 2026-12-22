@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Audit QA · fictional data only</title><link rel="stylesheet" href="../portal-audit.css"><link rel="stylesheet" href="../devices/roster.css"><style>body{margin:12px;font:16px system-ui;color:#172e4a}button,input,select{font:inherit}main{max-width:1120px;margin:auto}section{margin:20px 0}.branch-map-viewport{width:100%}</style><main><h1>Audit QA</h1><section id="journal"></section><section id="asset"></section><section id="map"></section><button id="save">Save test record</button><p id="result" role="status"></p><div id="branch"></div></main><script type="module">
+import {configureAudit,makeAuditedFetch,renderJournal} from '../portal-audit.mjs';
+import {renderAssetAudit,makeAssetEvent} from '../devices/asset-audit.mjs';
+import {mountBranchMap} from '../devices/branch-map.mjs';
+function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
+const events=[{id:'fixture-a',module:'Purchasing',action:'Save file',phase:'succeeded',actor:'QA user',at:'2026-01-01T00:00:00Z',status:200},{id:'fixture-b',module:'Asset Management',action:'Save file',phase:'unconfirmed',actor:'QA user',at:'2026-01-02T00:00:00Z'}];
+renderJournal(document.querySelector('#journal'),events,{node});
+const event=makeAssetEvent({location:'A',tag:'FAKE-1'},{location:'B'},'Fictional test transfer','qa@example.invalid','2026-01-01T00:00:00Z','test-a');
+renderAssetAudit(document.querySelector('#asset'),[{...event,key:'fake'}],{node,filter:true});
+mountBranchMap(document.querySelector('#map'),[{branch:{code:'A',branchName:'Fictional branch',values:{City:'Charlotte',State:'NC'}},count:4},{branch:{code:'B',branchName:'Fictional branch 2',values:{City:'Houston',State:'TX'}},count:2}],{node,onSelect:e=>document.querySelector('#branch').textContent=e.branch.branchName});
+configureAudit(()=>({id:'qa-session',privatePilot:true,isOwner:true,getReason:async()=> 'Fictional test reason',getAppendToken:async()=> 'fictional-token'}));
+document.querySelector('#save').onclick=async()=>{try{const response=await makeAuditedFetch('Purchasing')('https://graph.microsoft.com/v1.0/me/drive/root:/Fictional:/content',{method:'PUT',body:'PRIVATE_TEST_VALUE'});document.querySelector('#result').textContent=response.ok?'Test saved':'Test failed';}catch{document.querySelector('#result').textContent='Test blocked';}};
+</script>
