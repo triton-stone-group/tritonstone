@@ -11,7 +11,7 @@ const styles = `
 .hr-insights .ix-hero .hr-vision--overview{width:100%;margin:0;max-width:380px;justify-self:center;padding:0!important;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible;z-index:1}
 .hr-vision--overview .hr-vision-layout{display:block;padding:0}
 .hr-vision--overview .hr-vision-media{box-shadow:0 9px 20px #07162c66;border-color:#76b5de}
-.hr-vision--overview .hr-vision-copy{display:flex;flex-direction:column;gap:5px;margin-top:5px}
+.hr-vision--overview .hr-vision-copy{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:0!important;overflow:hidden!important;clip-path:inset(50%);white-space:nowrap}
 .hr-vision--overview .hr-vision-meta{margin:0;font-size:.74rem;gap:4px 9px;justify-content:space-between}
 .hr-vision--overview .hr-vision-status{margin:0!important;line-height:1.35!important;font-size:.73rem!important}
 .hr-vision--overview .hr-vision-action{min-height:36px;padding:7px 11px;font-size:.76rem}
@@ -24,7 +24,23 @@ const styles = `
 .hr-vision-media{width:100%;min-width:0;overflow:hidden;border-radius:11px;border:1px solid #466589;background:#08172a;position:relative;aspect-ratio:16/9}
 .hr-vision-poster{display:block!important;position:relative;width:100%;height:100%;border:0!important;background:transparent!important;padding:0!important;cursor:pointer;overflow:hidden}
 .hr-vision-poster img{display:block;width:100%;height:100%;object-fit:contain}
-.hr-vision-poster:not(:disabled):hover img{filter:brightness(1.1)}
+ .hr-vision-poster:not(:disabled):hover img{filter:brightness(1.1)}
+.hr-vision-poster{isolation:isolate;background:radial-gradient(ellipse at 96% 10%,#237cbb45 0%,transparent 45%),linear-gradient(135deg,#102642,#0b203a 60%,#183c6b)!important}
+.hr-vision-cover-art{position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:clamp(16px,5%,28px);text-align:left;overflow:hidden;color:#fff}
+.hr-vision-cover-art::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(130deg,transparent 0 34px,#65d9ff12 35px,transparent 36px 58px);mask-image:linear-gradient(90deg,transparent 0%,#000 50%);z-index:-1}
+.hr-vision-cover-art::after{content:"";position:absolute;width:84%;aspect-ratio:1;right:-37%;top:-40%;border:1px solid #8ee1ff55;border-radius:50%;box-shadow:0 0 0 17px #5abfff16,0 0 0 43px #6acfff0c,0 0 70px #4d98d83d;z-index:-1}
+.hr-vision-cover-text{position:relative;display:flex;flex-direction:column;align-items:flex-start;line-height:1.03;font-family:system-ui,sans-serif;font-weight:800;letter-spacing:-.045em;font-size:clamp(1.5rem,2.3vw,2.12rem);text-shadow:0 2px 12px #03132360}
+.hr-vision-cover-text span:first-child{font-size:.86em;letter-spacing:.06em;font-weight:700;color:#f4f8ff}
+.hr-vision-cover-text span:last-child{color:#80e3ff}
+.hr-vision-cover-play{flex:none;display:grid;place-items:center;position:relative;width:clamp(46px,5vw,66px);aspect-ratio:1;background:linear-gradient(135deg,#81ddff,#439cdf);border-radius:50%;border:1px solid #b6eeff;color:#0a2947;box-shadow:0 0 0 6px #62d2ff27,0 8px 22px #05183180;transition:transform .18s ease,box-shadow .18s ease}
+.hr-vision-cover-play::after{content:"";display:block;width:0;height:0;border-top:11px solid transparent;border-bottom:11px solid transparent;border-left:17px solid #103352;margin-left:4px}
+.hr-vision-poster:not(:disabled):hover .hr-vision-cover-play,.hr-vision-poster:focus-visible .hr-vision-cover-play{transform:scale(1.08);box-shadow:0 0 0 8px #62d2ff35,0 8px 22px #05183180}
+.hr-vision--overview .hr-vision-media{border:1px solid #80bdda;border-radius:14px}
+.hr-vision--full .hr-vision-cover-text{font-size:clamp(2.2rem,6vw,5.25rem)}
+.hr-vision--full .hr-vision-cover-art{padding:8%}
+.hr-vision--full .hr-vision-cover-play{width:clamp(64px,10vw,112px)}
+.hr-vision--full .hr-vision-cover-play::after{border-top-width:17px;border-bottom-width:17px;border-left-width:27px}
+@media(prefers-reduced-motion:reduce){.hr-vision-cover-play{transition:none}}
 .hr-vision-poster:focus-visible,.hr-vision-action:focus-visible{outline:3px solid #7edaff;outline-offset:3px}
 .hr-vision video{display:block;width:100%;height:100%;aspect-ratio:16/9;object-fit:contain;background:#000}
 .hr-vision [hidden]{display:none!important}
@@ -60,14 +76,13 @@ export function mountHRVision(view, {signal, getToken, overview = false}) {
   const layout = make('div','hr-vision-layout');
   const media = make('div','hr-vision-media');
   const cover = make('button','hr-vision-poster');cover.type='button';cover.disabled=true;
-  cover.setAttribute('aria-label','Play Triton HR executive vision demonstration');
-  const artwork = make('img');artwork.src=poster;artwork.alt='Triton HR: One connected employee experience. ADP, Triton HR, and IT and operations. Proposed integration using fictional data.';cover.append(artwork);
+  cover.setAttribute('aria-label','Play HR Possibilities — executive vision demonstration');
+  const artwork=make('span','hr-vision-cover-art');artwork.setAttribute('aria-hidden','true');const title=make('span','hr-vision-cover-text');title.append(make('span','','HR'),make('span','','Possibilities'));artwork.append(title,make('span','hr-vision-cover-play'));cover.append(artwork);
   const video=make('video');video.controls=true;video.playsInline=true;video.preload='metadata';video.poster=poster;video.hidden=true;
   video.setAttribute('aria-label','Triton HR executive vision demonstration narrated by Andrew');
   media.append(cover,video);
   const copy=make('div','hr-vision-copy');
-  if(!overview) copy.append(make('p','hr-vision-kicker','Executive vision'),
-    make(overview?'h2':'h1','hr-vision-heading','One connected employee experience'),
+  if(!overview) copy.append(make('h1','hr-vision-heading','HR Possibilities'),
     make('p','','Explore the HR portal, follow the simulated ADP Active Roster transfer, and see how equipment and employee transitions could work together.'));
   const meta=make('div','hr-vision-meta');
   meta.append(make('span','',overview?'Executive vision · 9:29':'9:29'),make('span','','1080p HD')); if(!overview)meta.append(make('span','','Proposed integration · Fictional data'));
@@ -89,22 +104,23 @@ export function mountHRVision(view, {signal, getToken, overview = false}) {
     if(!ready||signal.aborted){pick.click();return;}
     cover.hidden=true;video.hidden=false;panel.classList.add('hr-vision--playing');secondary.hidden=false;
     primary.textContent='Back to cover';primary.onclick=showPosterAndReset;
+    if(overview){if(video.requestFullscreen)video.requestFullscreen().catch(()=>{});else if(video.webkitEnterFullscreen)try{video.webkitEnterFullscreen()}catch{}}
     video.play().catch(()=>{if(!video.error) status.textContent='Press Play in the video controls to begin.';});
   }
   function showPosterAndReset(){showPoster();primary.textContent='Watch demonstration';primary.onclick=play;}
   function setReady(src,message){
     if(signal.aborted)return;
-    ready=true;panel.classList.add('hr-vision--ready');video.src=src;cover.disabled=false;cover.onclick=play;primary.disabled=false;primary.textContent='Watch demonstration';primary.onclick=play;status.textContent=message;status.dataset.quiet=message.startsWith('Ready to watch ·')?'true':'false';
+    ready=true;cover.title='Play HR Possibilities';panel.classList.add('hr-vision--ready');video.src=src;cover.disabled=false;cover.onclick=play;primary.disabled=false;primary.textContent='Watch demonstration';primary.onclick=play;status.textContent=message;status.dataset.quiet=message.startsWith('Ready to watch ·')?'true':'false';
   }
   function missing(message){
     if(signal.aborted)return;
-    ready=false;panel.classList.remove('hr-vision--ready');showPoster();cover.disabled=false;cover.onclick=()=>pick.click();primary.disabled=false;primary.textContent='Choose review video';primary.onclick=()=>pick.click();status.textContent=message;
+    ready=false;cover.title='Choose the approved 9:29 MP4 once to enable playback';panel.classList.remove('hr-vision--ready');showPoster();cover.disabled=false;cover.onclick=()=>pick.click();primary.disabled=false;primary.textContent='Choose review video';primary.onclick=()=>pick.click();status.textContent=message;
   }
   secondary.onclick=()=>{
     if(video.requestFullscreen)video.requestFullscreen().catch(()=>{});
     else if(video.webkitEnterFullscreen)try{video.webkitEnterFullscreen();}catch{}
   };
-  video.addEventListener('ended',()=>{video.currentTime=0;showPosterAndReset();cover.focus({preventScroll:true});});
+  video.addEventListener('ended',()=>{if(document.fullscreenElement===video)document.exitFullscreen().catch(()=>{});video.currentTime=0;showPosterAndReset();cover.focus({preventScroll:true});});
   video.addEventListener('error',()=>{if(ready&&!signal.aborted)missing('Playback unavailable. Choose the approved Andrew MP4 again, or return to this page to retry OneDrive.');});
   signal.addEventListener('abort',()=>{
     video.pause();video.removeAttribute('src');video.load();if(objectUrl)URL.revokeObjectURL(objectUrl);
@@ -114,7 +130,7 @@ export function mountHRVision(view, {signal, getToken, overview = false}) {
     primary.disabled=true;cover.disabled=true;status.textContent='Verifying the Andrew review video…';
     try{
       if(file.size!==fileSize||sha256Hex(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))!==fileHash){
-        missing('Select the final Andrew-narrated Triton-HR-Executive-Vision-Demonstration.mp4 (9:29).');return;
+        missing('Select the final Andrew-narrated Triton-HR-Executive-Vision-Demonstration.mp4 (9:29).');if(overview)window.alert('Select the final Andrew-narrated Triton-HR-Executive-Vision-Demonstration.mp4 (9:29).');return;
       }
     }catch{missing('Unable to verify that file. Choose the approved video again.');return;}
     if(signal.aborted)return;
