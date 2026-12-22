@@ -3222,7 +3222,7 @@ function render() {
   if (hrSection === 'Executive Vision') {
     if (!canViewToddFiles) { go('HR: Overview'); return; }
     const signal=resourceRequest.signal;
-    import(new URL('hr/vision.mjs?v=andrew261222f',portalRoot))
+    import(new URL('hr/vision.mjs?v=private-review261222',portalRoot))
       .then(({mountHRVision})=>{if(!signal.aborted)mountHRVision(view,{signal,getToken:operationsToken});})
       .catch(()=>{if(!signal.aborted)view.append(node('p','The HR executive vision player could not load. Refresh the portal to retry.'));});
     return;
@@ -3256,7 +3256,7 @@ function render() {
         if (signal.aborted) return;
         mountHR(view, hrSection, section => go('HR: ' + section));
         if(hrSection==='Overview'&&canViewToddFiles){
-          import(new URL('hr/vision.mjs?v=andrew261222f',portalRoot))
+          import(new URL('hr/vision.mjs?v=private-review261222',portalRoot))
             .then(({mountHRVision})=>{if(!signal.aborted)mountHRVision(view,{signal,getToken:operationsToken,overview:true});})
             .catch(()=>{if(!signal.aborted)view.append(node('p','Executive Vision could not load. Select Executive Vision in the HR navigation to retry.'));});
         }
