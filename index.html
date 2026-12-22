@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TRITON Management Portal</title>
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261218">
 <meta name="apple-mobile-web-app-title" content="Triton">
-<meta name="portal-release" content="portal-hr-vision-20261222-v1"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=sky261215"><style>
+<meta name="portal-release" content="portal-hr-vision-20261222-v2"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=sky261215"><style>
 :root{color-scheme:dark;--ink:#f4f8ff;--muted:#c6d9f6;--line:#466589;--surface:#1c365c;--canvas:#132747;--charcoal:#162d50;--accent:#2856bd;--rail:232px}
 *{box-sizing:border-box}
 body{margin:0;background:var(--canvas);color:var(--ink);font:1rem/1.5 system-ui,-apple-system,sans-serif}
@@ -3222,7 +3222,7 @@ function render() {
   if (hrSection === 'Executive Vision') {
     if (!canViewToddFiles) { go('HR: Overview'); return; }
     const signal=resourceRequest.signal;
-    import(new URL('hr/vision.mjs?v=andrew261222',portalRoot))
+    import(new URL('hr/vision.mjs?v=andrew261222b',portalRoot))
       .then(({mountHRVision})=>{if(!signal.aborted)mountHRVision(view,{signal,getToken:operationsToken});})
       .catch(()=>{if(!signal.aborted)view.append(node('p','The HR executive vision player could not load. Refresh the portal to retry.'));});
     return;
@@ -3256,7 +3256,7 @@ function render() {
         if (signal.aborted) return;
         mountHR(view, hrSection, section => go('HR: ' + section));
         if(hrSection==='Overview'&&canViewToddFiles){
-          import(new URL('hr/vision.mjs?v=andrew261222',portalRoot))
+          import(new URL('hr/vision.mjs?v=andrew261222b',portalRoot))
             .then(({mountHRVision})=>{if(!signal.aborted)mountHRVision(view,{signal,getToken:operationsToken,overview:true});})
             .catch(()=>{if(!signal.aborted)view.append(node('p','Executive Vision could not load. Select Executive Vision in the HR navigation to retry.'));});
         }

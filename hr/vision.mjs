@@ -6,13 +6,13 @@ const endpoint = 'https://graph.microsoft.com/v1.0/me/drive/root:/' +
 const poster = new URL('./vision-cover.jpg', import.meta.url).href;
 const styles = `
 .hr-vision{position:relative;color:#f4f8ff;max-width:1220px;margin:18px auto 24px;min-width:0;border:1px solid #466589;border-radius:16px;background:linear-gradient(130deg,#132947,#1c365c);overflow:hidden;box-shadow:0 12px 30px #09192b30}
-.hr-insights .ix-hero.ix-hero--vision{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,340px);align-items:center;gap:clamp(18px,3vw,50px);padding-block:20px}
+.hr-insights .ix-hero.ix-hero--vision{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(250px,1fr);align-items:center;gap:clamp(18px,3vw,50px);padding-block:18px!important}
 .hr-vision-hero-copy{min-width:0;position:relative;z-index:1}
-.hr-vision--overview{width:100%;margin:0;max-width:none;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible;z-index:1}
+.hr-insights .ix-hero .hr-vision--overview{width:100%;margin:0;max-width:380px;justify-self:center;padding:0!important;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible;z-index:1}
 .hr-vision--overview .hr-vision-layout{display:block;padding:0}
 .hr-vision--overview .hr-vision-media{box-shadow:0 9px 20px #07162c66;border-color:#76b5de}
-.hr-vision--overview .hr-vision-copy{display:flex;flex-direction:column;gap:5px;margin-top:8px}
-.hr-vision--overview .hr-vision-meta{margin:0;font-size:.74rem;gap:4px 9px}
+.hr-vision--overview .hr-vision-copy{display:flex;flex-direction:column;gap:5px;margin-top:5px}
+.hr-vision--overview .hr-vision-meta{margin:0;font-size:.74rem;gap:4px 9px;justify-content:space-between}
 .hr-vision--overview .hr-vision-status{margin:0!important;line-height:1.35!important;font-size:.73rem!important}
 .hr-vision--overview .hr-vision-action{min-height:36px;padding:7px 11px;font-size:.76rem}
 .hr-vision--overview.hr-vision--ready:not(.hr-vision--playing) .hr-vision-actions{display:none}
@@ -133,7 +133,7 @@ export function mountHRVision(view, {signal, getToken, overview = false}) {
       const token=await getToken(false,false);
       if(signal.aborted)return;
       const response=await fetch(endpoint,{signal,cache:'no-store',headers:{Authorization:'Bearer '+token}});
-      if(response.status===404){missing('Choose the approved Andrew video once. It will be saved in your private work OneDrive, not in the public website.');return;}
+      if(response.status===404){missing(overview?'Choose the final 9:29 MP4 once to save it privately in your work OneDrive.':'Choose the approved Andrew video once. It will be saved in your private work OneDrive, not in the public website.');return;}
       if(!response.ok)throw Error();
       const item=await response.json();const url=item['@microsoft.graph.downloadUrl'];
       if(item.size!==fileSize||!url||new URL(url).protocol!=='https:')throw Error();
