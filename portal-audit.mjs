@@ -1,11 +1,9 @@
 // Portal-level operation journal. It intentionally excludes request/response contents,
 // tokens, URL paths, filenames and employee/contract values. Asset details remain
 // in the shared asset workbook. The journal folder must be provisioned by IT with
-// appropriate SharePoint permissions before enabling portal mutations. Writes are accepted only by the authenticated audit service.
+// Todd-only pilot: delegated writes use the signed-in user's private work OneDrive. Future multi-user mode requires a secured append service.
 const GRAPH='https://graph.microsoft.com/v1.0';
-const SITE='tritonstonela.sharepoint.com:/sites/IT';
-const LIB='/sites/IT/Shared Documents';
-const FOLDER=['Triton Management Portal','Portal Audit Events'];
+const PRIVATE_FOLDER='Triton Portal Audit - Private';
 const nativeFetch=globalThis.fetch.bind(globalThis);
 const mutate=new Set(['POST','PUT','PATCH','DELETE']);
 let context=null,folderCache=null;
@@ -41,16 +39,20 @@ async function json(path,token){
 }
 export async function resolveAuditFolder(token,session){
  if(folderCache?.session===session)return folderCache.root;
- const site=await json('/sites/'+SITE+'?$select=id',token);
- let next='/sites/'+encodeURIComponent(site.id)+'/drives?$select=id,webUrl',drive;
- while(next&&!drive){const data=await json(next,token);drive=(data.value||[]).find(d=>{try{return decodeURIComponent(new URL(d.webUrl).pathname).replace(/\/$/,'').toLowerCase()===LIB.toLowerCase()}catch{return false}});next=data['@odata.nextLink'];}
- if(!drive)throw errorMessage('IT Shared Documents unavailable.');
- const root='/drives/'+encodeURIComponent(drive.id),path=root+'/root:/'+FOLDER.map(encodeURIComponent).join('/');
- const item=await json(path+'?$select=id,folder',token);
- if(!item.folder||!item.id)throw errorMessage('Portal Audit Events folder not provisioned.');
- const itemRoot=root+'/items/'+encodeURIComponent(item.id);
+ const item=await json('/me/drive/root:/'+encodeURIComponent(PRIVATE_FOLDER)+'?$select=id,folder',token);
+ if(!item.folder||!item.id)throw errorMessage('Private audit folder not provisioned.');
+ const itemRoot='/me/drive/items/'+encodeURIComponent(item.id);
  folderCache={session,root:itemRoot};
  return itemRoot;
+}
+export async function appendPrivate(token,session,event){
+ const root=await resolveAuditFolder(token,session);
+ const name=event.id+'-'+(event.phase==='started'?'started':'outcome')+'.json';
+ const response=await graph(root+':/'+encodeURIComponent(name)+':/content?@microsoft.graph.conflictBehavior=fail',token,{method:'PUT',headers:{'Content-Type':'application/json','If-None-Match':'*'},body:JSON.stringify(event)});
+ if(response.status!==201)throw errorMessage('Private audit write not confirmed ('+response.status+').');
+ const item=await response.json();
+ if(!item.id||!item.createdDateTime||!item.createdBy?.user)throw errorMessage('OneDrive did not confirm the audit file identity.');
+ return item;
 }
 async function append(endpoint,token,event){
  const target=new URL(endpoint);
@@ -61,7 +63,7 @@ async function append(endpoint,token,event){
  if(accepted?.accepted!==true)throw errorMessage('Audit service did not confirm the append.');
 }
 export async function runAuditedWrite({description,module,write,store,makeId=()=>crypto.randomUUID(),clock=()=>new Date().toISOString()}){
- const event={version:1,id:makeId(),module:String(module||'Portal'),method:description.method,action:description.action,recordChanges:description.recordChanges,startedAt:clock()};
+ const event={version:1,id:makeId(),module:String(module||'Portal'),method:description.method,action:description.action,recordChanges:description.recordChanges,recordDetails:description.recordDetails,reason:description.reason,assetDetail:description.assetDetail,startedAt:clock()};
  await store({...event,phase:'started'});
  let response;
  try{response=await write();}
@@ -77,11 +79,26 @@ export function describeRecordChanges(before,after){
  for(const id of prev.keys())if(!next.has(id))deleted++;
  return {created,updated,deleted,fields:[...fields].sort().slice(0,30)};
 }
+export function describeDetailedRecordChanges(before,after){
+ const old=new Map((before||[]).map(r=>[r.id,r])),next=new Map((after||[]).map(r=>[r.id,r]));
+ const changes=[];
+ const format=(name,value)=>/password|token|secret|credential|pin|api.?key|auth|ssn|social security/i.test(name)?'[excluded]':String(value??'').slice(0,2000);
+ for(const id of new Set([...old.keys(),...next.keys()])){
+  const prev=old.get(id),current=next.get(id),fields={};
+  for(const key of new Set([...Object.keys(prev?.values||{}),...Object.keys(current?.values||{})])){
+   if(!/^[a-z0-9 /&_-]{1,40}$/i.test(key))continue;
+   const a=prev?.values?.[key],b=current?.values?.[key];
+   if(a!==b)fields[key]={before:format(key,a),after:format(key,b)};
+  }
+  if(!prev||!current||Object.keys(fields).length)changes.push({id:String(id).slice(0,200),action:!prev?'Created':!current?'Deleted':'Updated',fields});
+ }
+ return changes;
+}
 export function makeAuditedFetch(module,details){
  return async function(input,init){
   const description=classifyWrite(input,init);
   if(!description)return nativeFetch(input,init);
-  return perform({...description,...(details?{recordChanges:details}: {})},module,input,init);
+  return perform({...description,...(details?(details.assetDetail||details.reason||details.recordDetails?details:{recordChanges:details}): {})},module,input,init);
  };
 }
 export async function auditedFileUpload(module,input,init){
@@ -89,13 +106,14 @@ export async function auditedFileUpload(module,input,init){
 }
 async function perform(description,module,input,init){
  const session=sessionContext();
- if(!session?.id||!session.getAppendToken||!session.endpoint){warn('Portal audit is not configured. No data was changed. Contact IT.');throw errorMessage('Audit service unavailable.');}
+ if(!session?.id||!session.getAppendToken||(!session.endpoint&&!session.privatePilot)){warn('Portal audit is not configured. No data was changed. Contact IT.');throw errorMessage('Audit service unavailable.');}
  const scope=typeof module==='function'?module():module;
+ if(session.privatePilot){if(!session.isOwner)throw errorMessage('Multi-user audit is not yet enabled.');if(!description.reason){const reason=await session.getReason?.(scope,description.action);if(!reason||!String(reason).trim())throw errorMessage('A change reason is required. No data was changed.');description.reason=String(reason).trim().slice(0,2000);}}
  let token;
  try{token=await session.getAppendToken();}
  catch(error){warn('Portal audit storage is unavailable. The requested write was not started. Contact IT.');throw error;}
  if(sessionContext()?.id!==session.id)throw errorMessage('Portal sign-in changed.');
- try{return await runAuditedWrite({description,module:scope,write:()=>nativeFetch(input,init),store:event=>append(session.endpoint,token,event)});}
+ try{return await runAuditedWrite({description,module:scope,write:()=>nativeFetch(input,init),store:event=>session.privatePilot?appendPrivate(token,session.id,event):append(session.endpoint,token,event)});}
  catch(error){if(error.name==='PortalAuditError')warn('Portal audit could not record or confirm the action. Check the journal before retrying.');throw error;}
 }
 // Match outcomes to intents; an intent without its outcome remains visibly unconfirmed.
@@ -109,14 +127,14 @@ export function combineEvents(items){
  }).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
 }
 export async function readJournal(){
- const session=sessionContext();if(!session?.id||!session.getReadToken)throw errorMessage('Sign in to view the audit journal.');
+ const session=sessionContext();if(!session?.id||!session.getReadToken||(session.privatePilot&&!session.isOwner))throw errorMessage('Sign in to view the audit journal.');
  const token=await session.getReadToken(),root=await resolveAuditFolder(token,session.id);let next=root+'/children?$select=id,name,createdBy,createdDateTime,file&$top=100';
  const events=[];let skipped=0;
  while(next){
  const data=await json(next,token);
  for(const item of data.value||[]){
  if(!item.file||!/^[-a-f0-9]+-(started|outcome|succeeded|failed|unconfirmed)\.json$/i.test(item.name))continue;
- try{const r=await graph(root.replace(/\/items\/[^/]+$/,'')+'/items/'+encodeURIComponent(item.id)+'/content',token);if(!r.ok)throw Error();const event=await r.json();events.push({...event,actor:event.verifiedActor===true&&event.actor?event.actor:item.createdBy?.user?.displayName||item.createdBy?.user?.email||'Not recorded',at:item.createdDateTime||event.startedAt});}catch{skipped++;}
+ try{const r=await graph(root.replace(/\/items\/[^/]+$/,'')+'/items/'+encodeURIComponent(item.id)+'/content',token);if(!r.ok)throw Error();const event=await r.json();events.push({...event,actor:item.createdBy?.user?.displayName||item.createdBy?.user?.email||'Not recorded',actorId:item.createdBy?.user?.id||'',at:item.createdDateTime||event.startedAt});}catch{skipped++;}
  }
  next=data['@odata.nextLink'];if(sessionContext()?.id!==session.id)throw errorMessage('Portal session changed.');
  }
@@ -142,12 +160,12 @@ export function renderJournal(host,events,{node}){
  search.oninput=select.onchange=status.onchange=draw;draw();
 }
 export async function mountPortalAudit(host,signal,{node,assetLink}){
- host.append(node('h1','Portal audit log'),node('p','Operations recorded in Triton-controlled SharePoint. Detailed asset changes and reasons are in the asset audit log.'));
- const actions=node('div','','portal-audit-controls'),reload=node('button','Refresh audit log'),assets=node('button','Detailed asset audit'),message=node('p'),list=node('div');
- reload.type=assets.type='button';assets.onclick=assetLink;actions.append(reload,assets);host.append(actions,message,list);
+ host.append(node('h1','Portal audit log'),node('p','Operations recorded in your private Triton work OneDrive. Asset details include before and after values and the change reason.'));
+ const actions=node('div','','portal-audit-controls'),reload=node('button','Refresh audit log'),assets=node('button','Detailed asset audit'),test=node('button','Verify audit storage'),message=node('p'),list=node('div');
+ reload.type=assets.type=test.type='button';assets.onclick=assetLink;actions.append(reload,assets,test);host.append(actions,message,list);
  async function load(){reload.disabled=true;message.textContent='Reading shared audit journal…';list.replaceChildren();
  try{const result=await readJournal();if(signal.aborted)return;message.textContent=result.skipped?result.skipped+' journal files could not be read. Results are incomplete.':'Shared audit journal · '+result.events.length+' operations';renderJournal(list,result.events,{node});}
- catch(e){if(!signal.aborted)message.textContent='Audit journal unavailable. Verify SharePoint folder and permissions before using or releasing portal writes.';}
+ catch(e){if(!signal.aborted)message.textContent='Audit journal unavailable. Verify your private work OneDrive folder and permissions before making changes.';}
  finally{reload.disabled=false;}}
- reload.onclick=load;await load();
+ test.onclick=async()=>{test.disabled=true;try{const s=sessionContext();if(!s?.privatePilot||!s.isOwner)throw errorMessage('Pilot owner required.');const token=await s.getAppendToken();const id=crypto.randomUUID();await runAuditedWrite({description:{method:'POST',action:'Verify audit storage',reason:'Fictional audit-only connectivity test; no business data changed.'},module:'Audit diagnostics',makeId:()=>id,write:async()=>({ok:true,status:200}),store:e=>appendPrivate(token,s.id,e)});await load();const result=await readJournal();message.textContent=result.events.some(e=>e.id===id&&e.phase==='succeeded')?'Audit storage verified: test record saved and reopened.':'Audit storage verification incomplete.';}catch{message.textContent='Audit storage verification failed. No business data was changed.';}finally{test.disabled=false;}};reload.onclick=load;await load();
 }

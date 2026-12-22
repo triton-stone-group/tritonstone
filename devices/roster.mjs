@@ -1,4 +1,4 @@
-import {makeAuditedFetch} from '../portal-audit.mjs';
+import {makeAuditedFetch,readJournal} from '../portal-audit.mjs';
 const fetch=makeAuditedFetch("Asset Management");
 import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit} from './asset-audit.mjs';
 import {mountBranchMap} from './branch-map.mjs';
@@ -754,7 +754,7 @@ export async function mountRoster(view, signal, {
   }
   const routes=['dashboard','equipment','locations','lifecycle','assets','sources'];
   if(admin){sections.push('Financials');routes.push('financials','automation');sections.push('Automation Center')}
-  sections.push('Audit log');routes.push('audit');
+  if(admin){sections.push('Audit log');routes.push('audit');}
   const navButtons=sections.map((name,i)=>{
     const btn=node('button',name);
     btn.onclick=()=>go(i);
@@ -791,7 +791,8 @@ export async function mountRoster(view, signal, {
     const next = Object.create(null);
     const rows = tabs.find(tab => tab.name === portalSheet)?.changes || [];
     auditRows=rows.length?rows:[['Asset key','Changed fields','Saved at UTC']];
-    assetEvents=readAssetEvents(auditRows);
+    assetEvents=admin?readAssetEvents(auditRows):[];
+    if(admin)void readJournal().then(({events})=>{if(signal.aborted)return;const privateEvents=events.filter(e=>e.phase==='succeeded'&&e.assetDetail).map(e=>({...e.assetDetail,actor:e.actor,at:e.at,key:e.assetDetail.key}));assetEvents=[...privateEvents,...assetEvents.filter(e=>!privateEvents.some(p=>p.id===e.id))];if(section==='Audit log')draw();}).catch(()=>{status.textContent='Private audit history could not be retrieved. Refresh to retry.'});
     for (const [asset, fields] of rows.slice(1)) {
       const change = JSON.parse(fields);
       if (!asset || !change || typeof change !== 'object' || Array.isArray(change)) {
@@ -804,11 +805,11 @@ export async function mountRoster(view, signal, {
     ready = true;
   }
 
-  async function appendWorkbookRows(rows) {
+  async function appendWorkbookRows(rows,detail) {
     const token = await getWorkbookWriteToken();
     const endpoint = driveRoot + '/items/' + encodeURIComponent(workbookId) + '/workbook';
     async function request(path, method = 'GET', data) {
-      return fetch(endpoint + path, {
+      return (detail?makeAuditedFetch('Asset Management',path===table+'/rows/add'?{assetDetail:detail,reason:detail.note}:{reason:'Prepare asset change worksheet: '+detail.note}):fetch)(endpoint + path, {
         method, signal, cache:'no-store',
         headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
         body:data === undefined ? undefined : JSON.stringify(data)
@@ -881,8 +882,8 @@ export async function mountRoster(view, signal, {
     const latest=await client.readPrimary(await getToken(false));
     const rows=latest.next.find(t=>t.name===portalSheet)?.changes||[];
     if(latest.itemId!==workbookId||assetRowsSignature(rows,r.key)!==assetRowsSignature(auditRows,r.key))throw Error('This asset changed on another device. Refresh inventory before saving.');
-    const row=assetRow(r.key,changes,event);
-    await appendWorkbookRows([row]);
+    const row=[r.key,JSON.stringify(changes),event.at];
+    await appendWorkbookRows([row],{...event,key:r.key});
     auditRows.push(row);assetEvents.unshift({...event,key:r.key});
     edits[r.key]={...edits[r.key],...changes};
   }
@@ -1613,7 +1614,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         input.oninput();
       }
     }
-    if(section==='Audit log'){cards.remove();const panel=add(root,'div','','directory');add(panel,'h2','Asset audit log');add(panel,'p','Shared workbook activity. Earlier records may not include the actor, prior value or reason.');if(!ready)add(panel,'p','Refresh inventory to load shared history.');else renderAssetAudit(panel,assetEvents,{node,filter:true,openAsset:key=>{const record=records.find(r=>r.key===key);if(record)showDetails(record);else status.textContent='Asset no longer found in current inventory.'}});return}
+    if(section==='Audit log'){cards.remove();const panel=add(root,'div','','directory');add(panel,'h2','Asset audit log');add(panel,'p','Private OneDrive activity. Earlier workbook records may not include the actor, prior value or reason.');if(!ready)add(panel,'p','Refresh inventory to load shared history.');else renderAssetAudit(panel,assetEvents,{node,filter:true,openAsset:key=>{const record=records.find(r=>r.key===key);if(record)showDetails(record);else status.textContent='Asset no longer found in current inventory.'}});return}
     if(section==='Locations'){cards.remove();sites(root,true);return}
     if(admin&&!demo&&section==='Financials'){cards.remove();finance(root,{drill,unassigned,upload:uploadPurchase});return}
     if(section==='Dashboard'){
@@ -2117,7 +2118,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(panes.has('Financials')){
       const pane=panes.get('Financials');form.append(pane);finance(pane,{detail:record});
     }
-    const activityPane=panes.get('Activity & notes');form.append(activityPane);activityPane.append(node('h3','Activity & notes'));const importedNotes=[...new Set(record.sources.map(source=>get(source,'notes')).filter(valid))];if(importedNotes.length){activityPane.append(node('h4','Original inventory notes'));for(const note of importedNotes)activityPane.append(node('p',note));}renderAssetAudit(activityPane,assetEvents.filter(e=>e.key===record.key),{node});
+    const activityPane=panes.get('Activity & notes');form.append(activityPane);activityPane.append(node('h3','Activity & notes'));const importedNotes=[...new Set(record.sources.map(source=>get(source,'notes')).filter(valid))];if(importedNotes.length){activityPane.append(node('h4','Original inventory notes'));for(const note of importedNotes)activityPane.append(node('p',note));}if(admin)renderAssetAudit(activityPane,assetEvents.filter(e=>e.key===record.key),{node});
     form.append(actions);
     select('Equipment');
     edit.disabled=preview||loading||!ready||!record.key;

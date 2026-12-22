@@ -7,16 +7,16 @@ try {
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
  await page.route('https://tile.openstreetmap.org/**',route=>route.fulfill({status:200,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+XhOQAAAAASUVORK5CYII=','base64')}));
  let deny=false, businessWrites=0;const journal=[];
- await page.route('https://audit.example.invalid/api/audit/append',async route=>{
- const req=route.request();
- if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'POST,OPTIONS'}});
- assert.equal(req.method(),'POST');
- if(deny)return route.fulfill({status:403,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:'{"error":"denied"}'});
- journal.push(JSON.parse(req.postData()));
- return route.fulfill({status:201,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:'{"accepted":true}'});
- });
  await page.route('https://graph.microsoft.com/**',async route=>{
   const req=route.request(),path=decodeURIComponent(new URL(req.url()).pathname);
+  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET,PUT,OPTIONS'}});
+  if(path.includes('/me/drive/root:/Triton Portal Audit - Private'))return route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:'{"id":"private-folder","folder":{}}'});
+  if(path.includes('/me/drive/items/private-folder:/')){
+   assert.equal(req.method(),'PUT'); assert.equal(req.headers()['if-none-match'],'*');assert.equal(new URL(req.url()).searchParams.get('@microsoft.graph.conflictBehavior'),'fail');
+   if(deny)return route.fulfill({status:403,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:'{"error":"denied"}'});
+   journal.push(JSON.parse(req.postData()));
+   return route.fulfill({status:201,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:'{"id":"private-event","createdDateTime":"2026-01-01T00:00:00Z","createdBy":{"user":{"id":"test-user","displayName":"Test User"}}}'});
+  }
   if(path.includes('/Fictional:/content')){businessWrites++;return route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:'{"id":"test-record"}'});}
   return route.fulfill({status:404,body:'unexpected request'});
  });
@@ -37,7 +37,7 @@ try {
  assert.equal(overflow,false,label+' horizontal overflow');
  await page.getByRole('button',{name:'Save test record'}).click();
  await page.getByText('Test saved',{exact:true}).waitFor();
- assert.equal(businessWrites,1);assert.deepEqual(journal.map(e=>e.phase),['started','succeeded']);assert.ok(!JSON.stringify(journal).includes('PRIVATE_TEST_VALUE'));
+ assert.equal(businessWrites,1);assert.deepEqual(journal.map(e=>e.phase),['started','succeeded']);assert.ok(!JSON.stringify(journal).includes('PRIVATE_TEST_VALUE'));assert.equal(journal[0].reason,'Fictional test reason');
  deny=true;await page.getByRole('button',{name:'Save test record'}).click();await page.getByText('Test blocked',{exact:true}).waitFor();assert.equal(businessWrites,1);
  assert.deepEqual(errors,[]);console.log(label+' QA passed');await page.close();
  }

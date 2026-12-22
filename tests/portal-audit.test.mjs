@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classifyWrite,describeRecordChanges,combineEvents,runAuditedWrite} from '../portal-audit.mjs';
+import {classifyWrite,describeRecordChanges,describeDetailedRecordChanges,combineEvents,runAuditedWrite} from '../portal-audit.mjs';
 const root='https://graph.microsoft.com/v1.0/me/drive/root:/Triton%20Management%20Portal';
 test('classify only app-owned Graph writes, not reads or auth requests',()=>{
  assert.equal(classifyWrite(root+':/content',{method:'PUT'}).action,'Save file');
@@ -28,3 +28,5 @@ test('missing outcome remains unconfirmed, failure stays failed; actor drawn fro
 test('failed outcome storage never retries a successfully committed business write',async()=>{
  let writes=0;const response=await runAuditedWrite({description:{method:'PUT',action:'Save'},module:'Test',makeId:()=> 'id3',store:async e=>{if(e.phase!=='started')throw Error('unavailable')},write:async()=>{writes++;return {ok:true,status:200}}});assert.equal(writes,1);assert.equal(response.ok,true);
 });
+
+test('detailed record history includes before/after values and excludes credentials',()=>{const d=describeDetailedRecordChanges([{id:'a',values:{Status:'A',Password:'old'}}],[{id:'a',values:{Status:'B',Password:'new'}}]);assert.deepEqual(d[0].fields.Status,{before:'A',after:'B'});assert.deepEqual(d[0].fields.Password,{before:'[excluded]',after:'[excluded]'});});
