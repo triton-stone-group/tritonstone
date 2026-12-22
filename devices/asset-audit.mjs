@@ -49,6 +49,20 @@ export function workbookHistory(record){
   }
   return [...found.values()];
 }
+// Separate only explicit date-prefixed passages; do not interpret dates in prose,
+// guess missing years, reorder notes, or fabricate a separate event/actor.
+export function workbookNoteSegments(value){
+  const text=String(value??'');
+  const marks=[...text.matchAll(/(^|\s)(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s*(?:--+|-(?=\s*[A-Za-z]))/g)].filter(m=>{
+    const [month,day]=m[2].split('/').map(Number);return month>=1&&month<=12&&day>=1&&day<=31;
+  });
+  if(!marks.length)return [{date:null,text}];
+  const starts=marks.map(m=>m.index+m[1].length);
+  const parts=[];
+  if(text.slice(0,starts[0]).trim())parts.push({date:null,text:text.slice(0,starts[0]).trim()});
+  for(let i=0;i<marks.length;i++)parts.push({date:marks[i][2],text:text.slice(starts[i],starts[i+1]??text.length).trim()});
+  return parts;
+}
 const eventKind=event=>event.kind==='workbook'?'workbook':event.action==='Historical edit'?'legacy':'portal';
 const assetName=record=>[record.model,record.device,record.title,record.type].find(present)||'Equipment';
 const metadata=record=>[
@@ -122,8 +136,18 @@ export function renderAssetAudit(host,events,{node,records=[],filter=false,openA
     const top=node('div','','asset-audit-title');
     const date=event.at&&new Date(event.at);
     if(event.kind==='workbook'){
-      top.append(node('strong',event.label),node('small','Historical · date not independently recorded'));
-      card.append(top,node('p',event.note,'asset-history-original'));
+      const parts=workbookNoteSegments(event.note),dated=parts.some(p=>p.date);
+      top.append(node('strong',event.label),node('small',dated?'Historical · dates as written in workbook':'Historical · date not recorded'));
+      card.append(top);
+      if(parts.length>1){
+        const chronology=node('div','','asset-history-entries');
+        for(const part of parts){
+          const passage=node('div','','asset-history-entry');
+          passage.append(node('p',part.text,'asset-history-original'));chronology.append(passage);
+        }
+        card.append(chronology);
+        const original=node('details');original.append(node('summary','View original workbook note'),node('p',event.note,'asset-history-original'));card.append(original);
+      }else card.append(node('p',event.note,'asset-history-original'));
       if(event.sources.length)card.append(node('small','Workbook source: '+event.sources.join(' • '),'asset-history-source'));
       return card;
     }

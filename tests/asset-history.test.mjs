@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workbookHistory,buildAssetHistory,filterHistory,makeAssetEvent,readAssetEvents} from '../devices/asset-audit.mjs';
+import {workbookHistory,workbookNoteSegments,buildAssetHistory,filterHistory,makeAssetEvent,readAssetEvents} from '../devices/asset-audit.mjs';
 const source=(row,fields)=>({sourceName:'Example.xlsx',sheet:'MDL',row,fields:Object.entries(fields).map(([label,value])=>({label,value}))});
 const source1=source(12,{'Notes':'2023 — issued to Person A\n2024 — returned from Person A\nReassigned to Person B','Old User':'Person A','Unrelated':'Ignore this'});
 const record={key:'serial=abc',tag:'100',serial:'ABC',model:'Laptop model',person:'Person B',location:'B',sources:[source1,source(18,{'Notes':source1.fields[0].value,'Old User':'Person C','Remarks':'Repaired'})]};
@@ -26,3 +26,12 @@ test('does not combine two assets for the same user or infer ambiguous keys; inc
  assert.equal(groups.length,3);assert.equal(filterHistory(groups,'Person B').length,2);assert.equal(groups.filter(g=>!g.record).length,1);
 });
 test('blank workbook notes do not create history',()=>assert.equal(workbookHistory({sources:[source(2,{'Notes':'N/A','Old User':' - ','Comments':''})]}).length,0));
+
+test('explicit workbook date-parts are presented in original order, without guessed years or splitting prose dates',()=>{
+ const note='Original text 12/05/25--Prior user retired on 12/02/25. 12/14--Returned. 1/3/26–No marker. 1/8/26-New owner.';
+ const parts=workbookNoteSegments(note);
+ assert.deepEqual(parts.map(p=>p.date),[null,'12/05/25','12/14','1/8/26']);
+ assert.match(parts[1].text,/retired on 12\/02\/25/);
+ assert.match(parts[2].text,/1\/3\/26–No marker/);
+ assert.equal(workbookNoteSegments('Prior user retired on 12/02/25.').length,1);
+});

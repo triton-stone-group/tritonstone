@@ -1,6 +1,6 @@
 import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=audit261222c';
 const fetch=makeAuditedFetch("Asset Management");
-import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit} from './asset-audit.mjs?v=history261222a';
+import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit} from './asset-audit.mjs?v=history261222b';
 import {mountBranchMap} from './branch-map.mjs?v=locations261222b';
 import {financials} from './financials.mjs?v=2';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
