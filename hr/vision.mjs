@@ -56,7 +56,7 @@ const styles = `
 .hr-vision dialog.hr-vision-cinema:not([open]){display:none!important}
 .hr-vision dialog.hr-vision-cinema[open]{display:grid!important;place-items:center}
 .hr-vision-cinema::backdrop{background:#000}
-.hr-vision .hr-vision-cinema video{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:contain;aspect-ratio:auto}
+.hr-vision .hr-vision-cinema video{position:absolute!important;inset:0!important;width:100vw!important;height:100dvh!important;max-width:100vw!important;max-height:100dvh!important;min-width:0!important;min-height:0!important;object-fit:contain!important;aspect-ratio:auto}
 .hr-vision .hr-vision-cinema-close{position:absolute!important;z-index:3;top:18px;right:18px;width:46px;height:46px;padding:0!important;display:grid;place-items:center;font:400 28px/1 system-ui,sans-serif;color:white;background:#142e48d9;border:1px solid #9bc4ec99;border-radius:50%;cursor:pointer}
 .hr-vision .hr-vision-cinema-close:hover,.hr-vision .hr-vision-cinema-close:focus-visible{background:#2468a9;outline:2px solid #80d9ff}
 @media(max-width:1050px){.hr-insights .ix-hero.ix-hero--vision{grid-template-columns:minmax(0,1fr) minmax(230px,290px);gap:18px}}
