@@ -1,7 +1,7 @@
 import {makeAuditedFetch,readJournal} from '../portal-audit.mjs';
 const fetch=makeAuditedFetch("Asset Management");
 import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit} from './asset-audit.mjs';
-import {mountBranchMap} from './branch-map.mjs';
+import {mountBranchMap} from './branch-map.mjs?v=locations261222b';
 import {financials} from './financials.mjs?v=2';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
@@ -10,10 +10,10 @@ import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=angles1';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
 import {
   mergeAssets,
-  filterAssets, assetMatcher,
+  filterAssets, assetMatcher, assetResultWindow, fleetSearchResults,
   normalize,
   valid
-} from './inventory-model.mjs?v=assigned261217';
+} from './inventory-model.mjs?v=all-assets261222b';
 // Business reporting groups stay separate from the inventory's technical fields.
 function describeAsset(r){
   const form=fold(r.type);
@@ -974,7 +974,7 @@ export async function mountRoster(view, signal, {
   }
   const hasAssignee=record=>valid(record.person)&&!/^(unassigned|available|spare|in stock|open)$/i.test(record.person);
   function openAssignedDevices(record,devices) {
-    go(4,true,{title:record.person+' · Assigned devices',items:new Set(devices.map(rowId))});
+    go(4,true,{title:record.person+' · Assigned devices',items:new Set(devices.map(rowId)),showAll:true});
   }
   const rowId=r=>r.sources[0].sheet+'|'+r.sources[0].row+'|'+(r.serial||r.tag||r.device);
   function rebuild(){
@@ -1618,7 +1618,6 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(section==='Locations'){cards.remove();sites(root,true);return}
     if(admin&&!demo&&section==='Financials'){cards.remove();finance(root,{drill,unassigned,upload:uploadPurchase});return}
     if(section==='Dashboard'){
-      if(admin&&!demo)finance(root,{drill,unassigned});
       const availability=add(root,'div','','directory');
       const availabilityTop=add(availability,'div','','site-top');
       add(availabilityTop,'h2','Equipment availability');
@@ -1880,6 +1879,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       (!match.category||r.category===match.category)&&(!match.modelGroup||r.modelGroup===match.modelGroup)),match);
     if(!breakdown.hidden)showBreakdown(visible);
     if(visible.length&&limit>visible.length)limit=Math.ceil(visible.length/8)*8;
+    const showAll=searching||!!scope?.showAll;
+    const page=assetResultWindow(visible,limit,showAll);
     status.textContent=results?(scope&&!searching?scope.title+' · ':'')+visible.length+' matching assets':'';
     if(loading&&!records.length){
       status.textContent=searching?'Search ready. Matches will appear as inventory arrives.':'';
@@ -1894,7 +1895,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     rosterStatus.textContent = sourceNotes.join(' · ');
     list.replaceChildren();
     if (results)
-      for (const record of visible.slice(limit-8, limit)) {
+      for (const record of page.rows) {
         const row = node('div', '', 'mdl-result'),
           identity = node('span', '', 'mdl-identity'),
           asset = node('span');
@@ -1924,10 +1925,10 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         list.append(row);
       }
     if (results && !visible.length) list.append(node('p', 'No matching assets. Clear a filter or try another identifier.', 'mdl-empty'));
-    previous.hidden=limit<=8;
+    previous.hidden=!results||!page.previous;
     previous.onclick=()=>{limit-=8;draw()};
-    if(visible.length)rosterStatus.textContent+=' · Page '+limit/8+' of '+Math.ceil(visible.length/8);
-    more.hidden = !results || visible.length <= limit;
+    if(visible.length&&results)rosterStatus.textContent+=showAll?' · Showing all '+visible.length+' matching devices':' · Page '+page.page+' of '+page.pages;
+    more.hidden = !results || !page.next;
   }
 
   function detailsGroup(body, title, fields) {
@@ -2620,7 +2621,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(event.key==='Escape'){search.value='';search.oninput();return}
     if (event.key === 'Enter' && search.value.trim()) {
       draw();
-      list.querySelector('button')?.click();
+      event.preventDefault(); // Keep every matching device visible; do not auto-open the first result.
     }
   };
   for (const input of Object.values(selectors)) input.onchange = () => {
@@ -2697,8 +2698,5 @@ export async function searchFleet(settings,query,signal){
   }
   signal.throwIfAborted();
   const matches=findRecords(items,query,'','');
-  return {total:matches.length,source,matches:matches.slice(0,10).map(r=>({
-    title:r.model||r.device||r.type||'IT asset',person:valid(r.person)?r.person:'',location:valid(r.location)?r.location:'',
-    category:r.category||r.type||'',lookup:[r.tag,r.serial,r.device].find(v=>valid(v)&&!/contact|guest|warehouse|reception/i.test(v))||query
-  }))};
+  return fleetSearchResults(matches,source,query);
 }

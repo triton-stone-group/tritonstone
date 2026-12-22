@@ -34,3 +34,8 @@ test('map prioritizes validated directory coordinates, explicitly labels city fa
  assert.equal(branchPosition({Latitude:'',Longitude:'',City:'Unknown',State:'VA'}),null);
  assert.deepEqual(project(0,0,2),[512,512]);
 });
+
+test('all eight previously unmapped directory entries resolve to approximate city coordinates',()=>{
+ const cities=[['Doraville','GA'],['West Chester','OH'],['Lenexa','KS'],['Loxley','AL'],['Portsmouth','VA'],['Portsmouth','VA'],['Glen Allen','VA'],['Shreveport','LA']];
+ for(const [City,State] of cities){const p=branchPosition({City,State});assert.ok(p&&p.approx&&p.lat>18&&p.lat<72&&p.lon<-60,City);}
+});
