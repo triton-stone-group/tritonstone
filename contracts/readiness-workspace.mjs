@@ -1,4 +1,4 @@
-import {makeReadinessUI,readinessStore,milestoneStyles} from './milestones.mjs?v=20261218-readiness2';
+import {makeReadinessUI,readinessStore,milestoneStyles} from './milestones.mjs?v=audit261222c';
 import {categories,classify,vendorLabel,docTitle,topics,queryPlan,searchDocument,highlightPattern,passages,facts,parseContractPage,metadataMatches,answerEvidence} from './intel-research.mjs?v=20261218-answer1';
 import {mountContractReader,extractWordSections} from './intel-reader.mjs?v=20261217-intel1';
 import {parseCandidateDate,deadlineCandidates,summaryEvidence,computedNoticeDates} from './intelligence.mjs?v=20261217-intel2';
