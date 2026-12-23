@@ -3373,7 +3373,7 @@ function render() {
       return m.publishDigest({model,date,token,signal,portalURL:portalUrl('IT Operations Center').href,stillCurrent:()=>account===microsoftAccount&&current===key});
     };
     const readTraining=async signal=>{const m=await import(new URL('knowbe4/dashboard.mjs?v=privacy261223',portalRoot));return m.homeTraining(signal,getSharePointToken,account.homeAccountId,{directory:true});};
-    import(new URL('operations/workspace.mjs?v=360261223d',portalRoot)).then(({mountOperations360})=>{
+    import(new URL('operations/workspace.mjs?v=live-digest261223',portalRoot)).then(({mountOperations360})=>{
       if(signal.aborted||account!==microsoftAccount)return;
       return mountOperations360(view,{signal,kind:key==='Employee 360'?'employee':key==='Branch 360'?'branch':'ops',owner:true,saveDigest:key==='IT Operations Center'?saveDigest:undefined,connectDirectory:()=>getDirectoryToken(true),isCurrent:()=>account===microsoftAccount&&current===key,initialQuery:portalQueryFor(key),go:(name,term,params)=>go(name,new URLSearchParams(params),term),loaders:{assets:readFleet,directory:readDirectory,branches:async s=>(await scopedRead('Branch Directory',s)).map(branchCardInfo),training:readTraining,transitions:s=>scopedRead('Employee Onboarding & Offboarding',s),shipments:s=>scopedRead('Shipment Tracker',s,speedShipFile),tasks:s=>scopedRead('Task Tracker',s)}});
     }).catch(()=>{if(!signal.aborted)view.append(node('p','360 workspace unavailable. Refresh the portal and check source access.'));});

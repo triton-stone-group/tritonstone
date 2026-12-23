@@ -86,7 +86,7 @@ export async function mountOperations360(view,{signal,kind,loaders,go,initialQue
   metric(stats,'Data review',model.assetsOK?count(model.quality.length):'—');
   metric(stats,'Due within 30 days',count(model.alerts.length),'From available sources');
   metric(stats,'Open transitions',model.transitionsOK?count(model.transitions.filter(openRecord).length):'—');
-  const action=section(body,'Action center','Overdue and upcoming work from the currently available sources. Refreshes every five minutes while this view is open and visible. The separate weekday digest uses the latest dated private snapshot, never an independently refreshed 8 AM report.');
+  const action=section(body,'Action center','Overdue and upcoming work from the currently available sources. Refreshes every five minutes while this view is open and visible. The weekday email digest refreshes its calculation sources in Microsoft 365 before sending, independently of this view.');
   rows(action,model.alerts,(parent,a)=>item(parent,a.title,a.kind+' · '+a.date+(a.date<today()?' · Overdue':''),()=>a.route==='asset'?assetGo(a.item):nav(a.route==='transition'?'Employee Onboarding & Offboarding':a.route==='shipment'?'Shipment Tracker':'Task Tracker',a.title),'Review'),{emptyText:'No due dates in the next 30 days in the available records.'});
   const q=section(body,'Data quality center','Review missing identifiers, status, phone numbers and unmapped branch codes. No records are changed automatically.');
   rows(q,model.quality,(parent,x)=>item(parent,x.asset.model||x.asset.title,x.issues.join(' · '),()=>assetGo(x.asset),'Review device'));
@@ -98,18 +98,8 @@ export async function mountOperations360(view,{signal,kind,loaders,go,initialQue
    exportReport('triton-it-operations-summary.csv',[['Report date',today()],['Source','Status'],...model.sources.map(s=>[s.name,s.detail||(s.ok?'Available':'Unavailable')]),['Metric','Value'],['Equipment',model.assetsOK?model.assets.length:'Unavailable'],['Data quality records',model.assetsOK?model.quality.length:'Unavailable'],['Open transitions',model.transitionsOK?model.transitions.filter(openRecord).length:'Unavailable'],['Due work from available sources',model.alerts.length],['Year','Devices','Recorded cost','Unpriced'],...plan.years.map(y=>[y.year,y.count,y.cost,y.count-y.priced])]);
   });
   if(saveDigest){
-   const panel=section(body,'Weekday email digest','Monday–Friday at 8 AM Eastern, for the portal owner only. The email reads the latest private aggregate snapshot. Refresh this center to update it; a previous-day snapshot may be stale.');
-   const status=add(panel,'p','Preparing private snapshot…','o360-muted');status.setAttribute('role','status');
-   const generated=new Date();
-   const retry=button(panel,'Save digest snapshot now',()=>void writeSnapshot(true));
-   async function writeSnapshot(interactive){
-    if(!alive()||!panel.isConnected)return;
-    retry.disabled=true;status.textContent='Saving private aggregate snapshot…';
-    try{const result=await saveDigest(model,generated,interactive,signal);if(alive()&&panel.isConnected)status.textContent='Private snapshot saved · '+new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',dateStyle:'medium',timeStyle:'short'}).format(new Date(result.date))+' Eastern';}
-    catch{if(alive()&&panel.isConnected)status.textContent='Snapshot not saved. The email will use the previous saved snapshot, if available. Retry or refresh the sources.';}
-    finally{if(alive()&&panel.isConnected)retry.disabled=false;}
-   }
-   void writeSnapshot(false);
+   const panel=section(body,'Weekday email digest','Monday–Friday at 8 AM Eastern, for the portal owner only. The Microsoft 365 workflow reads the current saved asset, carrier, branch, task, transition and shipment sources before generating the report. You do not need to open the portal.');
+   add(panel,'p','Failed reads are flagged rather than silently sending an older portal snapshot. Training remains a historical export; directory matches are available in Employee 360.','o360-muted');
   }
   const access=section(body,'Access and security','Todd-only access is confirmed. The portal denies unapproved accounts before opening records. Microsoft source permissions still apply; role categories below are for future onboarding, not active grants.');
  facts(access,[['Administrator','Existing portal owner'],['IT operator','Future: asset operations, no administrator audit'],['HR reviewer','Future: authorized transition records only'],['Branch manager / read only','Future: authorized branch records only']]);button(access,'Open security and audit administration',()=>nav('Admin Center'));
