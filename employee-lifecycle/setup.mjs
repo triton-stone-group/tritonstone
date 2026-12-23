@@ -74,7 +74,56 @@ export async function readSetupWorkbook(buffer){
 }
 const departureTasks=['Confirm departure date and manager authorization','Revoke active sessions and block account access','Reset credentials securely; revoke MFA methods where appropriate','Review and remove group and application access','Review mailbox retention, forwarding and shared-mailbox conversion with authorized owner','Remove licenses after retention and mailbox requirements are satisfied','Recover computer, desk phone, mobile phone and tablet; reconcile asset records','Review fuel card, expense card and driver / insurance access','Confirm manager sign-off and close transition'];
 const equipment=['Computer','Desk phone','Mobile phone','Tablet'];
-export function mountEmployeeSetup(view,signal,{node,renderRecords,loadPrivateTemplates,readPrivateTemplate,loadSharedMaster,openAssets,initialTab='New Hires'}){
+
+export function mountEmployeeTraining(host,signal,{node,loadVideo}){
+ if(!loadVideo)return;
+ const add=(parent,tag,text='',cls='')=>{const n=node(tag,text,cls);parent.append(n);return n;};
+ const card=add(host,'section','','es-training');
+ card.setAttribute('aria-label','Employee Setup training video');
+ add(card,'style',`
+.es-hub .es-training{margin:0;padding:clamp(12px,2.4vw,20px);border:0;border-bottom:1px solid #cfdeed;border-radius:0;background:#eaf2fa;color:#17334e}
+.es-training .es-training-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.es-training .es-training-copy{flex:1 1 220px;min-width:0}.es-training .es-training-copy h2{margin:0 0 4px;font-size:19px}
+.es-training .es-training-copy p{margin:0;color:#546b81;font-size:13px}
+.es-training .es-training-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.es-training video{display:block;width:100%;max-width:1040px;aspect-ratio:16/9;background:#0e2039;border-radius:10px;margin:12px auto 0;object-fit:contain}
+.es-training .es-training-status{font-size:13px;color:#435a70;margin:8px 0 0}
+.es-training .es-training-status:empty{display:none}
+.es-training [hidden]{display:none!important}
+@media(max-width:520px){.es-training .es-training-actions{width:100%}.es-training .es-training-actions>button{flex:1 1 130px}}
+`);
+ const header=add(card,'div','','es-training-head'),copy=add(header,'div','','es-training-copy');
+ add(copy,'h2','Employee Setup training video');add(copy,'p','2:43 · Onboarding, departures, role changes and workbook workarounds');
+ const actions=add(header,'div','','es-training-actions');
+ const watch=add(actions,'button','Watch training video','primary');watch.type='button';watch.setAttribute('aria-expanded','false');
+ const status=add(card,'p','','es-training-status');status.setAttribute('role','status');
+ const video=add(card,'video');video.controls=true;video.playsInline=true;video.preload='none';video.hidden=true;
+ video.setAttribute('aria-label','Employee Setup training walkthrough');video.setAttribute('referrerpolicy','no-referrer');
+ let opened=false,loading=false,interactiveRetry=false,attempt=0;
+ function close(){
+  attempt++;opened=false;loading=false;watch.disabled=false;watch.textContent='Watch training video';watch.setAttribute('aria-expanded','false');
+  status.textContent='';video.pause();video.removeAttribute('src');video.load();video.hidden=true;
+ }
+ async function show(){
+  if(signal.aborted||loading)return;
+  if(opened){close();return;}
+  const run=++attempt;loading=true;watch.disabled=true;watch.textContent='Loading video…';status.textContent='Checking access to the shared IT training video…';
+  try{
+   const item=await loadVideo(interactiveRetry);
+   if(signal.aborted||run!==attempt)return;
+   if(!item?.url){status.textContent='The training video has not been uploaded to the shared Employee Setup library yet.';interactiveRetry=false;watch.textContent='Check for training video';return;}
+   video.src=item.url;video.hidden=false;opened=true;interactiveRetry=false;watch.textContent='Hide training video';watch.setAttribute('aria-expanded','true');status.textContent='Press play to watch. Fullscreen is available in the player controls.';
+  }catch(e){
+   if(signal.aborted||run!==attempt)return;
+   interactiveRetry=true;status.textContent='Unable to access the shared IT training video. Check your Triton SharePoint permissions or sign in again.';watch.textContent='Retry training video';
+  }finally{if(!signal.aborted&&run===attempt){loading=false;watch.disabled=false;}}
+ }
+ watch.onclick=show;
+ video.onerror=()=>{if(signal.aborted||!opened)return;close();interactiveRetry=true;status.textContent='Playback was interrupted. Reopen the training video to refresh your access.';watch.textContent='Retry training video';};
+ signal.addEventListener('abort',()=>{attempt++;video.pause();video.removeAttribute('src');video.load();},{once:true});
+}
+
+export function mountEmployeeSetup(view,signal,{node,renderRecords,loadPrivateTemplates,readPrivateTemplate,loadSharedMaster,loadTrainingVideo,openAssets,initialTab='New Hires'}){
  const host=node('section','','es-hub');view.append(host);
  const add=(p,t,v='',cls='')=>{const n=node(t,v,cls);p.append(n);return n};
  const button=(p,text,fn,cls='')=>{const b=add(p,'button',text,cls);b.type='button';b.onclick=fn;return b};
@@ -103,6 +152,7 @@ export function mountEmployeeSetup(view,signal,{node,renderRecords,loadPrivateTe
 @media(max-width:520px){.es-hub .es-tabs button{flex:1 1 45%;font-size:13px}.es-hub .es-card{padding:12px}.es-hub .es-panel{padding:10px}}
 `);
  const head=add(host,'header','','es-head');add(head,'h1','Employee Setup');add(head,'p','Manage employee access, equipment and transitions in one place.');
+ mountEmployeeTraining(host,signal,{node,loadVideo:loadTrainingVideo});
  const nav=add(host,'nav','','es-tabs');nav.setAttribute('aria-label','Employee Setup sections');
  const panel=add(host,'div','','es-panel');let active=tabs.includes(initialTab)?initialTab:'New Hires',rules=null,source='',status='',privateFiles=[],privateLoaded=false,chosenRole='',formerRole='',branch='',employee='',date='',hireType='New hire',checks=new Map(),recordSignal=null;
  const tabButtons=tabs.map(t=>button(nav,t,()=>{active=t;draw();}));
