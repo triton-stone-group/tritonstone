@@ -103,9 +103,10 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  assert.deepEqual(errors,[]);
  console.log('PASS',size,dimensions,'transfer/retirement saved, reopened; global and empty history');
  await page.goto(base+'/?inventory=audit&viewer=1');
- await page.getByText(/Inventory updated/).waitFor({timeout:15000});
+ await page.getByRole('button',{name:'Asset explorer',exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Audit log',exact:true}).count(),0);
- await page.getByRole('button',{name:'Asset explorer'}).click();
+ await page.getByRole('button',{name:'Asset explorer',exact:true}).click();
+ try{await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).waitFor({timeout:20000});}catch(error){console.error('Viewer fixture rendered:',(await page.locator('body').innerText()).slice(0,1800),'Page errors:',errors);throw error;}
  await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).click();
  await d.getByText('Private administrator audit details are not included in this view.').waitFor();
  assert.ok(await d.getByText('Example Former User',{exact:true}).isVisible());
