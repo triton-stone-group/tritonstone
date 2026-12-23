@@ -13,7 +13,7 @@ import {configureAudit} from '/portal-audit.mjs?v=audit261222c';
 const admin=!new URLSearchParams(location.search).has('viewer');
 configureAudit(()=>({id:'local-fixture',privatePilot:true,isOwner:admin,getAppendToken:async()=> 'fixture-only',getReadToken:async()=> 'fixture-only'}));
 const node=(tag,txt='',cls='')=>{const e=document.createElement(tag);if(txt)e.textContent=txt;if(cls)e.className=cls;return e};
-await mountRoster(document.getElementById('view'),new AbortController().signal,{node,account:admin?'thumphrey@tritonstone.com':'viewer@example.invalid',userId:'fictional',getToken:async()=> 'fixture-only',getPersonalToken:async()=> 'fixture-only',getWorkbookWriteToken:async()=> 'fixture-only',loadBranches:async()=>[{code:'BRANCH-A',branchName:'Test Branch A',values:{}},{code:'BRANCH-B',branchName:'Test Branch B',values:{}}]});
+await mountRoster(document.getElementById('view'),new AbortController().signal,{node,account:admin?'thumphrey@tritonstone.com':'viewer@example.invalid',userId:'fictional',getToken:async()=> 'fixture-only',getPersonalToken:async()=> 'fixture-only',getWorkbookWriteToken:async()=> 'fixture-only',loadBranches:async()=>[{code:'BRANCH-A',branchName:'Test Branch A',values:{},directions:()=>null},{code:'BRANCH-B',branchName:'Test Branch B',values:{},directions:()=>null}]});
 </script></body></html>`;
 const server=http.createServer((req,res)=>{
  const u=new URL(req.url,'http://localhost');
