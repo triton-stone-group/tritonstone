@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Asset Audit — restricted connection check</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f0f4f8;color:#172e4a;font:16px system-ui}main{max-width:780px;margin:20px auto;padding:20px;background:white;border:1px solid #cbd5e1;border-radius:12px}h1{font-size:1.5rem;margin-top:0}button,input{font:inherit}button{border:1px solid #307397;background:#fff;padding:10px 16px;border-radius:6px;color:#123751;cursor:pointer;min-height:44px}button:disabled{opacity:.5;cursor:not-allowed}button.primary{background:#175970;color:#fff}form{display:flex;gap:8px;flex-wrap:wrap;align-items:center}input{min-width:0;width:130px;min-height:44px;padding:8px}#log{padding-left:1.4rem;line-height:1.55;overflow-wrap:anywhere}#log li{margin:7px 0}#status{color:#28435e;overflow-wrap:anywhere}.actions{display:flex;flex-wrap:wrap;gap:8px;margin:15px 0}section{margin-top:18px;border-top:1px solid #e2e8f0;padding-top:12px}@media(max-width:480px){main{margin:8px;padding:14px}.actions button{flex:1 0 100%}form button{flex:1 0 100%}}
+</style></head><body><main><h1>Asset Audit connection check</h1><p>Private Microsoft authentication and fictional audit entries only. This does not modify the live asset inventory.</p><p id="status" role="status">Not connected.</p><form id="target"><label for="siteId">Private audit site ID</label><input id="siteId" style="width:100%;max-width:470px" required><label for="listId">Audit journal list ID</label><input id="listId" style="width:100%;max-width:390px" required></form><div class="actions"><button id="connect" class="primary">Connect Microsoft account</button><button id="signout" disabled>Disconnect test session</button></div><section><h2>Connection and role check</h2><div class="actions"><button id="owner" disabled>Run owner verification</button><button id="editor" disabled>Run submitter verification</button></div><form id="peer"><label for="peerId">Other fictional entry ID</label><input id="peerId" inputmode="numeric" pattern="[0-9]+" required><button id="peerButton" disabled>Check entry visibility</button></form><ol id="log" aria-live="polite"></ol></section></main><script type="module">
+import {PublicClientApplication} from 'https://cdn.jsdelivr.net/npm/@azure/msal-browser@4.25.0/+esm';
+import {sharedAssetJournal} from './transport.mjs';
+const tenantId='55bb229b-0a24-496b-bc7d-cf904d95086a',clientId='24b7adfe-8225-4789-8449-67b5b0056f11',scope='Lists.SelectedOperations.Selected';
+let config=null,base=null,collection=null;
+const client=new PublicClientApplication({auth:{clientId,authority:'https://login.microsoftonline.com/'+tenantId,redirectUri:new URL('../microsoft-auth.html',location.href).href},cache:{cacheLocation:'sessionStorage'}});
+await client.initialize();
+const $=id=>document.getElementById(id),log=(message)=>{const li=document.createElement('li');li.textContent=message;$('log').append(li)};
+const status=(message)=>{$('status').textContent=message};
+
+let result=null,account=null,busy=false;
+const enabled=()=>{for(const id of ['owner','editor','peerButton','signout'])$(id).disabled=!account||busy;$('connect').disabled=busy||!!account;$('siteId').disabled=$('listId').disabled=busy||!!account};
+function valid(r){return r?.account?.tenantId?.toLowerCase()===tenantId&&r.scopes?.some(s=>s.toLowerCase().split('/').at(-1)===scope.toLowerCase())}
+async function refresh(){if(!account)throw Error('Not connected');let r=await client.acquireTokenSilent({scopes:[scope],account,forceRefresh:true});if(!valid(r)||r.account.localAccountId!==account.localAccountId)throw Error('Selected scope or identity not confirmed');return r}
+$('connect').onclick=async()=>{busy=true;enabled();try{config={siteId:$('siteId').value.trim(),listId:$('listId').value.trim()};sharedAssetJournal(config,fetch);base='https://graph.microsoft.com/v1.0/sites/'+encodeURIComponent(config.siteId)+'/lists/'+encodeURIComponent(config.listId)+'/items';collection='https://graph.microsoft.com/v1.0/sites/'+encodeURIComponent(config.siteId)+'/lists?$select=id&$top=10';result=await client.loginPopup({scopes:[scope],prompt:'select_account'});if(!valid(result))throw Error('Microsoft did not return the intended selected scope');account=result.account;status('Connected as '+account.username);log('Selected delegated permission confirmed: '+result.scopes.join(', '));}catch(e){result=null;account=null;status('Connection failed: '+(e.errorCode||String(e.message).slice(0,120)));}finally{busy=false;enabled()}};
+$('signout').onclick=async()=>{result=null;account=null;status('Test session disconnected.');enabled()};
+const graph=(url,token,options={})=>fetch(url,{...options,cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+token,...options.headers}});
+async function run(role){if(!account||busy)return;busy=true;enabled();try{
+ const r=await refresh(),token=r.accessToken,oid=account.localAccountId;
+ log('Testing '+role+' with selected scope: '+r.scopes.join(', '));
+ const id=crypto.randomUUID(),detailId=crypto.randomUUID(),now=new Date().toISOString(),reason='FICTIONAL connectivity check only — no inventory changed';
+ const event={version:1,id,module:'Asset Management',method:'POST',action:'Update item',phase:'started',reason,assetDetail:{version:1,id:detailId,key:'fictional-audit-check-'+id,asset:'FICTIONAL AUDIT CHECK',action:'Location transfer',note:reason,at:now,fields:{location:{before:'Fictional Location A',after:'Fictional Location B'}}}};
+ const journal=sharedAssetJournal(config,fetch);
+ const intent=await journal.append(token,event,oid);log('Intent created by Microsoft · item '+intent.id+' · '+intent.createdDateTime);
+ const outcome=await journal.append(token,{...event,phase:'succeeded',status:200},oid);log('Outcome created by Microsoft · item '+outcome.id+' · '+outcome.createdDateTime);
+ const seen=await journal.read(token);const mine=seen.events.filter(e=>e.id===oid.toLowerCase()+'-'+id);
+ if(mine.length!==2||mine.some(e=>e.actorId!==oid.toLowerCase()||e.reason!==reason))throw Error('Authenticated read-back did not match the two fictional entries');
+ log('Verified creator, server time, reason and before/after values on read-back. Skipped invalid entries: '+seen.skipped);
+ const metadata=await graph(collection,token);if(metadata.ok){const data=await metadata.json();const extra=(data.value||[]).filter(x=>x.id!==config.listId);log(extra.length||data['@odata.nextLink']?'FAIL: scope exposed other list identifiers.':'PASS: list enumeration did not reveal another list.');}else log((metadata.status===403||metadata.status===404?'PASS: ':'CHECK: ')+'site-wide list enumeration returned HTTP '+metadata.status);
+ if(role==='submitter'){
+  const patch=await graph(base+'/'+encodeURIComponent(intent.id)+'/fields',token,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({Title:oid.toLowerCase()+'-'+id+'-started'})});
+  log((patch.status===403||patch.status===404?'PASS: ':'FAIL: ')+'attempted edit of own fictional entry returned HTTP '+patch.status);
+  const del=await graph(base+'/'+encodeURIComponent(outcome.id),token,{method:'DELETE'});
+  log((del.status===403||del.status===404?'PASS: ':'FAIL: ')+'attempted deletion of own fictional entry returned HTTP '+del.status);
+ }
+ status('Connection check finished. No real equipment record was changed.');
+ }catch(e){log('FAIL: '+String(e.message||e.errorCode||'Connection check failed').slice(0,220));status('Connection check incomplete.');}finally{busy=false;enabled()}}
+$('owner').onclick=()=>run('owner');$('editor').onclick=()=>run('submitter');
+$('peer').onsubmit=async e=>{e.preventDefault();if(!account||busy||!/^\d+$/.test($('peerId').value))return;busy=true;enabled();try{const r=await refresh(),response=await graph(base+'/'+encodeURIComponent($('peerId').value)+'?$select=id',r.accessToken);log('Other fictional entry visibility returned HTTP '+response.status);}catch(e){log('Visibility check failed.');}finally{busy=false;enabled()}};
+$('target').onsubmit=e=>e.preventDefault();enabled();
+</script></body></html>
