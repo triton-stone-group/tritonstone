@@ -45,7 +45,7 @@ export async function mountOperations360(view,{signal,kind,loaders,go,initialQue
   const stats=add(card,'div','','o360-metrics');metric(stats,'Assigned records',count(p.assets.length));metric(stats,'Recovery review',count(p.recovery.length),'Excludes recorded retirement');metric(stats,'Transition records',count(p.transitions.length));
   if(p.review)add(card,'p','These are source-linked records, not a verified AD account. Confirm name-only or conflicting assignments before acting.','o360-warning');
   const links=add(card,'div','','o360-actions');button(links,'Open asset explorer',()=>nav('Device Inventory',p.name,{inventory:'assets'}));button(links,'Open employee setup',()=>nav('Employee Onboarding & Offboarding',p.name));
-  const equipment=section(host,'Equipment assignments','Open a device to inspect its full record or audit history.');rows(equipment,p.assets,assetItem,{emptyText:model.assetsOK?'No equipment matched this profile in the primary inventory.':'Inventory unavailable; assignments cannot be determined.'});
+  const equipment=section(host,'Equipment assignments','Open a device to inspect its full record or audit history.');rows(equipment,p.assets,assetItem,{emptyText:model.assetsOK?'No equipment matched this profile in the available inventory.':'Inventory unavailable; assignments cannot be determined.'});
   const recovery=section(host,'Equipment recovery checklist','Review only. This checklist does not change an asset or deactivate an account.');
   if(p.recovery.length){for(const a of p.recovery){const label=add(recovery,'label','','o360-checkbox'),input=document.createElement('input');input.type='checkbox';label.append(input,document.createTextNode((a.tag||a.identifier||'Identifier missing')+' · '+(a.model||a.title)+' · '+(a.status||'Status unknown')));}button(recovery,'Download recovery list',()=>exportReport('equipment-recovery.csv',[['Employee','Asset','Device','Location','Status','Recovery review'],...p.recovery.map(a=>[p.name,a.tag||a.identifier,a.model||a.title,a.location,a.status,'Review required'])]));}else empty(recovery,'No non-retired assigned records found in the available source.');
   const trans=section(host,'Employee transitions','From your existing private transition records.');rows(trans,p.transitions,transitionItem,{emptyText:model.transitionsOK?'No matching transition records in the source.':'Transition records unavailable.'});
@@ -82,7 +82,7 @@ export async function mountOperations360(view,{signal,kind,loaders,go,initialQue
  }
  function operations(model){
   const stats=add(body,'div','','o360-metrics');
-  metric(stats,'Primary inventory',model.assetsOK?count(model.assets.length):'—');
+  metric(stats,'Equipment records',model.assetsOK?count(model.assets.length):'—');
   metric(stats,'Data review',model.assetsOK?count(model.quality.length):'—');
   metric(stats,'Due within 30 days',count(model.alerts.length),'From available sources');
   metric(stats,'Open transitions',model.transitionsOK?count(model.transitions.filter(openRecord).length):'—');
@@ -95,7 +95,7 @@ export async function mountOperations360(view,{signal,kind,loaders,go,initialQue
   const f=section(body,'Five-year equipment forecast','Based on explicit inventory fields only; does not infer replacement dates from warranties.');if(model.assetsOK)showForecast(f,model.assets);else empty(f,'Inventory unavailable. Forecast cannot be calculated.');
   const reports=section(body,'Executive reporting','Download an internal CSV snapshot of available source totals, planned replacements and open work. The report excludes employee names, emails and serial numbers.');button(reports,'Download executive report',()=>{
    const plan=model.assetsOK?forecast(model.assets,Number(today().slice(0,4))):{years:[]};
-   exportReport('triton-it-operations-summary.csv',[['Report date',today()],['Source','Status'],...model.sources.map(s=>[s.name,s.ok?'Available':'Unavailable']),['Metric','Value'],['Equipment',model.assetsOK?model.assets.length:'Unavailable'],['Data quality records',model.assetsOK?model.quality.length:'Unavailable'],['Open transitions',model.transitionsOK?model.transitions.filter(openRecord).length:'Unavailable'],['Due work from available sources',model.alerts.length],['Year','Devices','Recorded cost','Unpriced'],...plan.years.map(y=>[y.year,y.count,y.cost,y.count-y.priced])]);
+   exportReport('triton-it-operations-summary.csv',[['Report date',today()],['Source','Status'],...model.sources.map(s=>[s.name,s.detail||(s.ok?'Available':'Unavailable')]),['Metric','Value'],['Equipment',model.assetsOK?model.assets.length:'Unavailable'],['Data quality records',model.assetsOK?model.quality.length:'Unavailable'],['Open transitions',model.transitionsOK?model.transitions.filter(openRecord).length:'Unavailable'],['Due work from available sources',model.alerts.length],['Year','Devices','Recorded cost','Unpriced'],...plan.years.map(y=>[y.year,y.count,y.cost,y.count-y.priced])]);
   });
   const access=section(body,'Access and security','The combined 360 workspaces are restricted to the existing portal owner. Microsoft source permissions still apply. No new AD groups or permissions are granted by this screen.');
  facts(access,[['Administrator','Existing portal owner'],['IT operator','Not yet enabled for 360'],['HR reviewer','Not yet enabled for 360'],['Branch manager / read only','Not yet enabled for 360']]);button(access,'Open security and audit administration',()=>nav('Admin Center'));
@@ -107,9 +107,11 @@ export async function mountOperations360(view,{signal,kind,loaders,go,initialQue
   const data={};const sources=await Promise.all(specs.map(async([key,name])=>{try{const v=await loaders[key](active);active.throwIfAborted();if(v==null)throw Error('Source missing');data[key]=v;return {name,ok:true};}catch{return {name,ok:false};}}));
   if(!alive()||run!==sequence)return;refresh.disabled=false;const assets=data.assets?.items||[],branches=data.branches||[],training=data.training,transitions=data.transitions||[],shipments=data.shipments||[],tasks=data.tasks||[];
   const people=buildPeople(assets,training,transitions,branches),branchModel=buildBranches(branches,assets,people,shipments);
+  const carrier=data.assets?.carrier;
+  if(carrier)sources.push({name:'AT&T carrier records',ok:['Live shared workbook','Embedded carrier sheet','Saved carrier snapshot'].includes(carrier.status),detail:carrier.status+(carrier.date?' · '+carrier.date.slice(0,10):'')});
   const model={assets,training,transitions,shipments,tasks,people,branches:branchModel,quality:quality(assets,branches,!!data.branches),alerts:dueAlerts({assets,transitions,shipments,tasks},today()),sources,assetsOK:!!data.assets,branchesOK:!!data.branches,transitionsOK:!!data.transitions,shipmentsOK:!!data.shipments};
-  sourceBar.replaceChildren();for(const s of sources){const x=add(sourceBar,'span',s.name+' · '+(s.ok?'Available':'Unavailable'),s.ok?'o360-ok':'o360-bad');}
-  add(sourceBar,'small','Checked '+new Date().toLocaleTimeString()+' · Primary inventory may exclude supplemental carrier records. Training is a historical snapshot, not a live HR directory.');
+  sourceBar.replaceChildren();for(const s of sources){const x=add(sourceBar,'span',s.name+' · '+(s.detail||(s.ok?'Available':'Unavailable')),s.ok?'o360-ok':'o360-bad');}
+  add(sourceBar,'small','Checked '+new Date().toLocaleTimeString()+' · A saved carrier snapshot may be out of date. Training is a historical snapshot, not a live HR directory.');
   body.replaceChildren();if(kind==='ops')operations(model);else directory(model);
  }
  await load();

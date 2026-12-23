@@ -2779,11 +2779,65 @@ export async function homeFleet(settings,signal){
 // Read-only portal search. Use the same inventory sources, normalization and session boundaries as IT Assets.
 let fleetSearchCache=null;
 if(typeof window!=='undefined')window.addEventListener('triton-session-ended',()=>{fleetSearchCache=null});
+// Operations 360 uses the same supplemental carrier precedence as the asset
+// workspace. A missing or ambiguous supplement must never erase primary rows.
+async function readCarrierForFleet(result,token,signal){
+  const client=workbookClient(signal);
+  const sharedPath=name=>result.activeFolderId
+    ?result.driveRoot+'/items/'+encodeURIComponent(result.activeFolderId)+':/'+encodeURIComponent(name)
+    :result.driveRoot+'/root:/'+[...result.activeFolderPath,name].map(encodeURIComponent).join('/');
+  const isCarrier=t=>fold(t.name)==='at&t list';
+  const embedded=result.next.some(t=>isCarrier(t)&&t.records.length);
+  const attach=(tabs,status,date='')=>{
+    const valid=tabs.filter(t=>isCarrier(t)&&t.records.length);
+    if(!valid.length)throw Error('Carrier sheet unavailable');
+    return {tabs:result.next.filter(t=>!isCarrier(t)).concat(valid),carrier:{status,date}};
+  };
+  let failure='Unavailable';
+  try{
+    const preferred=await client.graph(sharedPath('AT&T List.xlsx'),token);
+    let metadata;
+    if(preferred.ok)metadata=await preferred.json();
+    else if(preferred.status===404){
+      let next=result.driveRoot+"/root/search(q='AT%26T')?$select=id,name,parentReference,lastModifiedDateTime";
+      const candidates=new Map();
+      for(let page=0;next;page++){
+        if(page>=50)throw Error('Incomplete carrier search');
+        const response=await client.graph(next,token);
+        if(!response.ok)throw Error('Carrier search unavailable');
+        const data=await response.json();
+        if(!Array.isArray(data.value))throw Error('Carrier search invalid');
+        for(const item of data.value)if(item.id&&/^(?:existing\s+)?at&t\s+list(?:\s*\(\d+\))?\.xlsx$/i.test(item.name))candidates.set(item.id,item);
+        next=data['@odata.nextLink'];
+      }
+      if(candidates.size===1)metadata=[...candidates.values()][0];
+      if(candidates.size>1)failure='Multiple carrier workbooks; source selection required';
+    }else throw Error('Carrier source unavailable');
+    if(metadata)return attach(await client.downloadWorkbook(metadata,token),'Live shared workbook',metadata.lastModifiedDateTime||'');
+  }catch{signal.throwIfAborted();}
+  try{
+    const response=await client.graph(sharedPath('it-att-snapshot.json'),token);
+    if(response.ok){
+      const metadata=await response.json(),url=metadata['@microsoft.graph.downloadUrl'];
+      if(!url||new URL(url).protocol!=='https:')throw Error('No secure snapshot download');
+      const download=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'});
+      if(!download.ok)throw Error('Snapshot unavailable');
+      const data=await download.json();
+      if(!Array.isArray(data.rows))throw Error('Snapshot invalid');
+      const records=data.rows.map(row=>{
+        if(!Array.isArray(row.fields)||fold(row.sheet)!=='at&t list')throw Error('Invalid carrier row');
+        return {...row,values:new Map(row.fields.map(f=>[f.key,f.value]))};
+      });
+      return attach([{name:'AT&T List',records}],'Saved carrier snapshot',data.importedAt||metadata.lastModifiedDateTime||'');
+    }
+  }catch{signal.throwIfAborted();}
+  return {tabs:result.next,carrier:{status:embedded?'Embedded carrier sheet':failure,date:''}};
+}
 async function readFleet(settings,signal,{fresh=false}={}){
   const owner=settings.userId+':'+fold(settings.account);
   if(!settings.userId||!settings.account)throw Error('Account unavailable');
   signal.throwIfAborted();
-  let items,source;
+  let items,source,carrier;
   if(!fresh&&lastInventory?.owner===owner&&Date.now()-lastInventory.time<60000){
     items=lastInventory.items;source='Current inventory view';
   }else if(!fresh&&fleetSearchCache?.owner===owner&&Date.now()-fleetSearchCache.time<60000){
@@ -2792,7 +2846,8 @@ async function readFleet(settings,signal,{fresh=false}={}){
     const warmed=fresh?null:takeWarm(owner);
     const result=await (warmed?warmed.catch(()=>settings.getToken(false).then(token=>workbookClient(signal).readPrimary(token))):settings.getToken(false).then(token=>workbookClient(signal).readPrimary(token)));
     signal.throwIfAborted();
-    const tabs=result.next;
+    const supplemental=fresh?await readCarrierForFleet(result,await settings.getToken(false),signal):{tabs:result.next};
+    const tabs=supplemental.tabs;carrier=supplemental.carrier;
     items=mergeAssets(tabs.filter(t=>activeSheets.has(fold(t.name))).flatMap(t=>t.records).filter(isAssetSource));
     const admin=fold(settings.account)==='thumphrey@tritonstone.com';
     const hardware=['tag','serial','imei','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status'],assignment=['person','location'];
@@ -2818,10 +2873,10 @@ async function readFleet(settings,signal,{fresh=false}={}){
       const number=displayPhone(r.phone);
       if(number)r.search+=' '+number+' '+number.replace(/\D/g,'');
     });
-    fleetSearchCache={owner,time:Date.now(),items};source='Primary inventory workbook';
+    if(!fresh)fleetSearchCache={owner,time:Date.now(),items};source=fresh?'Primary inventory and available carrier records':'Primary inventory workbook';
   }
   signal.throwIfAborted();
-  return {items,source};
+  return {items,source,carrier};
 }
 export async function searchFleet(settings,query,signal){
   if(!settings.userId||!settings.account||!String(query).trim())return {matches:[],total:0};
@@ -2831,10 +2886,10 @@ export async function searchFleet(settings,query,signal){
 // Read the same primary workbook and saved assignment overlay as Asset Explorer.
 // The 360 reader deliberately projects only the fields required by its views.
 export async function operationsFleet(settings,signal){
-  const {items,source}=await readFleet(settings,signal,{fresh:true});
+  const {items,source,carrier}=await readFleet(settings,signal,{fresh:true});
   const val=(r,...keys)=>r.sources.map(s=>get(s,...keys)).find(valid)||'';
   const identity=r=>r.sources.filter(s=>fold(get(s,'name','employee name','assigned to'))===fold(r.person));
-  return {source,items:items.map(r=>{
+  return {source,carrier,items:items.map(r=>{
     const related=identity(r);
     const emails=[...new Set(related.map(s=>fold(get(s,'work email','work contact: work email','email'))).filter(x=>/^[^ @]+@[^ @]+\.[^ @]+$/.test(x)))];
     const years=r.dueYear||val(r,'planned replacement year','replacement year','replacement due year');
