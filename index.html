@@ -3387,9 +3387,37 @@ function render() {
   else if(current==='Shipment Tracker') renderShipmentTracker(view,resourceRequest.signal);
   else if(current==='Employee Onboarding & Offboarding') {
     const signal=resourceRequest.signal, key=current;
-    import(new URL('employee-lifecycle/setup.mjs?v=privacy261218',portalRoot))
+    const trainingName='Triton Employee Setup - Training Video.mp4',trainingSize=14901602;
+    async function trainingTarget(interactive=false){
+      const token=await getSharePointToken(interactive);
+      const root='https://graph.microsoft.com/v1.0';
+      const request=async path=>fetch(root+path,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});
+      const get=async path=>{const r=await request(path);if(!r.ok)throw Error('SharePoint access unavailable');return r.json();};
+      const site=await get('/sites/tritonstonela.sharepoint.com:/sites/IT');
+      const drive=await get('/sites/'+encodeURIComponent(site.id)+'/drive');
+      const driveRoot='/drives/'+encodeURIComponent(drive.id)+'/root:/';
+      let response=await request(driveRoot+'Triton%20Management%20Portal/Employee%20Setup');
+      if(response.status===404)response=await request(driveRoot+'Employee%20Setup');
+      if(!response.ok)throw Error('Shared Employee Setup folder unavailable');
+      const folder=await response.json();
+      if(!folder.id||!folder.folder)throw Error('Shared Employee Setup folder unavailable');
+      const path='/drives/'+encodeURIComponent(drive.id)+'/items/'+encodeURIComponent(folder.id)+':/'+encodeURIComponent(trainingName);
+      return {path,token,root};
+    }
+    async function readTrainingTarget(target){
+      const r=await fetch(target.root+target.path,{headers:{Authorization:'Bearer '+target.token},cache:'no-store',signal});
+      if(r.status===404)return null;
+      if(!r.ok)throw Error('Shared training video unavailable');
+      const item=await r.json();
+      if(item.name!==trainingName||item.size!==trainingSize||!item.file)throw Error('VIDEO_EXISTS');
+      const url=item['@microsoft.graph.downloadUrl'];
+      if(!url||new URL(url).protocol!=='https:')throw Error('Training stream unavailable');
+      return {url};
+    }
+    const loadTrainingVideo=async interactive=>readTrainingTarget(await trainingTarget(interactive));
+    import(new URL('employee-lifecycle/setup.mjs?v=training261222',portalRoot))
       .then(({mountEmployeeSetup})=>{if(signal.aborted)return;mountEmployeeSetup(view,signal,{
-        node,initialTab:portalQueryFor(key)?'Transition Records':'New Hires',renderRecords:(target,childSignal)=>renderOperations(target,key,childSignal,{showHero:false}),
+        node,loadTrainingVideo,initialTab:portalQueryFor(key)?'Transition Records':'New Hires',renderRecords:(target,childSignal)=>renderOperations(target,key,childSignal,{showHero:false}),
         loadSharedMaster:async(interactive)=>{
           const token=await getSharePointToken(interactive);
           const get=async path=>{const r=await fetch('https://graph.microsoft.com/v1.0'+path,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});if(!r.ok)throw Error('SharePoint returned '+r.status);return r.json();};
