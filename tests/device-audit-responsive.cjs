@@ -68,8 +68,9 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  {
   await d.getByRole('button',{name:'Add note / edit'}).click();
   await d.getByRole('button',{name:'View assignment & device status'}).click();
-  await d.getByLabel('Location',{exact:true}).selectOption('BRANCH-B');
-  await d.getByLabel('Device status',{exact:true}).selectOption('Retired / removed from circulation');
+  console.log('Assignment pane',await d.getByRole('tab',{name:'Assignment'}).getAttribute('aria-selected'),await d.locator('.asset-fields select').evaluateAll(list=>list.map(e=>({name:e.getAttribute('aria-label'),disabled:e.disabled,options:[...e.options].map(x=>x.value)}))));
+  await d.getByRole('combobox',{name:'Location',exact:true}).selectOption('BRANCH-B');
+  await d.getByRole('combobox',{name:'Device status',exact:true}).selectOption('Retired / removed from circulation');
   await d.getByLabel('Reason / note').fill('Fictional transfer and end-of-life retirement.');
   await d.getByRole('button',{name:'Save changes'}).click();
   await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).waitFor();

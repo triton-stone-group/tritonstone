@@ -2163,6 +2163,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           input.maxLength=150;
         }
         input.value=current;
+        input.setAttribute('aria-label',label);
         input.disabled=true;
         if(!allowed.includes(k))field.title='Web administrator only';
         input.addEventListener('invalid',()=>select(name));
