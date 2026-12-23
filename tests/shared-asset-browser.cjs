@@ -1,0 +1,116 @@
+const {chromium}=require('playwright');
+const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const root=process.cwd(),host='127.0.0.1';fs.mkdirSync('.audit-local',{recursive:true});
+const row=(row,fields)=>({row,sheet:'MDL',fields:Object.entries(fields).map(([label,value])=>({label,key:label.toLowerCase(),value}))});
+const rows=[row(12,{'Tag #':'TEST-101','Serial #':'TESTABC','Device Name':'Fictional Laptop A','Name':'Example Person A','Location':'BRANCH-A','Manufacturer':'Test Manufacturer','Device Type':'Laptop','Model':'Test Laptop','Status':'In service','Old User':'Example Former User','Notes':'12/5/25--Assigned to Example Former User. 12/14/26--Returned for repair. 12/20/26--Issued to Example Person A.'}),row(13,{'Tag #':'TEST-102','Serial #':'TESTXYZ','Device Name':'Fictional Laptop B','Name':'Example Person A','Location':'BRANCH-A','Manufacturer':'Test Manufacturer','Device Type':'Laptop','Model':'Test Laptop','Status':'In inventory'})];
+const key='serial=testabc|tag=test101|device=fictionallaptopa';
+let edits=[['Asset key','Changed fields','Saved at UTC']];
+let journal=new Map();let sharedItems=[];const fixtureOid='11111111-1111-4111-8111-111111111111';
+const styles=[...fs.readFileSync('index.html','utf8').matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(x=>'<style>'+x[1]+'</style>').join('');
+const html=`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/devices/roster.css"><link rel="stylesheet" href="/assets/portal-design.css"><link rel="stylesheet" href="/assets/mobile-refinement.css">${styles}</head><body class="night"><main id="view" style="max-width:1500px;margin:0 auto;padding:10px"></main><script type="module">
+import {mountRoster} from '/devices/roster.mjs';
+import {configureAudit} from '/portal-audit.mjs?v=audit261222c';
+const admin=!new URLSearchParams(location.search).has('viewer');
+configureAudit(()=>({id:'local-fixture',privatePilot:true,isOwner:admin,actorOid:'11111111-1111-4111-8111-111111111111',sharedList:{siteId:'tritonstonela.sharepoint.com,22222222-2222-4222-8222-222222222222,33333333-3333-4333-8333-333333333333',listId:'44444444-4444-4444-8444-444444444444'},getSharedToken:async()=> 'fixture-only-selected',getAppendToken:async()=> 'fixture-only',getReadToken:async()=> 'fixture-only'}));
+const node=(tag,txt='',cls='')=>{const e=document.createElement(tag);if(txt)e.textContent=txt;if(cls)e.className=cls;return e};
+await mountRoster(document.getElementById('view'),new AbortController().signal,{node,account:admin?'thumphrey@tritonstone.com':'viewer@example.invalid',userId:'fictional',getToken:async()=> 'fixture-only',getPersonalToken:async()=> 'fixture-only',getWorkbookWriteToken:async()=> 'fixture-only',loadBranches:async()=>[{code:'BRANCH-A',branchName:'Test Branch A',values:{}},{code:'BRANCH-B',branchName:'Test Branch B',values:{}}]});
+</script></body></html>`;
+const server=http.createServer((req,res)=>{
+ const u=new URL(req.url,'http://localhost');
+ if(u.pathname==='/'){res.setHeader('Content-Type','text/html');res.end(html);return;}
+ if(u.pathname==='/workbook-worker.mjs'){res.setHeader('Content-Type','text/javascript');res.end('export async function parseOffThread(type,bytes){const list=JSON.parse(new TextDecoder().decode(bytes));for(const tab of list)for(const row of tab.records||[])row.values=new Map(row.fields.map(f=>[f.key,f.value]));return list;}');return;}
+ let p=path.join(root,u.pathname);
+ if(!p.startsWith(root)||!fs.existsSync(p)||fs.statSync(p).isDirectory()){res.writeHead(404);res.end();return;}
+ res.setHeader('Content-Type',p.endsWith('.mjs')?'text/javascript':p.endsWith('.css')?'text/css':'application/octet-stream');res.end(fs.readFileSync(p))
+});
+(async()=>{
+await new Promise(resolve=>server.listen(0,host,resolve));const base='http://'+host+':'+server.address().port;
+const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}),headless:true,args:['--no-sandbox']});
+try{
+for(const size of [{width:1440,height:900},{width:390,height:844}]){
+ const context=await browser.newContext({viewport:size,deviceScaleFactor:1,isMobile:size.width<500,hasTouch:size.width<500});
+ const page=await context.newPage();page.setDefaultTimeout(12000);edits=[['Asset key','Changed fields','Saved at UTC']];journal.clear();sharedItems=[];const errors=[];page.on('pageerror',err=>errors.push(err.message));
+ await context.route('**/*',async route=>{
+  const req=route.request(),url=new URL(req.url()),p=decodeURIComponent(url.pathname),method=req.method();
+  if(url.origin===base)return route.continue();
+  const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,PUT,OPTIONS','access-control-allow-headers':'*'};
+  const json=(data,status=200)=>route.fulfill({status,headers:cors,contentType:'application/json',body:JSON.stringify(data)});
+  if(method==='OPTIONS')return route.fulfill({status:204,headers:cors});
+  if(url.hostname==='fixture.invalid'&&p==='/workbook')return json([{name:'MDL',records:rows},{name:'Portal Asset Changes',records:[],changes:edits}]);
+  if(url.hostname==='fixture.invalid'&&p==='/people')return json({});
+  if(url.hostname==='cdn.sheetjs.com')return route.fulfill({status:200,headers:cors,contentType:'text/javascript',body:'export function read(){return {SheetNames:["Active List"],Sheets:{"Active List":{}}}};export const utils={sheet_to_json:()=>[["Name"],["Example Person A"],["Example Person B"]]};'});
+  if(url.hostname!=='graph.microsoft.com')return route.abort();
+  if(p.includes('/lists/44444444-4444-4444-8444-444444444444/items')){
+   assert.equal(req.headers().authorization,'Bearer fixture-only-selected');
+   if(method==='POST'){const fields=req.postDataJSON().fields;const item={id:String(sharedItems.length+1),fields,createdDateTime:new Date().toISOString(),createdBy:{user:{id:fixtureOid,displayName:'Microsoft-verified Test Administrator'}}};sharedItems.push(item);return json(item,201);}
+   if(method==='GET')return json({value:sharedItems});
+   return json({},403);
+ }
+ if(p.includes('/sites/tritonstonela.sharepoint.com:'))return json({id:'site123'});
+  if(p.endsWith('/sites/site123/drives'))return json({value:[{id:'drive123',webUrl:'https://tritonstonela.sharepoint.com/sites/IT/Shared%20Documents'}]});
+  if(p.includes('MDL - Todd Staged.xlsx'))return json({id:'workbook1',name:'Fictional source.xlsx',webUrl:'https://fixture.invalid/workbook',parentReference:{id:'folder1',driveId:'drive123'},'@microsoft.graph.downloadUrl':'https://fixture.invalid/workbook'});
+  if(p.includes('/root:/Triton Portal Audit - Private'))return json({id:'auditfolder',folder:{}});
+  if(p.endsWith('/items/auditfolder/children'))return json({value:[...journal].map(([id,e])=>({id,name:id,file:{},createdDateTime:e.startedAt,createdBy:{user:{displayName:'Test Administrator'}}}))});
+  if(p.includes('/items/auditfolder:/')&&method==='PUT'){const id=p.split('/items/auditfolder:/')[1].split(':/content')[0];const e=req.postDataJSON();journal.set(id,e);return json({id,createdDateTime:e.startedAt,createdBy:{user:{displayName:'Test Administrator'}}},201);}
+  if(p.startsWith('/v1.0/me/drive/items/')&&p.endsWith('/content')){const id=p.split('/').at(-2);return journal.has(id)?json(journal.get(id)):json({},404);}
+  if(p.endsWith('/tables/PortalAssetChanges'))return json({id:'table1'});
+  if(p.endsWith('/tables/PortalAssetChanges/rows/add')&&method==='POST'){edits.push(...req.postDataJSON().values);return json({ok:true},201);}
+  if(p.includes('KnowBe4')&&p.endsWith('/children'))return json({value:[]});
+  if(p.includes('/search('))return json({value:[]});
+  return json({},404);
+ });
+ await page.goto(base+'/?inventory=assets');
+ await page.getByText(/Inventory updated/).waitFor({timeout:15000});
+ await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).click();
+ const d=page.locator('dialog[open]');
+ await d.getByRole('heading',{name:'Device audit history'}).waitFor();
+ assert.ok(await d.getByText('Example Former User',{exact:true}).isVisible());
+ assert.ok(await d.getByText('Current device record',{exact:true}).isVisible());
+ assert.ok(await d.locator('.asset-current-grid').getByText('Example Person A',{exact:true}).isVisible());
+ assert.ok(await d.locator('.asset-current-grid').getByText('BRANCH-A',{exact:true}).isVisible());
+ const dimensions=await d.evaluate(el=>{const body=el.querySelector('.mdl-detail-body'),snap=el.querySelector('.asset-current-grid');return {dialogWidth:el.getBoundingClientRect().width,body:body.clientWidth,bodyScroll:body.scrollWidth,columns:getComputedStyle(snap).gridTemplateColumns,tabs:el.querySelector('.asset-tabs').scrollWidth,tabsWidth:el.querySelector('.asset-tabs').clientWidth}});
+ assert.ok(dimensions.dialogWidth<=size.width);assert.ok(dimensions.bodyScroll<=dimensions.body+2,JSON.stringify(dimensions));
+ await page.screenshot({path:'.audit-local/shared-device-'+size.width+'.png'});
+ {
+  await d.getByRole('button',{name:'Add note / edit'}).click();
+  await d.getByRole('button',{name:'View assignment & device status'}).click();
+  await d.getByLabel('Location',{exact:true}).selectOption('BRANCH-B');
+  await d.getByLabel('Device status',{exact:true}).selectOption('Retired / removed from circulation');
+  await d.getByLabel('Reason / note').fill('Fictional transfer and end-of-life retirement.');
+  await d.getByRole('button',{name:'Save changes'}).click();
+  await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).waitFor();
+  assert.equal(edits.at(-1)[0],key);
+  const change=JSON.parse(edits.at(-1)[1]);assert.equal(change.location,'BRANCH-B');assert.equal(change.status,'Retired / removed from circulation');assert.equal(sharedItems.length,2);assert.equal(JSON.parse(sharedItems[0].fields.AuditPayload).phase,'started');assert.equal(JSON.parse(sharedItems[1].fields.AuditPayload).phase,'succeeded');
+  assert.ok(await d.getByText('Removed from circulation',{exact:true}).isVisible());
+ }
+ await d.getByRole('button',{name:'Close',exact:true}).click();
+ await page.getByRole('button',{name:'Audit history for Fictional Laptop B'}).click();
+ await d.getByText('No activity recorded yet',{exact:true}).waitFor();
+ await d.getByRole('button',{name:'Close',exact:true}).click();
+ await page.reload();await page.getByText(/Inventory updated/).waitFor({timeout:15000});await page.getByRole('button',{name:'Audit log',exact:true}).click();
+ await page.getByRole('heading',{name:'Global asset audit log'}).waitFor();
+ await page.getByLabel('Search activity').fill('TEST-101');
+ await page.locator('.asset-history-row').first().waitFor();
+ const summary=page.locator('.asset-history-row').first();
+ if((await summary.locator('..').getAttribute('open'))===null)await summary.click();
+ await page.getByRole('button',{name:'Open device audit history'}).click();
+ await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).waitFor();
+ assert.ok(await d.getByText('Microsoft-verified Test Administrator',{exact:false}).isVisible());
+ assert.ok(await d.locator('.asset-current-grid').getByText('BRANCH-B',{exact:true}).isVisible());
+ assert.ok(await d.locator('.asset-current-grid').getByText('Retired / removed from circulation',{exact:true}).isVisible());
+ await d.getByRole('button',{name:'Close',exact:true}).click();
+ await page.screenshot({path:'.audit-local/shared-global-'+size.width+'.png'});
+ assert.deepEqual(errors,[]);
+ console.log('PASS',size,dimensions,'transfer/retirement saved, reopened; global and empty history');
+ await page.goto(base+'/?inventory=audit&viewer=1');
+ await page.getByText(/Inventory updated/).waitFor({timeout:15000});
+ assert.equal(await page.getByRole('button',{name:'Audit log',exact:true}).count(),0);
+ await page.getByRole('button',{name:'Asset explorer'}).click();
+ await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).click();
+ await d.getByText('Private administrator audit details are not included in this view.').waitFor();
+ assert.ok(await d.getByText('Example Former User',{exact:true}).isVisible());
+ assert.equal(await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).count(),0);
+ await context.close();
+}
+}finally{await browser.close();server.close();}
+})().catch(e=>{console.error(e);server.close();process.exitCode=1});

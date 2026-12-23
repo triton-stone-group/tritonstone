@@ -5,6 +5,7 @@ on:
       - 'devices/**'
       - 'index.html'
       - 'portal-audit.*'
+      - 'shared-asset-audit.mjs'
       - 'audit-service/**'
       - 'audit-service.config.mjs'
       - 'contracts/**'
@@ -47,3 +48,4 @@ jobs:
           trap 'kill "$server"' EXIT
           for i in {1..30}; do curl -fsS http://127.0.0.1:8765/tests/portal-audit-fixture.html >/dev/null && break; sleep 1; done
           node tests/portal-audit-browser.mjs
+          node tests/shared-asset-browser.cjs
