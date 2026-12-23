@@ -7,6 +7,7 @@ import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
 import {extractRows} from '../knowbe4/report.mjs?v=4';
 import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=angles1';
+import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
 import {
   mergeAssets,
@@ -517,7 +518,7 @@ function takeWarm(owner){
 export async function mountRoster(view, signal, {
   node,
   getToken,
-  getPersonalToken, getWorkbookWriteToken, account, userId, loadBranches, manageLocations, locationDocuments
+  getPersonalToken, getWorkbookWriteToken, account, userId, loadBranches, manageLocations, locationDocuments, initialQuery='',initialDetail='',exactTag=false,portalRoot
 }) {
   const ui = node('section', '', 'mdl-roster night');
   const header = node('header', '', 'mdl-header');
@@ -2102,6 +2103,18 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     close.onclick = () => dialog.close();
     const identity=node('div');
     identity.append(node('small',valid(record.tag)?'ASSET  '+record.tag:'IT INVENTORY'),title);
+    if(admin&&!demo&&portalRoot&&valid(record.tag)&&records.filter(r=>fold(r.tag)===fold(record.tag)).length===1){
+      const label=node('button','Asset QR label');label.type='button';identity.append(label);
+      label.onclick=()=>{
+        try{
+          const link=labelLink(portalRoot,record.tag),canvas=makeQrCanvas(link),box=node('div');box.style.cssText='display:grid;gap:8px;max-width:320px;margin:10px auto;padding:12px;background:white;color:#172e4a;border-radius:8px';
+          const title=node('strong','Asset '+record.tag),description=node('p','Scan with a phone camera, then sign in to Triton. The label contains only the asset tag and portal address.');
+          const download=node('button','Download QR image');download.type='button';download.onclick=()=>{const a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download='asset-qr.png';a.click()};
+          const copy=node('button','Copy device link');copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(link);copy.textContent='Copied'}catch{copy.textContent='Copy unavailable'}};
+          const hide=node('button','Close label');hide.type='button';hide.onclick=()=>box.remove();box.append(title,canvas,description,download,copy,hide);identity.after(box);
+        }catch{label.textContent='QR label unavailable for this tag';}
+      };
+    }
     const photo = photoLink(record);
     if (photo) {
       const summary = node('div','','asset-detail-summary');
@@ -2735,6 +2748,16 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   go(Math.max(0,routes.indexOf(new URL(location.href).searchParams.get('inventory'))),false);
   restore();
   await load();
+  if(!signal.aborted&&initialQuery){
+    if(exactTag)go(4,false);
+    search.value=initialQuery;draw();
+    if(['Equipment','Audit history','Assignment'].includes(initialDetail)){
+      const value=fold(initialQuery);
+      const exact=records.filter(r=>(exactTag?[r.tag]:[r.tag,r.serial,r.imei,r.device]).some(x=>valid(x)&&fold(x)===value));
+      if(exact.length===1&&!loading&&!preview)showDetails(exact[0],initialDetail);
+      else if(exactTag)status.textContent='No single exact asset tag matched. Review the results; no device was opened.';
+    }
+  }
 }
 
 export async function homeFleet(settings,signal){
@@ -2756,17 +2779,17 @@ export async function homeFleet(settings,signal){
 // Read-only portal search. Use the same inventory sources, normalization and session boundaries as IT Assets.
 let fleetSearchCache=null;
 if(typeof window!=='undefined')window.addEventListener('triton-session-ended',()=>{fleetSearchCache=null});
-export async function searchFleet(settings,query,signal){
+async function readFleet(settings,signal,{fresh=false}={}){
   const owner=settings.userId+':'+fold(settings.account);
-  if(!settings.userId||!settings.account||!String(query).trim())return {matches:[],total:0};
+  if(!settings.userId||!settings.account)throw Error('Account unavailable');
   signal.throwIfAborted();
   let items,source;
-  if(lastInventory?.owner===owner&&Date.now()-lastInventory.time<60000){
+  if(!fresh&&lastInventory?.owner===owner&&Date.now()-lastInventory.time<60000){
     items=lastInventory.items;source='Current inventory view';
-  }else if(fleetSearchCache?.owner===owner&&Date.now()-fleetSearchCache.time<60000){
+  }else if(!fresh&&fleetSearchCache?.owner===owner&&Date.now()-fleetSearchCache.time<60000){
     items=fleetSearchCache.items;source='Primary inventory workbook';
   }else{
-    const warmed=takeWarm(owner);
+    const warmed=fresh?null:takeWarm(owner);
     const result=await (warmed?warmed.catch(()=>settings.getToken(false).then(token=>workbookClient(signal).readPrimary(token))):settings.getToken(false).then(token=>workbookClient(signal).readPrimary(token)));
     signal.throwIfAborted();
     const tabs=result.next;
@@ -2798,6 +2821,24 @@ export async function searchFleet(settings,query,signal){
     fleetSearchCache={owner,time:Date.now(),items};source='Primary inventory workbook';
   }
   signal.throwIfAborted();
-  const matches=findRecords(items,query,'','');
-  return fleetSearchResults(matches,source,query);
+  return {items,source};
 }
+export async function searchFleet(settings,query,signal){
+  if(!settings.userId||!settings.account||!String(query).trim())return {matches:[],total:0};
+  const {items,source}=await readFleet(settings,signal);
+  return fleetSearchResults(findRecords(items,query,'',''),source,query);
+}
+// Read the same primary workbook and saved assignment overlay as Asset Explorer.
+// The 360 reader deliberately projects only the fields required by its views.
+export async function operationsFleet(settings,signal){
+  const {items,source}=await readFleet(settings,signal,{fresh:true});
+  const val=(r,...keys)=>r.sources.map(s=>get(s,...keys)).find(valid)||'';
+  const identity=r=>r.sources.filter(s=>fold(get(s,'name','employee name','assigned to'))===fold(r.person));
+  return {source,items:items.map(r=>{
+    const related=identity(r);
+    const emails=[...new Set(related.map(s=>fold(get(s,'work email','work contact: work email','email'))).filter(x=>/^[^ @]+@[^ @]+\.[^ @]+$/.test(x)))];
+    const years=r.dueYear||val(r,'planned replacement year','replacement year','replacement due year');
+    return {title:r.title,tag:r.tag,serial:r.serial,imei:r.imei,device:r.device,type:r.type,category:r.category,manufacturer:r.manufacturer,model:r.model,person:r.person,location:r.location,phone:displayPhone(r.phone),status:r.status,email:emails.length===1?emails[0]:'',identityConflict:emails.length>1,conflicts:r.conflicts||[],dueYear:years,warranty:r.warranty||val(r,'warranty end date','warranty expiration date','coverage end date'),price:r.price||val(r,'replacement cost (usd)','replacement cost','replacement estimate'),identifier:r.tag||r.serial||r.imei||r.device};
+  })};
+}
+

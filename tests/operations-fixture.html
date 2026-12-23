@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="../operations/workspace.css"><style>body{margin:12px;font:15px system-ui}main{max-width:1400px;margin:auto}nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}nav button{min-height:44px}</style></head><body><nav><button id="employee">Fixture Employee</button><button id="branch">Fixture Branch</button><button id="ops">Fixture Operations</button><button id="denied">Fixture Denied</button><button id="offline">Fixture Offline</button></nav><output id="destination"></output><main id="view"></main><script type="module">
+import {mountOperations360} from '../operations/workspace.mjs';
+const assets=[{tag:'FAKE-1',identifier:'FAKE-1',title:'Fictional Laptop',model:'Fictional Laptop',person:'Fictional Person',email:'fictional@example.invalid',location:'NORTH',type:'Laptop',status:'In service',serial:'S1',dueYear:'2027',price:'1200'},{tag:'FAKE-2',identifier:'FAKE-2',title:'Fictional Phone',model:'Fictional Phone',person:'Unassigned',location:'NORTH',type:'Phone',status:'In inventory'}];
+const directory=[{id:'a',code:'NORTH',branchName:'Fictional North',values:{Branch:'Fictional North',Code:'NORTH',Manager:'Example Manager'}}];
+const loaders={assets:async()=>({items:assets}),branches:async()=>directory,training:async()=>({month:'2026-12',hasRoster:true,people:[{name:'Fictional Person',email:'fictional@example.invalid',location:'NORTH',method:'email',status:'Completed'}]}),transitions:async()=>[{values:{Employee:'Fictional Person',Transition:'Offboarding',Status:'In progress'}}],shipments:async()=>[{values:{Direction:'Incoming',Destination:'NORTH','Tracking / PRO':'TEST-PRO',Status:'In transit'}}],tasks:async()=>[]};
+let c;
+const show=(kind,owner=true,offline=false)=>{c?.abort();c=new AbortController();document.getElementById('view').replaceChildren();return mountOperations360(document.getElementById('view'),{signal:c.signal,kind,owner,isCurrent:()=>true,loaders:offline?{...loaders,assets:async()=>{throw Error('Denied')}}:loaders,go:(r,term,p)=>{document.getElementById('destination').textContent=[r,term,p.detail||''].join('|')}})};
+for(const id of ['employee','branch','ops'])document.getElementById(id).onclick=()=>show(id);
+document.getElementById('denied').onclick=()=>show('employee',false);
+document.getElementById('offline').onclick=()=>show('ops',true,true);
+show('employee');
+</script></body></html>

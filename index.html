@@ -1814,7 +1814,7 @@ function renderDashboard(view) {
   const training=panel(add(side,'article','','ops-box'),'Security training','KnowBe4',route('KnowBe4'));
   const fleet=panel(add(side,'article','','ops-box'),'Asset Classification','IT Assets',it('equipment'));
   const shortcuts=add(page,'div','','ops-links');
-  for(const [label,fn] of [['Task Tracker',route('Task Tracker')],['Shipments',route('Shipment Tracker')],['IT Assets',it('dashboard')],['Contracts',route('Contract Management')],['Locations',it('locations')],['Lifecycle',it('lifecycle')]])btn(shortcuts,label,fn);
+  for(const [label,fn] of [['Task Tracker',route('Task Tracker')],['Shipments',route('Shipment Tracker')],['IT Assets',it('dashboard')],['Contracts',route('Contract Management')],['Locations',it('locations')],['Lifecycle',it('lifecycle')],...(personal?[['Employee 360',route('Employee 360')],['Branch 360',route('Branch 360')],['IT Operations Center',route('IT Operations Center')]]:[])])btn(shortcuts,label,fn);
   // Render Home first. Read the primary cards before starting background follow-ups.
   const notices=[],unavailable=[];
   let pending=0;
@@ -1873,7 +1873,7 @@ function renderDashboard(view) {
     groups.forEach(([,name],i)=>btn(tabs,name+' · '+lists[i].length,()=>show(i)));
     show(Math.max(0,lists.findIndex(l=>l.length)));
   },failed(queue,workStat));
-  track(after(150,()=>import(new URL('knowbe4/dashboard.mjs?v=privacy261218',portalRoot)).then(m=>m.homeTraining(signal,getSharePointToken,account.homeAccountId))),result=>{
+  track(after(150,()=>import(new URL('knowbe4/dashboard.mjs?v=privacy261223',portalRoot)).then(m=>m.homeTraining(signal,getSharePointToken,account.homeAccountId))),result=>{
     training.replaceChildren();
     if(!result?.counts.total){trainingStat('—','No campaign data');add(training,'small','No campaign data available.');return}
     const {month,counts:c}=result;
@@ -1886,7 +1886,7 @@ function renderDashboard(view) {
     const key=add(training,'div','','ops-key');
     for(const [name,n,color] of parts)if(n||name!=='Unknown'){const label=add(key,'span');add(label,'i').style.backgroundColor=color;add(label,'span',name+' '+n)}
   },failed(training,trainingStat));
-  track(after(350,()=>import(new URL('devices/roster.mjs?v=devicehistory261223a',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
+  track(after(350,()=>import(new URL('devices/roster.mjs?v=devicehistory261223b',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
     fleet.replaceChildren();deviceStat(data.total,'MDL · '+data.locations+' inventory labels');
     const top=data.families;
     for(const [name,n] of top){
@@ -1934,6 +1934,9 @@ const routes = new Map([
   ['Rock-It CRM','?crm=1'],
   ['Admin Center','?admin=1'],
   ['Asset Management','devices/?inventory=dashboard'],
+  ['Employee 360','?portal-section=Employee%20360'],
+  ['Branch 360','?portal-section=Branch%20360'],
+  ['IT Operations Center','?portal-section=IT%20Operations%20Center'],
   ['Triton Pulse','pulse/'],
   ['Daily Work','daily-work/'],
   ['People & Training','people-training/'],
@@ -2124,6 +2127,7 @@ function selectRoute() {
   const legacy = new Map([['Daily Work','Task Tracker'],['People & Training','Employee Onboarding & Offboarding'],['Records & Resources','Asset Management']]);
   if(legacy.has(route))route=legacy.get(route);
   if(route==='Asset Management') route='Device Inventory';
+  if(location.pathname===portalRoot.pathname&&location.hash.startsWith('#asset='))route='Device Inventory';
   if(location.pathname===portalRoot.pathname&&new URLSearchParams(location.search).get('contracts')==='1') route='Contract Management';
   if(location.pathname===portalRoot.pathname&&new URLSearchParams(location.search).get('crm')==='1') route='Rock-It CRM';
   if(location.pathname===portalRoot.pathname&&new URLSearchParams(location.search).get('admin')==='1') route='Admin Center';
@@ -3198,6 +3202,9 @@ function render() {
     const art = {
       'Task Tracker':['#087cdc','M9 5H6v16h12V5h-3 M9 3h6v4H9z M8.5 13l2.5 2.5 5-5'],
       'Shipment Tracker':['#008985','M2 17V6h12v11H9m5-8h4l4 5v3h-2m-6 0h2M4 17h-2 M8 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M20 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M5 10h5'],
+      'Employee 360':['#087fae','M12 11a4 4 0 1 0 0 -8 4 4 0 0 0 0 8 M4 21v-3a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v3'],
+      'Branch 360':['#087fae','M4 21V7l8-4 8 4v14 M8 10h2m4 0h2m-8 4h2m4 0h2m-6 7v-3h4v3'],
+      'IT Operations Center':['#087fae','M3 3h18v18H3z M7 16v-5m5 5V7m5 9v-3'],
       'Employee Onboarding & Offboarding':['#7752dd','M3 5h18v14H3z M11 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M5.5 16q3.5-6 7 0 M15 10h3m-3 4h3'],
       KnowBe4:['#cc4862','M12 2l8 3v6q0 7-8 11-8-4-8-11V5z M8 11l3 3 5-5'],
       'Contract Management':['#086a94','M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h6'],
@@ -3253,7 +3260,7 @@ function render() {
       const h=node('div',label,'portal-group-label');h.setAttribute('role','heading');h.setAttribute('aria-level','2');return h;
     };
     nav.replaceChildren(drawerClose,brand,navButton('Dashboard'),groupLabel('Company'),
-      ...[(canViewToddFiles?null:'Task Tracker'),'Shipment Tracker','Employee Onboarding & Offboarding','KnowBe4','Asset Management','Contract Management','Inventory'].filter(Boolean).map(navButton),
+      ...[(canViewToddFiles?null:'Task Tracker'),'Shipment Tracker','Employee Onboarding & Offboarding','KnowBe4','Asset Management',...(canViewToddFiles?['Employee 360','Branch 360','IT Operations Center']:[]),'Contract Management','Inventory'].filter(Boolean).map(navButton),
       groupLabel('My Workspace'),...(canViewToddFiles?[navButton('Files - Todd')]:[]),navButton('HR: Overview'),...(canViewToddFiles?[navButton('Rock-It CRM'),groupLabel('Admin'),navButton('Admin Center')]:[]));
   }
   closePortalSearch();
@@ -3346,6 +3353,18 @@ function render() {
   }
   else if (current === 'Contract Management') void renderContracts(view,resourceRequest.signal);
   else if (current === 'Dashboard') renderDashboard(view);
+  else if (['Employee 360','Branch 360','IT Operations Center'].includes(current)) {
+    if(!canViewToddFiles){go('Dashboard');return;}
+    const signal=resourceRequest.signal,account=microsoftAccount,key=current;
+    const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('operations/workspace.css?v=360261223a',portalRoot).href;view.append(stylesheet);
+    const scopedRead=async(name,signal,file)=>{const token=await operationsToken(false,false);signal.throwIfAborted();const r=await readOperations(name,token,signal,file);if(!r.etag)throw Error('Source unavailable');return r.records;};
+    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=devicehistory261223b',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
+    const readTraining=async signal=>{const m=await import(new URL('knowbe4/dashboard.mjs?v=privacy261223',portalRoot));return m.homeTraining(signal,getSharePointToken,account.homeAccountId,{directory:true});};
+    import(new URL('operations/workspace.mjs?v=360261223a',portalRoot)).then(({mountOperations360})=>{
+      if(signal.aborted||account!==microsoftAccount)return;
+      return mountOperations360(view,{signal,kind:key==='Employee 360'?'employee':key==='Branch 360'?'branch':'ops',owner:true,isCurrent:()=>account===microsoftAccount&&current===key,initialQuery:portalQueryFor(key),go:(name,term,params)=>go(name,new URLSearchParams(params),term),loaders:{assets:readFleet,branches:async s=>(await scopedRead('Branch Directory',s)).map(branchCardInfo),training:readTraining,transitions:s=>scopedRead('Employee Onboarding & Offboarding',s),shipments:s=>scopedRead('Shipment Tracker',s,speedShipFile),tasks:s=>scopedRead('Task Tracker',s)}});
+    }).catch(()=>{if(!signal.aborted)view.append(node('p','360 workspace unavailable. Refresh the portal and check source access.'));});
+  }
   else if (personalFiles) {
     if (!canViewToddFiles) {
       go('Dashboard');
@@ -3379,7 +3398,7 @@ function render() {
   else if(current==='Triton Pulse') renderTritonPulse(view, resourceRequest.signal);
   else if(current==='KnowBe4') {
     const signal = resourceRequest.signal;
-    import(new URL('knowbe4/dashboard.mjs?v=privacy261218', portalRoot))
+    import(new URL('knowbe4/dashboard.mjs?v=privacy261223', portalRoot))
       .then(({mountKnowBe4}) => { if (!signal.aborted) mountKnowBe4(view, signal, getSharePointToken, microsoftAccount.homeAccountId); })
       .catch(() => { if (!signal.aborted) view.append(node('p', 'KnowBe4 could not load. Refresh the portal to try again.')); });
   }
@@ -3391,12 +3410,14 @@ function render() {
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=devicehistory261223a', portalRoot))
+    import(new URL('devices/roster.mjs?v=devicehistory261223b', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
-        const term=portalQueryFor('Device Inventory');
-        await mountRoster(view, signal, {node, loadBranches:inventoryBranches, manageLocations,locationDocuments:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getPersonalToken: operationsToken, getWorkbookWriteToken, account: microsoftAccount?.username, userId: microsoftAccount?.localAccountId});
-        if(!signal.aborted&&term){const input=view.querySelector('input[aria-label="Search inventory"]');if(input){input.value=term;input.dispatchEvent(new Event('input',{bubbles:true}));}}
+        let term=portalQueryFor('Device Inventory');
+        let qrTag='';try{if(location.hash.startsWith('#asset='))qrTag=decodeURIComponent(location.hash.slice(7)).slice(0,60);}catch{}
+        if(qrTag)term=qrTag;
+        const detail=new URLSearchParams(location.search).get('detail');
+        await mountRoster(view, signal, {node, loadBranches:inventoryBranches, manageLocations,locationDocuments:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getPersonalToken: operationsToken, getWorkbookWriteToken, account: microsoftAccount?.username, userId: microsoftAccount?.localAccountId,initialQuery:term,initialDetail:qrTag?'Equipment':detail,exactTag:!!qrTag,portalRoot});
       })
       .catch(() => { if (!signal.aborted) view.append(node('p', 'IT Assets could not load. Refresh the portal to retry.')); });
   }
@@ -4497,6 +4518,9 @@ const searchModules=[
  ['Device Inventory','Asset Management','assets computer device equipment laptop dell hp microsoft tablet ipad samsung phone imei serial service tag employee assignment desktop monitor mifi warranty lifecycle inventory'], 
  ['Device Inventory','Branch Locations','location branch directory office warehouse address contact portsmouth raleigh baton rouge charlotte',{inventory:'locations'}],
  ['Device Setup Queue','Device Setup Queue','setup staging enrollment workspace one vmware uem intune chromebook'],
+ ['Employee 360','Employee 360','employee device assignment equipment recovery profile search'],
+ ['Branch 360','Branch 360','branch location site employees equipment shipments'],
+ ['IT Operations Center','IT Operations Center','operations executive report data quality warranty forecast action center'],
  ['Employee Onboarding & Offboarding','Employee Setup','employee hire transition equipment training access onboarding offboarding'],
  ['KnowBe4','KnowBe4','security awareness phishing training completion roster leaderboard'],
  ['Inventory','Inventory','inventory stock products'],
@@ -4528,7 +4552,7 @@ function portalResult(parent,title,detail,action,url){
 }
 function portalSearchNavigation(term){
  const terms=portalSearchWords(term),personal=microsoftAccount?.username?.toLowerCase()==='thumphrey@tritonstone.com';
- const privateRoutes=new Set(['Files - Todd','Todd Documents','My Certificates','Rock-It CRM','HR: Executive Vision']);
+ const privateRoutes=new Set(['Files - Todd','Todd Documents','My Certificates','Rock-It CRM','HR: Executive Vision','Employee 360','Branch 360','IT Operations Center']);
  const candidates=searchModules.filter(([route])=>routes.has(route)&&(!privateRoutes.has(route)||personal));
  const matched=candidates.filter(([,title,keywords])=>portalSearchMatched(title+' '+keywords,terms));
  const ranked=matched.map(m=>({m,score:portalSearchMatched(m[1],terms)?10:0})).sort((a,b)=>b.score-a.score).slice(0,8);
@@ -4629,7 +4653,7 @@ async function runPortalSearch(term){
  }
  async function searchAssets(){
   try{
-   const {searchFleet}=await import(new URL('devices/roster.mjs?v=devicehistory261223a',portalRoot));
+   const {searchFleet}=await import(new URL('devices/roster.mjs?v=devicehistory261223b',portalRoot));
    const result=await searchFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},term,signal);
    if(!active())return;
    if(result.total>result.matches.length)limited=true;
@@ -4727,7 +4751,7 @@ function startSession(account, expires, absoluteExpires) {
   armSessionTimer();
   render();
   if(current!=='Device Inventory'&&current!=='Dashboard'){
-    import(new URL('devices/roster.mjs?v=devicehistory261223a',portalRoot)).then(({warmInventory})=>{
+    import(new URL('devices/roster.mjs?v=devicehistory261223b',portalRoot)).then(({warmInventory})=>{
       if(account===microsoftAccount&&sessionExpires>Date.now()&&current!=='Device Inventory')
         warmInventory({account:account.username,userId:account.localAccountId,getToken:getSharePointToken});
     }).catch(()=>{});
@@ -5078,3 +5102,4 @@ updateTritonActivity();
 })({name:'triton',accent:'#2856bd',authorized:()=>typeof microsoftAccount!=='undefined'&&!!microsoftAccount&&document.body.dataset.portalAuthenticated==='true',inTracker:()=>current==='Task Tracker',open:()=>go('Task Tracker'),read:async()=>{const {records}=await readOperations('Task Tracker',await operationsToken(),AbortSignal.timeout(20000));return records.map(r=>({title:r.values?.Task,owner:r.values?.['Assigned to'],due:r.values?.['Due date'],priority:r.values?.Priority,status:r.values?.Status,next:r.values?.Notes,added:r.createdAt,id:r.id}))}});
 
 </script></html>
+
