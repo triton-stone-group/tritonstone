@@ -987,7 +987,7 @@ export function mountKnowBe4(view, signal, getToken, cacheScope = 'session') {
   };
 }
 
-export async function homeTraining(signal,getToken,cacheScope){
+export async function homeTraining(signal,getToken,cacheScope,{directory=false}={}){
   const archive=sharePointArchive(signal,cacheScope);
   const token=await getToken(false);
   const months=monthlyExports(await archive.list(token));
@@ -1009,5 +1009,6 @@ export async function homeTraining(signal,getToken,cacheScope){
     detail=monthlyReport(sheets);
     overviewCache.set(key,detail);
   }
-  return {month:entry.key,counts:detail.report.summary};
+  return {month:entry.key,counts:detail.report.summary,...(directory?{hasRoster:detail.hasRoster,people:detail.report.comparison.map(r=>({name:r.activeName||r.name,email:r.activeEmail||r.campaignEmail,location:r.location,title:r.title,status:r.status,method:r.method,review:r.review}))}: {})};
 }
+

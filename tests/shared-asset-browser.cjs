@@ -94,6 +94,10 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
   assert.equal(edits.at(-1)[0],key);
   const change=JSON.parse(edits.at(-1)[1]);assert.equal(change.location,'BRANCH-B');assert.equal(change.status,'Retired / removed from circulation');assert.equal(sharedItems.length,2);assert.equal(JSON.parse(sharedItems[0].fields.AuditPayload).phase,'started');assert.equal(JSON.parse(sharedItems[1].fields.AuditPayload).phase,'succeeded');
   assert.ok(await d.getByText('Removed from circulation',{exact:true}).isVisible());
+  const fleet=await page.evaluate(async()=>{const {operationsFleet}=await import('/devices/roster.mjs');return operationsFleet({account:'thumphrey@tritonstone.com',userId:'fictional',getToken:async()=> 'fixture-only'},new AbortController().signal);});
+  const changed=fleet.items.find(x=>x.tag==='TEST-101');
+  assert.equal(changed.location,'BRANCH-B');assert.equal(changed.status,'Retired / removed from circulation');assert.equal(changed.person,'Example Person A');
+
  }
  await d.getByRole('button',{name:'Close',exact:true}).click();
  await page.getByRole('button',{name:'Audit history for Fictional Laptop B'}).click();
@@ -127,3 +131,4 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
 }
 }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1});
+

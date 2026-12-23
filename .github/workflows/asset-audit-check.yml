@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'devices/**'
+      - 'operations/**'
+      - 'knowbe4/**'
       - 'index.html'
       - 'portal-audit.*'
       - 'shared-asset-audit.mjs'
@@ -27,6 +29,10 @@ jobs:
           persist-credentials: false
       - name: Check updated modules
         run: |
+          node --check operations/model.mjs
+          node --check operations/workspace.mjs
+          node --check operations/qr.mjs
+          node --check knowbe4/dashboard.mjs
           node --check devices/roster.mjs
           node --check devices/asset-audit.mjs
           node --check devices/branch-map.mjs
@@ -43,7 +49,7 @@ jobs:
         run: node --test tests/*.test.mjs
       - name: Install browser QA dependency
         run: |
-          npm install --no-save --no-package-lock playwright@1.52.0
+          npm install --no-save --no-package-lock playwright@1.52.0 jsqr@1.4.0
           npx playwright install --with-deps chromium
       - name: Desktop and mobile browser regression tests (fictional fixture)
         run: |
@@ -53,3 +59,5 @@ jobs:
           for i in {1..30}; do curl -fsS http://127.0.0.1:8765/tests/portal-audit-fixture.html >/dev/null && break; sleep 1; done
           node tests/portal-audit-browser.mjs
           node tests/shared-asset-browser.cjs
+          node tests/operations-browser.mjs
+
