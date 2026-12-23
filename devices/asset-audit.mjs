@@ -1,12 +1,12 @@
 // Asset events share the existing append-only workbook row with the edit itself.
 export const auditKey='_portalAudit';
-export const fieldLabels={person:'Assigned employee',location:'Location',tag:'Asset tag',serial:'Serial / service tag',imei:'IMEI',manufacturer:'Manufacturer',type:'Form factor',model:'Model',touch:'Touchscreen',os:'Operating system',device:'Device name',warranty:'Warranty end',dueYear:'Replacement year',price:'Replacement cost'};
+export const fieldLabels={person:'Assigned employee',location:'Location',tag:'Asset tag',serial:'Serial / service tag',imei:'IMEI',manufacturer:'Manufacturer',type:'Form factor',model:'Model',touch:'Touchscreen',os:'Operating system',device:'Device name',warranty:'Warranty end',dueYear:'Replacement year',price:'Replacement cost',status:'Device status'};
 export function makeAssetEvent(record,changes,reason,actor,at,id){
   const note=String(reason??'').trim();
   if(!note||note.length>2000)throw Error('Enter a reason or note (1–2,000 characters).');
   if(!actor||!id||!at)throw Error('Sign in before saving activity.');
   const fields=Object.fromEntries(Object.entries(changes).map(([key,after])=>[key,{before:String(record[key]??''),after:String(after??'')}]));
-  const action=Object.hasOwn(changes,'location')?'Location transfer':Object.hasOwn(changes,'person')?'Assignment change':Object.keys(changes).length?'Asset updated':'Note added';
+  const action=Object.hasOwn(changes,'status')?statusAction(changes.status):Object.hasOwn(changes,'location')?'Location transfer':Object.hasOwn(changes,'person')?'Assignment change':Object.keys(changes).length?'Asset updated':'Note added';
   return {version:1,id,at,actor,action,note,asset:record.tag||record.serial||record.device||record.key,fields};
 }
 export function readAssetEvents(rows){
@@ -30,6 +30,39 @@ export function assetRowsSignature(rows,key){
 // The original row text remains evidence, not a reconstructed transfer event.
 // Notes may contain several names/dates in one cell; preserve the wording and order.
 const present=value=>! /^(?:|n\/?a|none|null|unknown|not available|-)$/i.test(String(value??'').trim());
+// Current disposition comes from an explicitly recorded status, never free-form history notes.
+export const lifecycleStatuses=['In service','In inventory','Reserved','In transit','Under repair','Retired / removed from circulation','Disposed / recycled','Lost','Stolen','Unavailable'];
+export function sourceLifecycleStatus(record){
+  const statuses=[...new Set((record.sources||[]).flatMap(source=>['status','device status','asset status','disposition'].map(label=>source.values?.get?.(label))).filter(present).map(value=>String(value).trim()))];
+  return statuses.join(' / ');
+}
+export function currentLifecycleStatus(record){
+  return Object.hasOwn(record,'status')?String(record.status||''):sourceLifecycleStatus(record);
+}
+export function unavailableLifecycle(record){
+  return /reserved|in transit|repair|retired|removed from circulation|disposed|lost|stolen|recycl|damaged|unavailable|decommission|in service/i.test(currentLifecycleStatus(record));
+}
+function statusAction(status){
+  return ({
+    'In service':'Returned to service','In inventory':'Returned to inventory','Reserved':'Reserved','In transit':'Marked in transit',
+    'Under repair':'Sent for repair','Retired / removed from circulation':'Removed from circulation',
+    'Disposed / recycled':'Disposed / recycled','Lost':'Reported lost','Stolen':'Reported stolen','Unavailable':'Marked unavailable'
+  })[status]||'Device status changed';
+}
+export function renderDeviceHistory(host,record,events,{node,privateHistory=''}){
+  const make=(tag,txt,cls)=>node(tag,txt,cls);
+  const snapshot=make('section','','asset-current-snapshot');
+  snapshot.append(make('h4','Current device record'));
+  const grid=make('dl','','asset-current-grid');
+  const person=present(record.person)&&!/^(unassigned|available|spare|in stock|open)$/i.test(record.person)?record.person:'Unassigned';
+  for(const [label,value] of [['Assigned to',person],['Location',present(record.location)?record.location:'Not recorded'],['Device status',currentLifecycleStatus(record)||'Not recorded'],['Identifier',metadata(record)||'Not recorded']]){
+    const cell=make('div','','asset-current-cell');cell.append(make('dt',label),make('dd',value));grid.append(cell);
+  }
+  snapshot.append(grid);host.append(snapshot);
+  if(privateHistory)host.append(make('p',privateHistory,'asset-history-access'));
+  if(!record.key)host.append(make('p','This record has no unique identifier. Workbook notes are shown, but logged changes cannot be safely matched.','asset-history-access'));
+  renderAssetAudit(host,events.filter(e=>record.key&&e.key===record.key),{node,records:[record]});
+}
 const norm=value=>String(value??'').trim().toLowerCase();
 const historyColumn=label=>/^(?:(?:inventory |asset |equipment |device |assignment |transfer |historical |history )?(?:notes?|comments?|remarks?)|(?:asset |equipment |device |assignment |transfer |user |employee )?history|(?:old|previous|prior|former) (?:users?|employees?|owners?|assignees?)(?: name)?)(?:\s*\d+)?$/i.test(String(label??'').trim().replace(/[_-]+/g,' '));
 export function workbookHistory(record){
@@ -102,7 +135,7 @@ export function buildAssetHistory(records,events){
     });
     group.label=group.record?assetName(group.record):'Equipment not matched to current inventory';
     group.identifiers=group.record?metadata(group.record):String(group.asset||'');
-    group.search=[group.label,group.identifiers,group.record?.person,group.record?.location,group.record?.key,...group.entries.map(eventText)].join(' ').toLowerCase();
+    group.search=[group.label,group.identifiers,group.record?.person,group.record?.location,group.record&&currentLifecycleStatus(group.record),group.record?.key,...group.entries.map(eventText)].join(' ').toLowerCase();
   }
   const rank=g=>g.entries.some(e=>e.kind==='portal')?0:g.entries.some(e=>e.kind==='workbook')?1:2;
   return result.sort((a,b)=>rank(a)-rank(b)||(rank(a)===0?timeOrder(a.entries[0],b.entries[0]):0)||a.label.localeCompare(b.label)||a.identifiers.localeCompare(b.identifiers,undefined,{numeric:true}));
@@ -250,6 +283,9 @@ export function renderAssetAudit(host,events,{node,records=[],filter=false,openA
   }
   function historyBody(group,stats){
     const body=el('div','asset-history-expanded');
+    if(stats.portal.length){
+      const block=section('Logged device activity','Newest first · who changed what, when and why.','history-portal-section');block.append(loggedTimeline(stats.portal,false));body.append(block);
+    }
     if(stats.previous.length){
       const block=section('Previous users recorded','From the workbook; dates and order may not be available.','history-previous-section');
       const people=el('div','asset-history-previous-users');
@@ -258,16 +294,13 @@ export function renderAssetAudit(host,events,{node,records=[],filter=false,openA
       }
       block.append(people);body.append(block);
     }
-    if(stats.portal.length){
-      const block=section('Portal changes','Recorded individually, newest first.','history-portal-section');block.append(loggedTimeline(stats.portal,false));body.append(block);
-    }
     if(stats.notes.length){
       const block=section('Historical activity','Dates as written. Source notes are shown in their original order.','history-workbook-section');block.append(workbookTimeline(stats.notes));body.append(block);
     }
     if(stats.legacy.length){
       const block=section('Earlier workbook edits','Older recorded changes with limited detail.','history-legacy-section');block.append(loggedTimeline(stats.legacy,true));body.append(block);
     }
-    if(filter&&openAsset&&group.record)body.append(makeButton('Open equipment record',()=>openAsset(group.record),'asset-history-open-record'));
+    if(filter&&openAsset&&group.record)body.append(makeButton('Open device audit history',()=>openAsset(group.record),'asset-history-open-record'));
     return body;
   }
   function assetAccordion(group,stats,autoOpen){
@@ -280,6 +313,7 @@ export function renderAssetAudit(host,events,{node,records=[],filter=false,openA
       add(assignment,'small','CURRENT ASSIGNMENT','asset-history-control-label');
       add(assignment,'strong',r.person||'Unassigned','asset-history-assignee');
       add(assignment,'small',r.location||'Location not recorded','asset-history-muted');
+      if(currentLifecycleStatus(r))add(assignment,'small',currentLifecycleStatus(r),'asset-history-muted');
     }else add(assignment,'small','Current record not matched','asset-history-muted');
     const activityCount=stats.passages+stats.portal.length+stats.legacy.length;
     add(count,'strong',activityCount?plural(activityCount,'activity item'):'Previous users only','asset-history-activity-count');
@@ -309,8 +343,8 @@ export function renderAssetAudit(host,events,{node,records=[],filter=false,openA
     list.replaceChildren(line);
     if(!matches.length){
       const empty=el('div','asset-history-empty');
-      add(empty,'strong',filter&&kind.value==='portal'&&!search.value?'No portal changes recorded yet':'No matching history');
-      add(empty,'p',filter?'Try a different search or choose All records.':'No historical notes or recorded portal activity for this equipment.');list.append(empty);
+      add(empty,'strong',filter&&kind.value==='portal'&&!search.value?'No portal changes recorded yet':filter?'No matching history':'No activity recorded yet');
+      add(empty,'p',filter?'Try a different search or choose All records.':'This device has no historical notes or recorded changes yet. New activity will appear here.');list.append(empty);
     }
     for(const {group,stats} of matches.slice(0,visible))list.append(filter?assetAccordion(group,stats,matches.length===1):historyBody(group,stats));
     if(filter&&matches.length>visible)list.append(makeButton('Show more equipment ('+(matches.length-visible)+' remaining)',()=>{limit+=15;draw()},'asset-history-more'));

@@ -1,0 +1,24 @@
+name: Device audit responsive verification
+on:
+  push:
+    branches: ['test/device-audit-20261223']
+permissions:
+  contents: read
+jobs:
+  device-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Unit tests
+        run: node --test tests/*.test.mjs
+      - name: Install browser test runner
+        run: |
+          npm install --no-save --no-package-lock playwright
+      - name: Desktop and mobile device audit test
+        run: |
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium || true)"
+          if [ -z "$CHROME_PATH" ]; then npx playwright install chromium; fi
+          node tests/device-audit-responsive.cjs

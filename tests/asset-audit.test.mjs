@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature} from '../devices/asset-audit.mjs';
+import {makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,unavailableLifecycle,currentLifecycleStatus,buildAssetHistory} from '../devices/asset-audit.mjs';
 import {branchPosition,project} from '../devices/branch-map.mjs';
 const record={key:'serial=abc',tag:'DEMO-001',location:'A',person:'Demo'};
 const time='2026-12-22T18:00:00Z', actor='demo@example.invalid';
@@ -38,4 +38,29 @@ test('map prioritizes validated directory coordinates, explicitly labels city fa
 test('all eight previously unmapped directory entries resolve to approximate city coordinates',()=>{
  const cities=[['Doraville','GA'],['West Chester','OH'],['Lenexa','KS'],['Loxley','AL'],['Portsmouth','VA'],['Portsmouth','VA'],['Glen Allen','VA'],['Shreveport','LA']];
  for(const [City,State] of cities){const p=branchPosition({City,State});assert.ok(p&&p.approx&&p.lat>18&&p.lat<72&&p.lon<-60,City);}
+});
+
+test('lifecycle status records the before/after and removes equipment from availability',()=>{
+ const r={...record,status:'In inventory'};
+ const e=makeAssetEvent(r,{status:'Retired / removed from circulation'},'Asset damaged beyond repair',actor,time,'status1');
+ assert.equal(e.action,'Removed from circulation');
+ assert.deepEqual(e.fields.status,{before:'In inventory',after:'Retired / removed from circulation'});
+ assert.equal(unavailableLifecycle({...r,status:'Retired / removed from circulation'}),true);
+ assert.equal(unavailableLifecycle(r),false);
+ assert.equal(currentLifecycleStatus({sources:[{values:new Map([['status','Under repair']])}]}),'Under repair');
+ assert.equal(unavailableLifecycle({status:'In inventory',sources:[{values:new Map([['status','Under repair']])}]}),false);
+ assert.equal(currentLifecycleStatus({sources:[{values:new Map([['notes','retired in 2024']])}]}),'');
+});
+test('custody and status changes retain the same equipment key even after assignment changes',()=>{
+ const r={...record,status:'In service'};
+ const e1=makeAssetEvent(r,{person:'New Employee',location:'B'},'Reassignment',actor,time,'custody');
+ const e2=makeAssetEvent({...r,person:'New Employee',location:'B'},{status:'Retired / removed from circulation'},'End of life',actor,'2026-12-23T01:00:00Z','retire');
+ const current={...r,person:'New Employee',location:'B',status:'Retired / removed from circulation'};
+ const saved=readAssetEvents([[],assetRow(r.key,{person:'New Employee',location:'B'},e1),assetRow(r.key,{status:current.status},e2)]);
+ const other={...current,key:'serial=other',tag:'DEMO-002'};
+ const groups=buildAssetHistory([current,other],saved);
+ assert.equal(groups.length,1);
+ assert.equal(groups[0].record.key,r.key);
+ assert.deepEqual(groups[0].entries.map(e=>e.action),['Removed from circulation','Location transfer']);
+ assert.equal(groups[0].entries[1].fields.person.before,'Demo');
 });

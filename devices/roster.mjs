@@ -1,6 +1,6 @@
 import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=audit261222c';
 const fetch=makeAuditedFetch("Asset Management");
-import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit} from './asset-audit.mjs?v=history261222d';
+import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,unavailableLifecycle,lifecycleStatuses} from './asset-audit.mjs?v=devicehistory261223a';
 import {mountBranchMap} from './branch-map.mjs?v=locations261222b';
 import {financials} from './financials.mjs?v=2';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
@@ -773,17 +773,17 @@ export async function mountRoster(view, signal, {
     mode=i===4?'assets':i===5?'sources':'overview';
     heading.firstChild.textContent=i?'IT Assets · '+section:'IT Assets';
     heading.lastChild.textContent=['Equipment, locations and replacement planning','Equipment families and manufacturers','All location labels in the source inventory','Warranty coverage and end-of-life planning','Find equipment by tag, employee or serial number','Inventory workbooks and Dell imports','Acquisition costs and replacement planning','Automation Center · Private GitHub Actions'][i]||'Asset changes, transfers and notes';
-    if(section==='Audit log')heading.lastChild.textContent='Asset changes, transfers and notes';
+    if(section==='Audit log')heading.lastChild.textContent='Administrator view · all equipment activity';
     overview.hidden=mode!=='overview';explorer.hidden=mode!=='assets';sources.hidden=mode!=='sources';
     navButtons.forEach((b,n)=>b.setAttribute('aria-pressed',String(n===i)));
     search.value='';for(const [key,input] of Object.entries(selectors))input.value=key==='sort'?'title':'';
     draw();if(save)header.scrollIntoView({block:'start'});
   }
-  const hardware=['tag','serial','imei','manufacturer','type','model','touch','os','device','warranty','dueYear','price'];
+  const hardware=['tag','serial','imei','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status'];
   const assignment=['person','location'];
   const allowed=admin?[...assignment,...hardware]:assignment;
   const uniqueKey=r=>['serial','imei','tag','device'].filter(k=>valid(r[k])&&!/contact|guest|warehouse|reception/i.test(r[k])).map(k=>k+'='+compact(r[k])).join('|');
-  let edits=Object.create(null),ready=false,workbookId,auditRows=[],assetEvents=[];
+  let edits=Object.create(null),ready=false,workbookId,auditRows=[],assetEvents=[],historyNotice='',refreshOpenHistory=null;
   const auditViewState={query:'',kind:''};
   const sharedPath = name => {
     if (!driveRoot) throw Error('Connect to IT SharePoint before accessing shared inventory records.');
@@ -793,8 +793,9 @@ export async function mountRoster(view, signal, {
     const next = Object.create(null);
     const rows = tabs.find(tab => tab.name === portalSheet)?.changes || [];
     auditRows=rows.length?rows:[['Asset key','Changed fields','Saved at UTC']];
-    assetEvents=admin?readAssetEvents(auditRows):[];
-    if(admin)void readJournal().then(({events})=>{if(signal.aborted)return;const privateEvents=events.filter(e=>e.phase==='succeeded'&&e.assetDetail).map(e=>({...e.assetDetail,actor:e.actor,sourceTimestamp:e.assetDetail.at,at:e.at,key:e.assetDetail.key}));assetEvents=[...privateEvents,...assetEvents.filter(e=>!privateEvents.some(p=>p.id===e.id||(p.key===e.key&&p.sourceTimestamp===e.at)))];if(section==='Audit log')draw();}).catch(()=>{status.textContent='Private audit history could not be retrieved. Refresh to retry.'});
+    assetEvents=readAssetEvents(auditRows).filter(e=>admin||e.action==='Historical edit');
+    historyNotice=admin?'Loading private portal activity…':'Private administrator audit details are not included in this view.';
+    if(admin)void readJournal().then(({events,skipped})=>{if(signal.aborted)return;const privateEvents=events.filter(e=>e.phase==='succeeded'&&e.assetDetail).map(e=>({...e.assetDetail,actor:e.actor,sourceTimestamp:e.assetDetail.at,at:e.at,key:e.assetDetail.key}));assetEvents=[...privateEvents,...assetEvents.filter(e=>!privateEvents.some(p=>p.id===e.id||(p.key===e.key&&p.sourceTimestamp===e.at)))];historyNotice=skipped?'Some private audit files could not be read. Activity may be incomplete; refresh to retry.':'';refreshOpenHistory?.();if(section==='Audit log')draw();}).catch(()=>{if(signal.aborted)return;historyNotice='Private portal activity could not be retrieved. Refresh inventory to retry.';refreshOpenHistory?.();if(section==='Audit log')draw();});
     for (const [asset, fields] of rows.slice(1)) {
       const change = JSON.parse(fields);
       if (!asset || !change || typeof change !== 'object' || Array.isArray(change)) {
@@ -868,6 +869,7 @@ export async function mountRoster(view, signal, {
     const keys=records.map(r=>uniqueKey(r)||(admin?'review:'+r.sources.map(s=>[s.sheet,s.row,get(s,'device name'),get(s,'name'),get(s,'location')].join(':')).join('|'):''));
     records.forEach((r,i)=>{
       r.key=keys[i]&&keys.indexOf(keys[i])===keys.lastIndexOf(keys[i])?keys[i]:'';
+      r.status=sourceLifecycleStatus(r);
       if(!r.key||!edits[r.key])return;
       for(const k of [...assignment,...hardware])if(typeof edits[r.key][k]==='string')r[k]=edits[r.key][k];
       r.title=r.device||r.model||r.type;
@@ -876,6 +878,7 @@ export async function mountRoster(view, signal, {
     });
   }
   async function persist(r,changes,reason){
+    if(Object.hasOwn(changes,'status')&&changes.status!==''&&!lifecycleStatuses.includes(changes.status))throw Error('Choose a recorded device status.');
     if(Object.hasOwn(changes,'location')&&!assignmentLocations().has(changes.location)){
       throw Error('Select a current location from the Branch Directory.');
     }
@@ -1066,7 +1069,7 @@ export async function mountRoster(view, signal, {
 .mdl-roster .service-plaque{display:grid;gap:5px;width:100%;text-align:left;border-left:6px solid #f67529}
 .mdl-roster .service-plaque strong{font:700 26px monospace;letter-spacing:4px;color:white}
 .mdl-roster .service-plaque small{color:#ffc193;letter-spacing:2px}
-@media(min-width:850px){.mdl-roster .mdl-result{grid-template-columns:1fr 1.2fr 1fr 5.3rem}}
+@media(min-width:850px){.mdl-roster .mdl-result{grid-template-columns:1fr 1.2fr 1fr 8.5rem}}.mdl-roster .mdl-device-actions{display:grid;gap:6px;min-width:0}.mdl-roster .mdl-device-actions button{width:100%;min-height:40px;padding:8px 9px;white-space:normal;text-align:center}.mdl-roster .mdl-device-actions .mdl-audit-open{font-weight:750}.mdl-roster .mdl-device-status{font-weight:650}.mdl-roster .asset-device-history{display:grid;gap:12px;min-width:0}.mdl-roster .asset-current-snapshot{background:#edf4fb;color:#192f50;border:1px solid #c8d8eb;border-radius:10px;padding:14px;min-width:0}.mdl-roster .asset-current-snapshot h4{margin:0 0 10px;color:#192f50!important}.mdl-roster .asset-current-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:9px!important;margin:0!important;background:none!important;border:0!important}.mdl-roster .asset-current-cell{min-width:0;background:white!important;border:1px solid #d7e4f3;padding:9px 11px;border-radius:8px;overflow-wrap:anywhere}.mdl-roster .asset-current-cell dt{color:#304b6d!important;font-size:12px;font-weight:650}.mdl-roster .asset-current-cell dd{color:#192f50!important;font-weight:750;margin:4px 0 0!important}.mdl-roster .asset-history-access{font-size:13px;line-height:1.5;overflow-wrap:anywhere}.mdl-roster .asset-device-history>.asset-history-list>.asset-history-expanded{padding:0}.mdl-roster .mdl-detail .asset-history-empty{color:#192f50!important;background:#f2f7fd}.mdl-roster .asset-pane:has(.asset-device-history)>h3{color:#192f50!important}.mdl-roster .asset-pane>.asset-history-open-record{margin-top:12px}.mdl-roster .asset-tabs button{white-space:nowrap;min-height:40px}@media(max-width:560px){.mdl-roster .mdl-device-actions{grid-template-columns:repeat(2,minmax(0,1fr));grid-column:1/-1}.mdl-roster .asset-current-grid{grid-template-columns:1fr!important}.mdl-roster .asset-current-snapshot{padding:10px}.mdl-roster .asset-tabs{overflow-x:auto;max-width:100%}}
 .fleet .availability-card{position:relative}
 .fleet .availability-card .availability-breakdown{display:block;width:100%;padding:0;border:0;background:none;box-shadow:none;transform:none;color:inherit}
 .fleet .availability-breakdown::after{content:'';position:absolute;inset:0;border-radius:inherit}
@@ -1565,7 +1568,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const unassigned=asset=>!valid(asset.person) ||
       /^(unassigned|available|spare|in stock|open)$/i.test(asset.person.trim());
     const available=asset=>unassigned(asset) && valid(asset.location) &&
-      !asset.sources.some(source=>/reserved|in transit|repair|retired|disposed|lost|stolen|recycl|damaged|unavailable|decommission/i.test(get(source,'status')));
+      !unavailableLifecycle(asset);
     const openAvailability=(title,items)=>{
       const dialog=node('dialog','','operation-dialog mdl-detail');
       const heading=add(dialog,'div','','mdl-detail-heading');
@@ -1696,7 +1699,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         input.oninput();
       }
     }
-    if(section==='Audit log'){cards.remove();const panel=add(root,'div','','directory');add(panel,'h2','Equipment history & audit log');add(panel,'p','Find a piece of equipment, then expand its history to see previous users, workbook notes and recorded portal changes.');if(!ready)add(panel,'p','Refresh inventory to load shared history.');else renderAssetAudit(panel,assetEvents,{node,records,filter:true,state:auditViewState,openAsset:record=>showDetails(record,'Activity & notes')});return}
+    if(section==='Audit log'){cards.remove();const panel=add(root,'div','','directory');add(panel,'h2','Global asset audit log');add(panel,'p','Administrator view across equipment. For the complete history of one device, open its equipment record or use Audit history in the asset list.');if(!ready)add(panel,'p','Refresh inventory to load shared history.');else {if(historyNotice)add(panel,'p',historyNotice,'asset-history-access');renderAssetAudit(panel,assetEvents,{node,records,filter:true,state:auditViewState,openAsset:record=>showDetails(record,'Audit history')});}return}
     if(section==='Locations'){cards.remove();sites(root,true);return}
     if(admin&&!demo&&section==='Financials'){cards.remove();finance(root,{drill,unassigned,upload:uploadPurchase});return}
     if(section==='Dashboard'){
@@ -2003,7 +2006,12 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         const details=node('button','Details','mdl-open');
         details.type='button';details.setAttribute('aria-label','Details for '+record.title);
         details.onclick=()=>showDetails(record);
-        row.append(assignment,identity,ids,details);
+        const historyButton=node('button','Audit history','mdl-open mdl-audit-open');
+        historyButton.type='button';historyButton.setAttribute('aria-label','Audit history for '+record.title);
+        historyButton.onclick=()=>showDetails(record,'Audit history');
+        const rowActions=node('span','','mdl-device-actions');rowActions.append(details,historyButton);
+        if(record.status)assignment.append(node('small',record.status,'mdl-device-status'));
+        row.append(assignment,identity,ids,rowActions);
         list.append(row);
       }
     if (results && !visible.length) list.append(node('p', 'No matching assets. Clear a filter or try another identifier.', 'mdl-empty'));
@@ -2111,7 +2119,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     edit.type='button';save.type='submit';save.hidden=true;body.append(form);
     const inputs=new Map(),panes=new Map();
     const eligibleEmployees = new Set();
-    const labels=['Equipment','Assignment','Warranty & lifecycle',...(admin&&!demo?['Financials']:[]),...(record.manufacturer==='Dell'?['Dell configuration']:[]),'Activity & notes'];
+    const labels=['Equipment','Audit history','Assignment','Warranty & lifecycle',...(admin&&!demo?['Financials']:[]),...(record.manufacturer==='Dell'?['Dell configuration']:[])];
     const buttons=labels.map((name,i)=>{
       const tab=node('button',name),panel=node('div','','asset-pane');
       tab.type='button';tab.id='asset-tab-'+i;panel.id='asset-panel-'+i;
@@ -2133,16 +2141,20 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         buttons[i].tabIndex=active?0:-1;
         panes.get(k).hidden=!active;
       });
-      if(!edit.hidden)actions.hidden=!['Assignment','Activity & notes'].includes(name)&&(!admin||!['Equipment','Warranty & lifecycle'].includes(name));
+      if(!edit.hidden){actions.hidden=!['Assignment','Audit history'].includes(name)&&(!admin||!['Equipment','Warranty & lifecycle'].includes(name));edit.textContent=name==='Audit history'?'Add note / edit':'Edit';}
+      if(name==='Audit history')activityPane.insertBefore(actions,historyHost);else form.append(actions);
       body.scrollTop=0;
     }
     function fields(name,keys){
       const panel=panes.get(name),grid=node('div','','asset-fields');
       panel.append(grid);
       for(const [k,label] of keys){
-        const field=node('label',label),input=node(['person','location'].includes(k)?'select':'input');
+        const field=node('label',label),input=node(['person','location','status'].includes(k)?'select':'input');
         const current=valid(record[k])?record[k]:'';
-        if(['person','location'].includes(k)){
+        if(k==='status'){
+          const values=[...new Set(['',...(current?[current]:[]),...lifecycleStatuses])];
+          for(const value of values){const option=node('option',value||'Not recorded');option.value=value;input.append(option);}
+        }else if(['person','location'].includes(k)){
           const option=node('option',current||'Not recorded');
           option.value=current;
           input.append(option);
@@ -2157,7 +2169,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         field.append(input);grid.append(field);inputs.set(k,input);
       }
     }
-    fields('Assignment',[['person','Assigned employee'],['location','Location']]);
+    fields('Assignment',[['person','Assigned employee'],['location','Location'],['status','Device status']]);
     if(hasAssignee(record)){
       const devices=devicesForPerson(record);
       const assigned=node('button',`View all devices for ${record.person} (${devices.length})`,'service-plaque');
@@ -2201,7 +2213,12 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(panes.has('Financials')){
       const pane=panes.get('Financials');form.append(pane);finance(pane,{detail:record});
     }
-    const activityPane=panes.get('Activity & notes');form.append(activityPane);activityPane.append(node('h3','Activity & notes'));if(admin)renderAssetAudit(activityPane,assetEvents.filter(e=>record.key&&e.key===record.key),{node,records:[record]});else{const importedNotes=[...new Set(record.sources.map(source=>get(source,'notes')).filter(valid))];if(importedNotes.length){activityPane.append(node('h4','Original inventory notes'));for(const note of importedNotes)activityPane.append(node('p',note));}}
+    const activityPane=panes.get('Audit history');form.append(activityPane);
+    const historyTitle=node('h3','Device audit history'),historyHost=node('div','','asset-device-history');
+    const assignmentLink=node('button','View assignment & device status','asset-history-open-record');assignmentLink.type='button';assignmentLink.onclick=()=>select('Assignment');
+    activityPane.append(historyTitle,assignmentLink,historyHost);
+    const refreshHistory=()=>{historyHost.replaceChildren();renderDeviceHistory(historyHost,record,assetEvents,{node,privateHistory:historyNotice});};
+    refreshOpenHistory=refreshHistory;refreshHistory();
     form.append(actions);
     select(panes.has(startTab)?startTab:'Equipment');
     edit.disabled=preview||loading||!ready||!record.key;
@@ -2260,7 +2277,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         }
         if(!reason.value.trim())throw Error('Enter a reason or note before saving.');
         if(openedVersion!==version||loading||preview)throw Error('Inventory changed. Reopen the asset to review the latest values.');
-        await persist(record,changes,reason.value);dialog.close();rebuild();remember();status.textContent='Activity saved to shared inventory.';
+        await persist(record,changes,reason.value);dialog.close();rebuild();remember();status.textContent='Activity saved to shared inventory.';const updated=records.find(asset=>asset.key===record.key);if(updated)showDetails(updated,'Audit history');
       }catch(error){message.textContent=error.message||'Unable to save activity. Please try again.';save.disabled=false}
     };
     const w=coverage(record),est=estimate(record);
@@ -2270,7 +2287,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       plaque.type='button';
       plaque.append(node('small','DELL  /  SERVICE TAG'),node('strong',dellTag(record)?record.serial.toUpperCase():'Check identifier'),node('span','View configuration'));
       panes.get('Equipment').append(plaque);
-      plaque.onclick=()=>{select('Dell configuration');buttons[3].focus()};
+      plaque.onclick=()=>{select('Dell configuration');buttons[labels.indexOf('Dell configuration')].focus()};
       const content=panes.get('Dell configuration');
       if(!dellTag(record))content.append(node('p','A seven-character Dell service tag is required.'));
       else{
@@ -2291,7 +2308,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     }
     detailsGroup(life,'Current schedule',[['Warranty end',w?.end],['Review date',w?.review],['Planned replacement',est.due||'Unscheduled'],['Replacement estimate',est.cost?money(est.cost):'Unpriced']]);
     ui.append(dialog);
-    dialog.addEventListener('close', () => dialog.remove(), {
+    dialog.addEventListener('close', () => {if(refreshOpenHistory===refreshHistory)refreshOpenHistory=null;dialog.remove()}, {
       once: true
     });
     signal.addEventListener('abort', () => dialog.remove(), {
@@ -2754,7 +2771,7 @@ export async function searchFleet(settings,query,signal){
     const tabs=result.next;
     items=mergeAssets(tabs.filter(t=>activeSheets.has(fold(t.name))).flatMap(t=>t.records).filter(isAssetSource));
     const admin=fold(settings.account)==='thumphrey@tritonstone.com';
-    const hardware=['tag','serial','imei','manufacturer','type','model','touch','os','device','warranty','dueYear','price'],assignment=['person','location'];
+    const hardware=['tag','serial','imei','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status'],assignment=['person','location'];
     const allowed=admin?[...assignment,...hardware]:assignment;
     const edits=Object.create(null);
     for(const [asset,fields] of (tabs.find(t=>t.name===portalSheet)?.changes||[]).slice(1)){
@@ -2765,9 +2782,10 @@ export async function searchFleet(settings,query,signal){
     const keys=items.map(r=>['serial','imei','tag','device'].filter(k=>valid(r[k])&&!/contact|guest|warehouse|reception/i.test(r[k])).map(k=>k+'='+compact(r[k])).join('|')||(admin?'review:'+r.sources.map(s=>[s.sheet,s.row,get(s,'device name'),get(s,'name'),get(s,'location')].join(':')).join('|'):''));
     items.forEach((r,i)=>{
       if(/^macbook\b/i.test(r.model))r.type='Laptop';
+      r.status=sourceLifecycleStatus(r);
       const key=keys[i]&&keys.indexOf(keys[i])===keys.lastIndexOf(keys[i])?keys[i]:'';
       if(key&&edits[key]){
-        for(const k of allowed)if(typeof edits[key][k]==='string')r[k]=edits[key][k];
+        for(const k of [...assignment,...hardware])if(typeof edits[key][k]==='string')r[k]=edits[key][k];
         r.title=r.device||r.model||r.type;
         r.identifiers=[r.tag,r.serial,r.imei,r.device].filter(valid).map(compact);
         r.search=fold([...hardware,...assignment].map(k=>r[k]).join(' '));
