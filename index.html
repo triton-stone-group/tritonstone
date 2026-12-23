@@ -1127,9 +1127,12 @@ const operationModules = {
 };
 const operationsEndpoint = (name, fileName = 'operations-'+operationModules[name].path.replace('/','')+'.json') => 'https://graph.microsoft.com/v1.0/me/drive/root:/' + ['Triton Management Portal','_System Administration',fileName].map(encodeURIComponent).join('/');
 async function operationsToken(write=false,interactive=true) {
-  const request={scopes:write?['Files.ReadWrite']:graphScope,account:microsoftAccount};
-  try {return (await microsoft.acquireTokenSilent(request)).accessToken;}
-  catch(error) {if(write && interactive && error.name==='InteractionRequiredAuthError') return (await microsoft.acquireTokenPopup(request)).accessToken;throw error;}
+  const account=microsoftAccount;if(!account)throw Error('Sign in to Triton first.');
+  const request={scopes:write?['Files.ReadWrite']:graphScope,account};let result;
+  try {result=await microsoft.acquireTokenSilent(request);}
+  catch(error) {if(write&&interactive&&error.name==='InteractionRequiredAuthError')result=await microsoft.acquireTokenPopup(request);else throw error;}
+  if(result.account?.homeAccountId!==account.homeAccountId||microsoftAccount?.homeAccountId!==account.homeAccountId)throw Error('Choose the same Triton account used to open the portal.');
+  return result.accessToken;
 }
 async function readOperations(name,token,signal,fileName) {
   const response=await fetch(operationsEndpoint(name,fileName),{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});
@@ -1488,8 +1491,9 @@ function compareTaskDueDates(a,b) {
     || String(a.values.Task || '').localeCompare(String(b.values.Task || ''));
 }
 
-async function renderOperations(view,name,signal,{showHero = true} = {}) {
+async function renderOperations(view,name,signal,{showHero = true,initialDraft=null} = {}) {
   const config=operationModules[name];
+  const lifecycle=name==='Employee Onboarding & Offboarding',recordAccount=microsoftAccount,canWrite=!lifecycle||recordAccount?.username?.toLowerCase()==='thumphrey@tritonstone.com';
   if (showHero) operationHero(view,name==='Device Inventory'?'Device Setup Queue':config.label||name,config.description);
   const controls=node('div','','operations-controls');
   const search=document.createElement('input');search.type='search';search.placeholder='Search '+(config.label||name).toLowerCase();search.setAttribute('aria-label','Search '+(config.label||name));search.value=portalQueryFor(name==='Device Inventory'&&current==='Device Setup Queue'?'Device Setup Queue':name);
@@ -1498,6 +1502,7 @@ async function renderOperations(view,name,signal,{showHero = true} = {}) {
   if(name==='Shipment Tracker'){const eta=node('button','Run ETA Update');eta.onclick=()=>go('Shipping ETA');controls.append(eta);}
   const status=node('p','Loading private OneDrive records…','operations-status');status.setAttribute('role','status');
   const list=node('div','','operations-records');view.append(controls,status,list);
+  if(lifecycle){const note=node('p',canWrite?'Transition records are saved to your private work OneDrive. Saving a draft does not perform employee setup or access changes.':'Transition records are private to your work OneDrive. The audited write pilot is owner-only; prepare or export drafts until multi-user write access is enabled.','operations-status');view.append(note);}
   void appendModuleDocuments(view,name,signal);
   let records=[],etag=null,ready=false;
   const outlookAccount=microsoftAccount;
@@ -1612,7 +1617,7 @@ async function renderOperations(view,name,signal,{showHero = true} = {}) {
         action.setAttribute('aria-label','Actions for '+(record.values.Task||'untitled task'));
         action.setAttribute('aria-haspopup','dialog');
       }
-      action.onclick=()=>name==='Task Tracker'?taskActions(record):editor(record);
+      action.onclick=()=>name==='Task Tracker'?taskActions(record):editor(record);if(lifecycle&&!canWrite){action.disabled=true;action.title='Audited write pilot is owner-only';}
       card.append(heading,dl,action);
       if(canReadOutlook&&record.id.startsWith('outlook:')&&/^https:\/\/(?:outlook\.office\.com|outlook\.office365\.com|outlook\.cloud\.microsoft|outlook\.live\.com)\//i.test(record.outlookUrl||'')){
         const link=node('a','Open in Outlook');
@@ -1627,17 +1632,18 @@ async function renderOperations(view,name,signal,{showHero = true} = {}) {
     ready=false;add.disabled=true;refresh.disabled=true;
     try{const token=await operationsToken();const data=await readOperations(name,token,signal);signal.throwIfAborted();records=data.records;etag=data.etag;ready=true;status.textContent=records.length+' records · Private OneDrive storage';draw();}
     catch(error){if(!signal.aborted){status.textContent='Unable to complete this request. Please try again.'+' Refresh to retry.';}}
-    finally{add.disabled=!ready;refresh.disabled=false;}
+    finally{add.disabled=!ready||!canWrite;refresh.disabled=false;}
   }
   async function save(next,button,feedback,editedTask,interactive=true){
     button.disabled=true;
     try{
+      if(lifecycle&&(!canWrite||recordAccount!==microsoftAccount||signal.aborted))throw Error('This transition record cannot be changed in the current session.');
       const token=await operationsToken(true,interactive);
       const latest=await readOperations(name,token,signal);
       if(latest.etag!==etag)throw Error('Records changed on another device. Close this form, refresh, and try again.');
       const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
-      if(etag)headers['If-Match']=etag;
-      const response=await auditedRecordsFetch(operationsEndpoint(name)+':/content',{method:'PUT',headers,body:JSON.stringify({records:next}),signal},name,latest.records,next);
+      if(etag)headers['If-Match']=etag;else if(lifecycle)headers['If-None-Match']='*';
+      const response=await auditedRecordsFetch(operationsEndpoint(name)+':/content'+(lifecycle&&!etag?'?@microsoft.graph.conflictBehavior=fail':''),{method:'PUT',headers,body:JSON.stringify({records:next}),signal},name,latest.records,next);
       if(!response.ok)throw Error(response.status===412?'Records changed on another device. Refresh before saving.':'OneDrive did not save the record ('+response.status+'). Microsoft write access may need approval.');
       if(editedTask){
         const expected=editedTask.values['Due date']||'';
@@ -1714,7 +1720,8 @@ async function renderOperations(view,name,signal,{showHero = true} = {}) {
     dialog.onclose=()=>dialog.remove();
     dialog.showModal();
   }
-  function editor(record){
+  function editor(record,template=null){
+    if(signal.aborted||!ready||(lifecycle&&!canWrite))return;
     const dialog=document.createElement('dialog');dialog.className='operation-dialog';
     const form=document.createElement('form');form.className='operation-form';
     form.append(node('h2',record?'Edit record':'Add record'));
@@ -1724,7 +1731,7 @@ async function renderOperations(view,name,signal,{showHero = true} = {}) {
       if(field==='Status' && config.statuses.length){input=document.createElement('select');for(const value of config.statuses){const option=node('option',value);option.value=value;input.append(option);}}
       else if(field==='Notes'||field==='Instructions'){input=document.createElement('textarea');input.rows=5;}
       else {input=document.createElement('input');input.type=field.includes('date')?'date':field==='Email'?'email':'text';}
-      input.value=record?.values[field]|| (field==='Status'?config.statuses[0]:'');input.required=field===config.fields[0];input.maxLength=field==='Instructions'?30000:5000;
+      input.value=record?.values[field]??template?.[field]?? (field==='Status'?config.statuses[0]:'');input.required=field===config.fields[0]||(lifecycle&&['Transition','Due date'].includes(field));input.maxLength=field==='Instructions'||(lifecycle&&field==='Notes')?30000:5000;
       inputs[field]=input;label.append(input);form.append(label);
     }
     const checks=[];
@@ -1733,9 +1740,10 @@ async function renderOperations(view,name,signal,{showHero = true} = {}) {
     const actions=node('div','','operation-actions');const cancel=node('button','Cancel'),submit=node('button','Save to OneDrive','primary');cancel.type='button';cancel.onclick=()=>dialog.close();submit.type='submit';actions.append(cancel,submit);
     if(record&&!(name==='Task Tracker'&&record.id.startsWith('outlook:'))){const remove=node('button','Delete record');remove.type='button';remove.onclick=async()=>{if(!confirm('Delete this record?'))return;if(await save(records.filter(x=>x.id!==record.id),remove,feedback)){dialog.close();await load();}};actions.prepend(remove);}
     form.append(feedback,actions);form.onsubmit=async event=>{event.preventDefault();const item={id:record?.id||crypto.randomUUID(),values:Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value.trim()])),outlookUrl:record?.outlookUrl,checks:checks.filter(([,input])=>input.checked).map(([name])=>name),updatedAt:new Date().toISOString()};const next=record?records.map(x=>x.id===record.id?item:x):[item,...records];const editedTask=name==='Task Tracker'?item:undefined;if(await save(next,submit,feedback,editedTask)){dialog.close();if(!editedTask)await load();}};
-    dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+    dialog.append(form);document.body.append(dialog);dialog.onclose=()=>{signal.removeEventListener('abort',closeOnAbort);dialog.remove();};const closeOnAbort=()=>{if(dialog.open)dialog.close();};signal.addEventListener('abort',closeOnAbort,{once:true});dialog.showModal();
   }
-  search.oninput=draw;refresh.onclick=load;add.onclick=()=>{if(ready)editor();};await load();
+  search.oninput=draw;refresh.onclick=load;add.onclick=()=>{if(ready&&canWrite)editor();};await load();
+  if(lifecycle&&initialDraft&&ready&&canWrite&&!signal.aborted)editor(null,initialDraft);
   resumeOutlook?.();
 }
 const contractTextCache=new Map();
@@ -2162,8 +2170,8 @@ async function getSharePointToken(interactive) {
 
 function renderRockItHub(view) {
   const page = node('section', '', 'records-hub rock-it-hub');
-  const hero = node('header', '', 'records-hub-heading');
-  hero.append(node('h1', 'Rock-It CRM'));
+  const hero = node('header', '', 'records-hub-heading rock-it-film-heading');
+  const title=node('div','','rock-it-film-copy');title.append(node('h1','Rock-It CRM'),node('p','Explore the live system and portal demonstrations.'));hero.append(title);
   const grid = node('div', '', 'records-hub-grid');
   const versions = [
     {title:'Rock-It CRM Original', icon:'↗', color:'#00816b', description:'Open the live CRM in a new tab.', href:'https://rockitcrm.app/dashboard', external:true},
@@ -2191,7 +2199,13 @@ function renderRockItHub(view) {
   const previousEndpoint='https://graph.microsoft.com/v1.0/me/drive/root:/Triton%20Management%20Portal/'+previousFileName;
   const panel=node('section','','crm-film');
   const css=node('style',`
-  .rock-it-hub .crm-film{width:min(100%,680px);margin:22px auto 0;border:1px solid #567293;border-radius:16px;overflow:hidden;background:#0e2039;color:#f4f8ff;grid-column:1/-1}
+  .rock-it-hub .rock-it-film-heading{display:flex;align-items:center;justify-content:space-between;gap:clamp(16px,3vw,36px);flex-wrap:wrap;padding:clamp(18px,3vw,30px)}
+  .rock-it-hub .rock-it-film-copy{flex:1 1 280px;min-width:0}
+  .rock-it-hub .crm-film{flex:0 1 380px;width:min(100%,380px);min-width:0;margin:0;border:1px solid #80bdda;border-radius:14px;overflow:hidden;background:#0e2039;color:#f4f8ff;box-shadow:0 9px 20px #07162c66}
+  .crm-film .crm-cinema{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#000;color:#fff;overflow:hidden}
+  .crm-film .crm-cinema:not([open]){display:none!important}.crm-film .crm-cinema[open]{display:grid;place-items:center}.crm-film .crm-cinema::backdrop{background:#000}
+  .crm-film .crm-cinema video{width:100%;height:100%;object-fit:contain}.crm-film .crm-cinema-close{position:absolute;z-index:2;top:18px;right:18px;width:46px;height:46px;padding:0;border-radius:50%;background:#142e48ed;border:1px solid #9bc4ec;color:white;font-size:24px}
+  @media(max-width:720px){.rock-it-hub .crm-film{flex:1 1 100%;width:100%;max-width:380px;margin:auto}}
   .crm-film .film-head,.crm-film .film-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 18px;flex-wrap:wrap}
   .crm-film .film-head strong{font-size:17px}.crm-film small{font-size:13px;color:#c3d8ef}
   .crm-film video{display:block;width:100%;aspect-ratio:16/9;background:black;object-fit:contain}
@@ -2209,27 +2223,25 @@ function renderRockItHub(view) {
   status.setAttribute('role','status');
   const action=node('button','Choose presentation'),pick=node('input');
   pick.type='file';pick.accept='video/mp4,.mp4';pick.hidden=true;action.hidden=true;
-  tools.append(status,action,pick);tools.hidden=true;panel.append(artwork,css,cover,video,tools);page.append(panel);
+  tools.append(status,action,pick);tools.hidden=true;
+  const cinema=node('dialog','','crm-cinema');cinema.setAttribute('aria-label','Rock-It CRM presentation');const close=node('button','×','crm-cinema-close');close.type='button';close.setAttribute('aria-label','Close CRM presentation');cinema.append(close,video);panel.append(artwork,css,cover,cinema,tools);hero.append(panel);
   let objectUrl;
-  signal.addEventListener('abort',()=>{video.pause();video.removeAttribute('src');video.load();if(objectUrl)URL.revokeObjectURL(objectUrl)},{once:true});
+  function showCover(){video.pause();if(cinema.open)cinema.close();video.hidden=true;cover.hidden=false;if(!signal.aborted)cover.focus({preventScroll:true});}
+  close.onclick=showCover;cinema.addEventListener('close',()=>{if(!video.hidden)showCover();});
+  signal.addEventListener('abort',()=>{showCover();video.removeAttribute('src');video.load();if(objectUrl)URL.revokeObjectURL(objectUrl)},{once:true});
   function ready(src){
     if(signal.aborted)return;
     video.src=src;video.hidden=true;cover.hidden=false;cover.disabled=false;tools.hidden=true;
     cover.onclick=()=>{
       cover.hidden=true;video.hidden=false;tools.hidden=true;
-      const play=video.play();
-      if(video.requestFullscreen)video.requestFullscreen().catch(()=>{});
-      else if(video.webkitEnterFullscreen)try{video.webkitEnterFullscreen()}catch{}
-      play.catch(()=>{if(!video.error){video.hidden=true;cover.hidden=false}});
+      if(!cinema.open)cinema.showModal();
+      video.play().catch(()=>{/* Native play controls remain available if autoplay is blocked. */});
     };
-    video.onended=()=>{
-      if(document.fullscreenElement===video)document.exitFullscreen().catch(()=>{});
-      video.hidden=true;cover.hidden=false;video.currentTime=0;cover.focus({preventScroll:true});
-    };
+    video.onended=()=>{video.currentTime=0;showCover();};
   }
   function missing(message){
     if(signal.aborted)return;
-    tools.hidden=false;cover.hidden=true;status.textContent=message;video.hidden=true;action.hidden=false;action.textContent='Choose presentation';action.onclick=()=>pick.click();
+    showCover();tools.hidden=false;cover.hidden=true;status.textContent=message;video.hidden=true;action.hidden=false;action.textContent='Choose presentation';action.onclick=()=>pick.click();
   }
   video.onerror=()=>{if(video.hasAttribute('src'))missing('Playback unavailable. Choose the revised CEO Vision MP4 to play it here.')};
   pick.onchange=async()=>{
@@ -2238,11 +2250,11 @@ function renderRockItHub(view) {
    const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
    if(digest!=='3df597b11d9dd416b8e614a1659277d4d381ce1f819b012a7edae3eea0917014')return missing('Choose the revised CEO Vision recording.');
    if(signal.aborted)return;
-   objectUrl=URL.createObjectURL(file);ready(objectUrl);
+   if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(file);ready(objectUrl);
    status.textContent='Saving the presentation to your private work OneDrive…';
    try{
     const token=await operationsToken(true);
-    const res=await portalWriteFetch(endpoint+':/content?@microsoft.graph.conflictBehavior=fail',{method:'PUT',signal,headers:{Authorization:'Bearer '+token,'Content-Type':'video/mp4','If-None-Match':'*'},body:file},'HR video');
+    const res=await portalWriteFetch(endpoint+':/content?@microsoft.graph.conflictBehavior=fail',{method:'PUT',signal,headers:{Authorization:'Bearer '+token,'Content-Type':'video/mp4','If-None-Match':'*'},body:file},'Rock-It CRM video');
     if(!res.ok)throw Error();
     status.textContent='Saved to OneDrive. Press play to begin.';
    }catch{tools.hidden=false;action.hidden=true;status.textContent='Ready for this session. The OneDrive copy could not be saved.'}
@@ -3415,9 +3427,9 @@ function render() {
       return {url};
     }
     const loadTrainingVideo=async interactive=>readTrainingTarget(await trainingTarget(interactive));
-    import(new URL('employee-lifecycle/setup.mjs?v=trainingheader261222',portalRoot))
+    import(new URL('employee-lifecycle/setup.mjs?v=workflowaudit261222',portalRoot))
       .then(({mountEmployeeSetup})=>{if(signal.aborted)return;mountEmployeeSetup(view,signal,{
-        node,loadTrainingVideo,initialTab:portalQueryFor(key)?'Transition Records':'New Hires',renderRecords:(target,childSignal)=>renderOperations(target,key,childSignal,{showHero:false}),
+        node,loadTrainingVideo,canCreateRecord:canViewToddFiles,initialTab:portalQueryFor(key)?'Transition Records':'New Hires',renderRecords:(target,childSignal,initialDraft)=>renderOperations(target,key,childSignal,{showHero:false,initialDraft}),
         loadSharedMaster:async(interactive)=>{
           const token=await getSharePointToken(interactive);
           const get=async path=>{const r=await fetch('https://graph.microsoft.com/v1.0'+path,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});if(!r.ok)throw Error('SharePoint returned '+r.status);return r.json();};
