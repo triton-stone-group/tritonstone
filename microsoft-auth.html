@@ -18,8 +18,6 @@
       tenantId: '55bb229b-0a24-496b-bc7d-cf904d95086a',
       clientId: '24b7adfe-8225-4789-8449-67b5b0056f11'
     });
-    const sessionKey = 'triton.microsoft.session.v1';
-    const sessionDuration = 15 * 60 * 1000;
     const redirectPendingKey = 'triton.microsoft.redirect.pending';
     const status = document.getElementById('status');
     const retry = document.getElementById('retry');
@@ -38,22 +36,19 @@
               clientId:oneDriveConfig.clientId,
               authority:'https://login.microsoftonline.com/' + oneDriveConfig.tenantId,
               redirectUri:new URL('microsoft-auth.html',location.href).href,
-              navigateToLoginRequestUrl:false
+              navigateToLoginRequestUrl:true
             },
             cache:{cacheLocation:'sessionStorage'}
           });
           await client.initialize();
+          // Return the authorization response to the initiating portal tab. The portal
+          // owns account validation and session creation (including both expiry limits).
+          // MSAL returns null here while navigating back; do not clear the pending marker.
           const result = await client.handleRedirectPromise();
-          if (result?.account?.homeAccountId && result.accessToken) {
-            // The portal validates the cached work account before opening any resources.
-            sessionStorage.setItem(sessionKey,JSON.stringify({
-              accountId:result.account.homeAccountId,
-              expires:Date.now() + sessionDuration
-            }));
-            sessionStorage.removeItem(redirectPendingKey);
-            location.replace(new URL('./',location.href).href);
+          if (result) {
+            showFailure('The original portal page could not be restored. Go back to the portal and try again.');
           } else {
-            showFailure('Microsoft did not return a sign-in session. Go back to the portal and try again.');
+            retry.hidden = false;
           }
         } else if (!window.opener) {
           showFailure('The Microsoft sign-in session could not be restored in this tab. Go back to the portal and try again.');
