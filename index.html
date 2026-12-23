@@ -3415,7 +3415,7 @@ function render() {
       return {url};
     }
     const loadTrainingVideo=async interactive=>readTrainingTarget(await trainingTarget(interactive));
-    import(new URL('employee-lifecycle/setup.mjs?v=training261222',portalRoot))
+    import(new URL('employee-lifecycle/setup.mjs?v=trainingheader261222',portalRoot))
       .then(({mountEmployeeSetup})=>{if(signal.aborted)return;mountEmployeeSetup(view,signal,{
         node,loadTrainingVideo,initialTab:portalQueryFor(key)?'Transition Records':'New Hires',renderRecords:(target,childSignal)=>renderOperations(target,key,childSignal,{showHero:false}),
         loadSharedMaster:async(interactive)=>{
