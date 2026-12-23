@@ -1,11 +1,12 @@
-import {buildPeople,matchDirectory,buildBranches,quality,forecast,dueAlerts,fields,available,openRecord,csv,clean,fold} from './model.mjs?v=360261223c';
+import {separateAlerts,readDecisions} from './alert-decisions.mjs?v=alerts261223';
+import {buildPeople,matchDirectory,buildBranches,quality,forecast,dueAlerts,fields,available,openRecord,csv,clean,fold} from './model.mjs?v=alerts261223';
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(n);
 const add=(parent,tag,label='',cls='')=>{const e=document.createElement(tag);e.textContent=label;if(cls)e.className=cls;parent.append(e);return e;};
 const button=(parent,label,fn,cls='')=>{const b=add(parent,'button',label,cls);b.type='button';b.onclick=fn;return b;};
 const listText=(v)=>Array.isArray(v)?v.filter(Boolean).join(' · '):clean(v);
 const count=(x)=>String(x);
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-export async function mountOperations360(view,{signal,kind,loaders,go,initialQuery='',isCurrent=()=>false,owner=false,connectDirectory,saveDigest}){
+export async function mountOperations360(view,{signal,kind,loaders,go,initialQuery='',isCurrent=()=>false,owner=false,connectDirectory,saveDigest,saveAlertDecision}){
  if(!owner||!isCurrent()||signal.aborted)return;
  const root=add(view,'section','','ops360');
  const header=add(root,'header','','o360-header'),head=add(header,'div');
@@ -14,7 +15,7 @@ export async function mountOperations360(view,{signal,kind,loaders,go,initialQue
  const actions=add(header,'div','','o360-actions');const refresh=button(actions,'Refresh sources',()=>load());const connect=connectDirectory?button(actions,'Connect Microsoft directory',async()=>{connect.disabled=true;try{await connectDirectory();if(alive())await load();}catch{if(alive())add(sourceBar,'small','Microsoft directory authorization not completed. Retry or continue with existing records.');}finally{if(alive())connect.disabled=false;}}):null;if(connect)connect.hidden=true;const sourceBar=add(root,'div','','o360-sources');sourceBar.setAttribute('aria-live','polite');
  const body=add(root,'div','','o360-body');
  let sequence=0,selected=null,searchTerm=initialQuery,controller=null;
- let timer=null;
+ let timer=null,decisionBusy=false;
  signal.addEventListener('abort',()=>{controller?.abort();if(timer)clearInterval(timer);root.replaceChildren()},{once:true});
  const alive=()=>!signal.aborted&&isCurrent();
  function nav(route,term='',params={}){if(alive())go(route,term,params);}
@@ -84,10 +85,34 @@ export async function mountOperations360(view,{signal,kind,loaders,go,initialQue
   const stats=add(body,'div','','o360-metrics');
   metric(stats,'Equipment records',model.assetsOK?count(model.assets.length):'—');
   metric(stats,'Data review',model.assetsOK?count(model.quality.length):'—');
-  metric(stats,'Due within 30 days',count(model.alerts.length),'From available sources');
+  metric(stats,'Active reminders',count(model.alerts.length),'Due or overdue within 30 days');
   metric(stats,'Open transitions',model.transitionsOK?count(model.transitions.filter(openRecord).length):'—');
-  const action=section(body,'Action center','Overdue and upcoming work from the currently available sources. Refreshes every five minutes while this view is open and visible. The weekday email digest refreshes its calculation sources in Microsoft 365 before sending, independently of this view.');
-  rows(action,model.alerts,(parent,a)=>item(parent,a.title,a.kind+' · '+a.date+(a.date<today()?' · Overdue':''),()=>a.route==='asset'?assetGo(a.item):nav(a.route==='transition'?'Employee Onboarding & Offboarding':a.route==='shipment'?'Shipment Tracker':'Task Tracker',a.title),'Review'),{emptyText:'No due dates in the next 30 days in the available records.'});
+  const action=section(body,'Action center','Review reminders, then acknowledge an addressed item or dismiss a reminder that needs no further attention. Either choice removes that occurrence from the morning email, not from the source record.');
+  const message=add(action,'p','','o360-muted');message.setAttribute('role','status');
+  if(!model.decisionsOK){message.textContent='Reminder history unavailable. All reminders are visible; changes are disabled until history can be read.';message.className='o360-warning';}
+  const openAlert=a=>a.route==='asset'?assetGo(a.item):nav(a.route==='transition'?'Employee Onboarding & Offboarding':a.route==='shipment'?'Shipment Tracker':'Task Tracker',a.title);
+  function changeDecision(a,decision){
+   if(!alive()||decisionBusy||!model.decisionsOK||!a.key||!saveAlertDecision)return;
+   const dialog=add(root,'dialog','','o360-reminder-dialog'),form=add(dialog,'form');form.method='dialog';
+   add(form,'h2',decision==='restored'?'Restore reminder':decision==='acknowledged'?'Acknowledge reminder':'Dismiss reminder');
+   add(form,'p',a.title+' · '+a.kind+' · '+a.date);
+   add(form,'p',decision==='restored'?'This reminder will return to the action center and the next digest if it is still due.':'This occurrence will no longer appear in the action center or morning digest. The underlying record and its history are unchanged.');
+   const label=add(form,'label','Reason (required)');const reason=add(label,'textarea');reason.required=true;reason.maxLength=500;reason.rows=3;reason.placeholder=decision==='acknowledged'?'What was addressed?':decision==='dismissed'?'Why does this reminder no longer need attention?':'Why should this reminder return?';
+   const feedback=add(form,'p','','o360-muted');feedback.setAttribute('role','status');
+   const controls=add(form,'div','','o360-actions');const cancel=button(controls,'Cancel',()=>dialog.close());const submit=add(controls,'button',decision==='restored'?'Restore':decision==='acknowledged'?'Acknowledge':'Dismiss');submit.type='submit';
+   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+   form.onsubmit=async e=>{e.preventDefault();if(!reason.value.trim()||decisionBusy)return;decisionBusy=true;submit.disabled=cancel.disabled=true;refresh.disabled=true;feedback.textContent='Saving reminder decision…';try{await saveAlertDecision({key:a.key,title:a.title,kind:a.kind,date:a.date,decision,reason:reason.value.trim(),previous:a.decision?.decision||'active'},signal);if(alive()){dialog.close();await load();}}catch(error){if(alive()){feedback.textContent=error?.message||'Unable to save the reminder. Refresh and retry.';submit.disabled=cancel.disabled=false;}}finally{decisionBusy=false;if(alive())refresh.disabled=false;}};
+   dialog.showModal();reason.focus();
+  }
+  function reminder(parent,a){
+   const detail=[a.kind,a.date,a.date<today()?'Past date':'',a.route==='asset'&&a.item?.tag?'Asset '+a.item.tag:'',a.route==='asset'&&a.item?.location?a.item.location:''].filter(Boolean).join(' · ');
+   const r=item(parent,a.title,detail,()=>openAlert(a),'Review');
+   if(a.decision){const info=r.querySelector('div');add(info,'small',(a.decision.decision==='acknowledged'?'Acknowledged':'Dismissed')+' · '+new Date(a.decision.at).toLocaleString()+' · '+a.decision.reason);if(saveAlertDecision&&model.decisionsOK)button(r,'Restore reminder',()=>changeDecision(a,'restored'));}
+   else if(saveAlertDecision&&model.decisionsOK&&a.key){button(r,'Acknowledge',()=>changeDecision(a,'acknowledged'));button(r,'Dismiss',()=>changeDecision(a,'dismissed'));}
+   else if(!a.key)add(r,'small','A unique record identifier is required to hide this reminder.');
+  }
+  rows(action,model.alerts,reminder,{emptyText:'No active reminders in the available records.'});
+  if(model.decisionsOK){const history=add(action,'details','','o360-history');add(history,'summary','Acknowledged / dismissed ('+model.handled.length+')');add(history,'p','Restore a reminder if more follow-up is needed. A changed due date or updated task record creates a new reminder.','o360-muted');rows(history,model.handled,reminder,{emptyText:'No current reminders have been acknowledged or dismissed.'});}
   const q=section(body,'Data quality center','Review missing identifiers, status, phone numbers and unmapped branch codes. No records are changed automatically.');
   rows(q,model.quality,(parent,x)=>item(parent,x.asset.model||x.asset.title,x.issues.join(' · '),()=>assetGo(x.asset),'Review device'));
   const unmatched=section(body,'Unmatched locations','Exact matching prevents misattributing people or shipments to branches.');
@@ -108,16 +133,18 @@ export async function mountOperations360(view,{signal,kind,loaders,go,initialQue
  async function load(){
   if(!alive())return;controller?.abort();controller=new AbortController();const active=AbortSignal.any([signal,controller.signal,AbortSignal.timeout(45000)]),run=++sequence;selected=null;refresh.disabled=true;body.replaceChildren();add(body,'p','Reading the existing private data sources…','o360-empty');sourceBar.textContent='Loading sources';
   const specs=[['assets','Primary asset workbook'],['branches','Branch directory'],['training','KnowBe4 snapshot'],['transitions','Transition records'],['shipments','SpeedShip records'],['tasks','Task tracker']];if(loaders.directory)specs.push(['directory','Microsoft directory']);
+  if(kind==='ops'&&loaders.decisions)specs.push(['decisions','Reminder decisions']);
   const data={};const sources=await Promise.all(specs.map(async([key,name])=>{try{const v=await loaders[key](active);active.throwIfAborted();if(v==null)throw Error('Source missing');data[key]=v;return {name,ok:true,...(Array.isArray(v)&&v.length===0?{detail:key==='directory'?'No visible accounts':'No saved records'}:{})};}catch{return {name,ok:false};}}));
   if(!alive()||run!==sequence)return;refresh.disabled=false;const assets=data.assets?.items||[],branches=data.branches||[],training=data.training,transitions=data.transitions||[],shipments=data.shipments||[],tasks=data.tasks||[];
   const profiles=buildPeople(assets,training,transitions,branches),people=data.directory?matchDirectory(profiles,data.directory):profiles,branchModel=buildBranches(branches,assets,people,shipments);if(connect)connect.hidden=!!data.directory;
   const carrier=data.assets?.carrier;
   if(carrier)sources.push({name:'AT&T carrier records',ok:['Live shared workbook','Embedded carrier sheet','Saved carrier snapshot'].includes(carrier.status),detail:carrier.status+(carrier.date?' · '+carrier.date.slice(0,10):'')});
-  const model={assets,training,transitions,shipments,tasks,people,branches:branchModel,quality:quality(assets,branches,!!data.branches),alerts:dueAlerts({assets,transitions,shipments,tasks},today()),sources,assetsOK:!!data.assets,branchesOK:!!data.branches,transitionsOK:!!data.transitions,shipmentsOK:!!data.shipments};
+  const allAlerts=dueAlerts({assets,transitions,shipments,tasks},today());let decisionsOK=!!data.decisions,partition={active:allAlerts,handled:[]};if(decisionsOK)try{partition=separateAlerts(allAlerts,readDecisions(data.decisions));}catch{decisionsOK=false;}
+  const model={assets,training,transitions,shipments,tasks,people,branches:branchModel,quality:quality(assets,branches,!!data.branches),alerts:partition.active,handled:partition.handled,decisionsOK,sources,assetsOK:!!data.assets,branchesOK:!!data.branches,transitionsOK:!!data.transitions,shipmentsOK:!!data.shipments};
   sourceBar.replaceChildren();for(const s of sources){const x=add(sourceBar,'span',s.name+' · '+(s.detail||(s.ok?'Available':'Unavailable')),s.ok?'o360-ok':'o360-bad');}
   add(sourceBar,'small','Checked '+new Date().toLocaleTimeString()+' · A saved carrier snapshot may be out of date. Microsoft directory matches verify account identity only, not employment. Training is a historical snapshot.');
   body.replaceChildren();if(kind==='ops')operations(model);else directory(model);
  }
  await load();
- if(kind==='ops'&&alive()){timer=setInterval(()=>{if(alive()&&!document.hidden&&!refresh.disabled)void load();},5*60000);}
+ if(kind==='ops'&&alive()){timer=setInterval(()=>{if(alive()&&!document.hidden&&!refresh.disabled&&!decisionBusy&&!root.querySelector('dialog[open]'))void load();},5*60000);}
 }

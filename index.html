@@ -1157,7 +1157,7 @@ async function readOperations(name,token,signal,fileName) {
   if(!file.ok) throw Error('Could not download private records.');
   const data=await file.json();
   if(!Array.isArray(data.records)) throw Error('The private records file is not valid.');
-  return {records:data.records,etag:metadata.eTag};
+  return {records:data.records,document:data,etag:metadata.eTag};
 }
 function operationHero(view,title,description) {
   const hero=node('div','','operations-hero');
@@ -1656,8 +1656,8 @@ async function renderOperations(view,name,signal,{showHero = true,initialDraft=n
       const latest=await readOperations(name,token,signal);
       if(latest.etag!==etag)throw Error('Records changed on another device. Close this form, refresh, and try again.');
       const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
-      if(etag)headers['If-Match']=etag;else if(lifecycle)headers['If-None-Match']='*';
-      const response=await auditedRecordsFetch(operationsEndpoint(name)+':/content'+(lifecycle&&!etag?'?@microsoft.graph.conflictBehavior=fail':''),{method:'PUT',headers,body:JSON.stringify({records:next}),signal},name,latest.records,next);
+      if(etag)headers['If-Match']=etag;else if(lifecycle||name==='Task Tracker')headers['If-None-Match']='*';
+      const response=await auditedRecordsFetch(operationsEndpoint(name)+':/content'+((lifecycle||name==='Task Tracker')&&!etag?'?@microsoft.graph.conflictBehavior=fail':''),{method:'PUT',headers,body:JSON.stringify({...latest.document,records:next}),signal},name,latest.records,next);
       if(!response.ok)throw Error(response.status===412?'Records changed on another device. Refresh before saving.':'OneDrive did not save the record ('+response.status+'). Microsoft write access may need approval.');
       if(editedTask){
         const expected=editedTask.values['Due date']||'';
@@ -3357,7 +3357,7 @@ function render() {
   else if (['Employee 360','Branch 360','IT Operations Center'].includes(current)) {
     if(!canViewToddFiles){go('Dashboard');return;}
     const signal=resourceRequest.signal,account=microsoftAccount,key=current;
-    const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('operations/workspace.css?v=360261223a',portalRoot).href;view.append(stylesheet);
+    const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('operations/workspace.css?v=alerts261223',portalRoot).href;view.append(stylesheet);
     const scopedRead=async(name,signal,file)=>{const token=await operationsToken(false,false);signal.throwIfAborted();const r=await readOperations(name,token,signal,file);if(!r.etag&&!r.notCreated)throw Error('Source unavailable');return r.records;};
     const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=devicehistory261223c',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
     const getDirectoryToken=async interactive=>{
@@ -3373,10 +3373,39 @@ function render() {
       const token=await operationsToken(true,interactive),m=await import(new URL('operations/digest.mjs?v=360261223d',portalRoot));
       return m.publishDigest({model,date,token,signal,portalURL:portalUrl('IT Operations Center').href,stillCurrent:()=>account===microsoftAccount&&current===key});
     };
+    // Reminder decisions live as metadata in the existing private Task Tracker document.
+    // The cloud digest already reads this document; no extra permissions or flow connectors.
+    const taskSourceReads=new WeakMap();
+    const readTaskSource=signal=>{
+      if(!taskSourceReads.has(signal))taskSourceReads.set(signal,(async()=>{const r=await readOperations('Task Tracker',await operationsToken(false,false),signal);if(!r.etag&&!r.notCreated)throw Error('Task source unavailable');return r;})());
+      return taskSourceReads.get(signal);
+    };
+    const decisionModule=()=>import(new URL('operations/alert-decisions.mjs?v=alerts261223',portalRoot));
+    const saveAlertDecision=async(change,signal)=>{
+      const check=async()=>{signal.throwIfAborted();if(key!=='IT Operations Center'||current!==key||account!==microsoftAccount||!await approvedAccount(account))throw Error('Owner access required.');};
+      await check();
+      if(!change.key||!['acknowledged','dismissed','restored'].includes(change.decision)||!change.reason?.trim())throw Error('A valid reminder decision and reason are required.');
+      const m=await decisionModule(),token=await operationsToken(true,true),latest=await readOperations('Task Tracker',token,signal);
+      if(!latest.etag&&!latest.notCreated)throw Error('Reminder history unavailable. Refresh before saving.');
+      const history=m.readDecisions(latest.document?.digestAlertDecisions);
+      const previous=m.latestDecisions(history).get(change.key)?.decision||'active';
+      const equivalent=previous==='restored'?'active':previous;
+      if(equivalent!==change.previous)throw Error('This reminder changed on another device. Cancel and refresh before trying again.');
+      const event={key:change.key,decision:change.decision,reason:change.reason.trim().slice(0,500),at:new Date().toISOString(),actor:account.username||account.homeAccountId};
+      const headers={Authorization:'Bearer '+token,'Content-Type':'application/json',...(latest.etag?{'If-Match':latest.etag}:{'If-None-Match':'*'})};
+      const details={action:change.decision==='restored'?'Restore reminder':change.decision==='acknowledged'?'Acknowledge reminder':'Dismiss reminder',reason:event.reason,recordDetails:[{id:String(change.title||'Reminder').slice(0,200),action:'Updated',fields:{'Reminder type':{before:change.kind,after:change.kind},'Due date':{before:change.date,after:change.date},'Digest reminder':{before:equivalent,after:change.decision}}}]};
+      await check();
+      const response=await portalWriteFetch(operationsEndpoint('Task Tracker')+':/content'+(latest.etag?'':'?@microsoft.graph.conflictBehavior=fail'),{method:'PUT',headers,body:JSON.stringify({...latest.document,records:latest.records,digestAlertDecisions:[...history,event]}),signal},'IT Operations Center',details);
+      if(!response.ok)throw Error(response.status===412?'Records changed on another device. Cancel and refresh.':'Microsoft 365 did not save the reminder decision.');
+      const verified=await readOperations('Task Tracker',token,signal);
+      const saved=m.latestDecisions(m.readDecisions(verified.document?.digestAlertDecisions)).get(change.key);
+      if(!saved||saved.at!==event.at||saved.decision!==event.decision)throw Error('Save could not be confirmed. Cancel and refresh before retrying.');
+      return saved;
+    };
     const readTraining=async signal=>{const m=await import(new URL('knowbe4/dashboard.mjs?v=privacy261223',portalRoot));return m.homeTraining(signal,getSharePointToken,account.homeAccountId,{directory:true});};
-    import(new URL('operations/workspace.mjs?v=live-digest261223',portalRoot)).then(({mountOperations360})=>{
+    import(new URL('operations/workspace.mjs?v=alerts261223',portalRoot)).then(({mountOperations360})=>{
       if(signal.aborted||account!==microsoftAccount)return;
-      return mountOperations360(view,{signal,kind:key==='Employee 360'?'employee':key==='Branch 360'?'branch':'ops',owner:true,saveDigest:key==='IT Operations Center'?saveDigest:undefined,connectDirectory:()=>getDirectoryToken(true),isCurrent:()=>account===microsoftAccount&&current===key,initialQuery:portalQueryFor(key),go:(name,term,params)=>go(name,new URLSearchParams(params),term),loaders:{assets:readFleet,directory:readDirectory,branches:async s=>(await scopedRead('Branch Directory',s)).map(branchCardInfo),training:readTraining,transitions:s=>scopedRead('Employee Onboarding & Offboarding',s),shipments:s=>scopedRead('Shipment Tracker',s,speedShipFile),tasks:s=>scopedRead('Task Tracker',s)}});
+      return mountOperations360(view,{signal,kind:key==='Employee 360'?'employee':key==='Branch 360'?'branch':'ops',owner:true,saveDigest:key==='IT Operations Center'?saveDigest:undefined,saveAlertDecision:key==='IT Operations Center'?saveAlertDecision:undefined,connectDirectory:()=>getDirectoryToken(true),isCurrent:()=>account===microsoftAccount&&current===key,initialQuery:portalQueryFor(key),go:(name,term,params)=>go(name,new URLSearchParams(params),term),loaders:{assets:readFleet,directory:readDirectory,branches:async s=>(await scopedRead('Branch Directory',s)).map(branchCardInfo),training:readTraining,transitions:s=>scopedRead('Employee Onboarding & Offboarding',s),shipments:s=>scopedRead('Shipment Tracker',s,speedShipFile),tasks:async s=>(await readTaskSource(s)).records,decisions:async s=>(await decisionModule()).readDecisions((await readTaskSource(s)).document?.digestAlertDecisions)}});
     }).catch(()=>{if(!signal.aborted)view.append(node('p','360 workspace unavailable. Refresh the portal and check source access.'));});
   }
   else if (personalFiles) {

@@ -1,3 +1,4 @@
+import {warrantyKey,recordKey} from './alert-decisions.mjs?v=alerts261223';
 // Private operational projections. Never guess matches or persist identity records.
 export const clean=v=>String(v??'').trim();
 export const fold=v=>clean(v).toLowerCase().replace(/\s+/g,' ');
@@ -82,10 +83,10 @@ export function dueAlerts({assets,transitions,shipments,tasks},today){
  const limit=new Date(today+'T00:00:00Z');limit.setUTCDate(limit.getUTCDate()+30);const max=limit.toISOString().slice(0,10);
  const due=(v)=>/^\d{4}-\d{2}-\d{2}$/.test(clean(v))&&v<=max;
  return [
-  ...assets.filter(a=>!retired(a)&&due(a.warranty)).map(a=>({kind:'Warranty',title:a.model||a.title,date:a.warranty,route:'asset',item:a})),
-  ...transitions.filter(openRecord).filter(r=>due(fields(r)['Due date'])).map(r=>({kind:'Employee transition',title:fields(r).Employee,date:fields(r)['Due date'],route:'transition'})),
-  ...shipments.filter(openRecord).filter(r=>due(fields(r).ETA||fields(r)['Due date'])).map(r=>({kind:'Shipment',title:fields(r)['Tracking / PRO']||fields(r).Container||'Shipment',date:fields(r).ETA||fields(r)['Due date'],route:'shipment'})),
-  ...tasks.filter(openRecord).filter(r=>due(fields(r)['Due date'])).map(r=>({kind:'Task',title:fields(r).Task,date:fields(r)['Due date'],route:'task'}))
+  ...assets.filter(a=>!retired(a)&&due(a.warranty)).map(a=>({kind:'Warranty',title:a.model||a.title,date:a.warranty,route:'asset',item:a,key:warrantyKey(a,assets,a.warranty)})),
+  ...transitions.filter(openRecord).filter(r=>due(fields(r)['Due date'])).map(r=>({kind:'Employee transition',title:fields(r).Employee,date:fields(r)['Due date'],route:'transition',key:recordKey('transition',r,transitions,fields(r)['Due date'])})),
+  ...shipments.filter(openRecord).filter(r=>due(fields(r).ETA||fields(r)['Due date'])).map(r=>({kind:'Shipment',title:fields(r)['Tracking / PRO']||fields(r).Container||'Shipment',date:fields(r).ETA||fields(r)['Due date'],route:'shipment',key:recordKey('shipment',r,shipments,fields(r).ETA||fields(r)['Due date'])})),
+  ...tasks.filter(openRecord).filter(r=>due(fields(r)['Due date'])).map(r=>({kind:'Task',title:fields(r).Task,date:fields(r)['Due date'],route:'task',key:recordKey('task',r,tasks,fields(r)['Due date'])}))
  ].sort((a,b)=>a.date.localeCompare(b.date));
 }
 export function csv(rows){return rows.map(row=>row.map(v=>{let x=String(v??'');if(/^[\s]*[=+\-@\t\r]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';}).join(',')).join('\r\n');}
