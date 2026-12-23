@@ -1150,7 +1150,7 @@ async function operationsToken(write=false,interactive=true) {
 }
 async function readOperations(name,token,signal,fileName) {
   const response=await fetch(operationsEndpoint(name,fileName),{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});
-  if(response.status===404) return {records:[],etag:null};
+  if(response.status===404) return {records:[],etag:null,notCreated:true};
   if(!response.ok) throw Error('Could not read private OneDrive records ('+response.status+').');
   const metadata=await response.json();
   const file=await fetch(metadata['@microsoft.graph.downloadUrl'],{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal});
@@ -1886,7 +1886,7 @@ function renderDashboard(view) {
     const key=add(training,'div','','ops-key');
     for(const [name,n,color] of parts)if(n||name!=='Unknown'){const label=add(key,'span');add(label,'i').style.backgroundColor=color;add(label,'span',name+' '+n)}
   },failed(training,trainingStat));
-  track(after(350,()=>import(new URL('devices/roster.mjs?v=devicehistory261223b',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
+  track(after(350,()=>import(new URL('devices/roster.mjs?v=devicehistory261223c',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
     fleet.replaceChildren();deviceStat(data.total,'MDL · '+data.locations+' inventory labels');
     const top=data.families;
     for(const [name,n] of top){
@@ -3357,12 +3357,20 @@ function render() {
     if(!canViewToddFiles){go('Dashboard');return;}
     const signal=resourceRequest.signal,account=microsoftAccount,key=current;
     const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('operations/workspace.css?v=360261223a',portalRoot).href;view.append(stylesheet);
-    const scopedRead=async(name,signal,file)=>{const token=await operationsToken(false,false);signal.throwIfAborted();const r=await readOperations(name,token,signal,file);if(!r.etag)throw Error('Source unavailable');return r.records;};
-    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=devicehistory261223b',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
+    const scopedRead=async(name,signal,file)=>{const token=await operationsToken(false,false);signal.throwIfAborted();const r=await readOperations(name,token,signal,file);if(!r.etag&&!r.notCreated)throw Error('Source unavailable');return r.records;};
+    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=devicehistory261223c',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
+    const getDirectoryToken=async interactive=>{
+      if(account!==microsoftAccount||!await approvedAccount(account))throw Error('Owner account required');
+      const request={scopes:['User.ReadBasic.All'],account};
+      const result=interactive?await microsoft.acquireTokenPopup(request):await microsoft.acquireTokenSilent(request);
+      if(account!==microsoftAccount||result.account?.homeAccountId!==account.homeAccountId)throw Error('Choose the same approved Triton account');
+      return result.accessToken;
+    };
+    const readDirectory=async signal=>{const token=await getDirectoryToken(false),m=await import(new URL('operations/directory.mjs?v=360261223c',portalRoot));return m.readDirectory(token,signal);};
     const readTraining=async signal=>{const m=await import(new URL('knowbe4/dashboard.mjs?v=privacy261223',portalRoot));return m.homeTraining(signal,getSharePointToken,account.homeAccountId,{directory:true});};
-    import(new URL('operations/workspace.mjs?v=360261223a',portalRoot)).then(({mountOperations360})=>{
+    import(new URL('operations/workspace.mjs?v=360261223c',portalRoot)).then(({mountOperations360})=>{
       if(signal.aborted||account!==microsoftAccount)return;
-      return mountOperations360(view,{signal,kind:key==='Employee 360'?'employee':key==='Branch 360'?'branch':'ops',owner:true,isCurrent:()=>account===microsoftAccount&&current===key,initialQuery:portalQueryFor(key),go:(name,term,params)=>go(name,new URLSearchParams(params),term),loaders:{assets:readFleet,branches:async s=>(await scopedRead('Branch Directory',s)).map(branchCardInfo),training:readTraining,transitions:s=>scopedRead('Employee Onboarding & Offboarding',s),shipments:s=>scopedRead('Shipment Tracker',s,speedShipFile),tasks:s=>scopedRead('Task Tracker',s)}});
+      return mountOperations360(view,{signal,kind:key==='Employee 360'?'employee':key==='Branch 360'?'branch':'ops',owner:true,connectDirectory:()=>getDirectoryToken(true),isCurrent:()=>account===microsoftAccount&&current===key,initialQuery:portalQueryFor(key),go:(name,term,params)=>go(name,new URLSearchParams(params),term),loaders:{assets:readFleet,directory:readDirectory,branches:async s=>(await scopedRead('Branch Directory',s)).map(branchCardInfo),training:readTraining,transitions:s=>scopedRead('Employee Onboarding & Offboarding',s),shipments:s=>scopedRead('Shipment Tracker',s,speedShipFile),tasks:s=>scopedRead('Task Tracker',s)}});
     }).catch(()=>{if(!signal.aborted)view.append(node('p','360 workspace unavailable. Refresh the portal and check source access.'));});
   }
   else if (personalFiles) {
@@ -3410,7 +3418,7 @@ function render() {
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=devicehistory261223b', portalRoot))
+    import(new URL('devices/roster.mjs?v=devicehistory261223c', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
         let term=portalQueryFor('Device Inventory');
@@ -4653,7 +4661,7 @@ async function runPortalSearch(term){
  }
  async function searchAssets(){
   try{
-   const {searchFleet}=await import(new URL('devices/roster.mjs?v=devicehistory261223b',portalRoot));
+   const {searchFleet}=await import(new URL('devices/roster.mjs?v=devicehistory261223c',portalRoot));
    const result=await searchFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},term,signal);
    if(!active())return;
    if(result.total>result.matches.length)limited=true;
@@ -4751,7 +4759,7 @@ function startSession(account, expires, absoluteExpires) {
   armSessionTimer();
   render();
   if(current!=='Device Inventory'&&current!=='Dashboard'){
-    import(new URL('devices/roster.mjs?v=devicehistory261223b',portalRoot)).then(({warmInventory})=>{
+    import(new URL('devices/roster.mjs?v=devicehistory261223c',portalRoot)).then(({warmInventory})=>{
       if(account===microsoftAccount&&sessionExpires>Date.now()&&current!=='Device Inventory')
         warmInventory({account:account.username,userId:account.localAccountId,getToken:getSharePointToken});
     }).catch(()=>{});

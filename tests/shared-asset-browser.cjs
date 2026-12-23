@@ -5,6 +5,8 @@ const row=(row,fields)=>({row,sheet:'MDL',fields:Object.entries(fields).map(([la
 const rows=[row(12,{'Tag #':'TEST-101','Serial #':'TESTABC','Device Name':'Fictional Laptop A','Name':'Example Person A','Location':'BRANCH-A','Manufacturer':'Test Manufacturer','Device Type':'Laptop','Model':'Test Laptop','Status':'In service','Old User':'Example Former User','Notes':'12/5/25--Assigned to Example Former User. 12/14/26--Returned for repair. 12/20/26--Issued to Example Person A.'}),row(13,{'Tag #':'TEST-102','Serial #':'TESTXYZ','Device Name':'Fictional Laptop B','Name':'Example Person A','Location':'BRANCH-A','Manufacturer':'Test Manufacturer','Device Type':'Laptop','Model':'Test Laptop','Status':'In inventory'})];
 const key='serial=testabc|tag=test101|device=fictionallaptopa';
 let edits=[['Asset key','Changed fields','Saved at UTC']];
+let carrierMode='missing';
+const carrierRows=[{...row(3,{'Serial #':'FAKE-CELL-001','Tag #':'TEST-CELL','Device Name':'Fictional Phone','Name':'Example Person A','Location':'BRANCH-A','Device Type':'Phone','Model':'Test Phone','Cell Number':'2025550100'}),sheet:'AT&T List'},{...row(4,{'Tag #':'TEST-101','Serial #':'TESTABC','Device Name':'Fictional Laptop A','Name':'Example Person A','Location':'BRANCH-A','Device Type':'Laptop'}),sheet:'AT&T List'}];
 let journal=new Map();let sharedItems=[];const fixtureOid='11111111-1111-4111-8111-111111111111';
 const styles=[...fs.readFileSync('index.html','utf8').matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(x=>'<style>'+x[1]+'</style>').join('');
 const html=`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/devices/roster.css"><link rel="stylesheet" href="/assets/portal-design.css"><link rel="stylesheet" href="/assets/mobile-refinement.css">${styles}</head><body class="night"><main id="view" style="max-width:1500px;margin:0 auto;padding:10px"></main><script type="module">
@@ -30,7 +32,7 @@ const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath
 try{
 for(const size of [{width:1440,height:900},{width:390,height:844}]){
  const context=await browser.newContext({viewport:size,deviceScaleFactor:1,isMobile:size.width<500,hasTouch:size.width<500});
- const page=await context.newPage();page.setDefaultTimeout(12000);edits=[['Asset key','Changed fields','Saved at UTC']];journal.clear();sharedItems=[];const errors=[];page.on('pageerror',err=>errors.push(err.message));
+ const page=await context.newPage();page.setDefaultTimeout(12000);edits=[['Asset key','Changed fields','Saved at UTC']];carrierMode='missing';journal.clear();sharedItems=[];const errors=[];page.on('pageerror',err=>errors.push(err.message));
  await context.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url()),p=decodeURIComponent(url.pathname),method=req.method();
   if(url.origin===base)return route.continue();
@@ -38,6 +40,8 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
   const json=(data,status=200)=>route.fulfill({status,headers:cors,contentType:'application/json',body:JSON.stringify(data)});
   if(method==='OPTIONS')return route.fulfill({status:204,headers:cors});
   if(url.hostname==='fixture.invalid'&&p==='/workbook')return json([{name:'MDL',records:rows},{name:'Portal Asset Changes',records:[],changes:edits}]);
+  if(url.hostname==='fixture.invalid'&&p==='/carrier')return json([{name:'AT&T List',records:carrierRows}]);
+  if(url.hostname==='fixture.invalid'&&p==='/carrier-snapshot')return json({importedAt:'2026-12-20T12:00:00Z',rows:carrierRows});
   if(url.hostname==='fixture.invalid'&&p==='/people')return json({});
   if(url.hostname==='cdn.sheetjs.com')return route.fulfill({status:200,headers:cors,contentType:'text/javascript',body:'export function read(){return {SheetNames:["Active List"],Sheets:{"Active List":{}}}};export const utils={sheet_to_json:()=>[["Name"],["Example Person A"],["Example Person B"]]};'});
   if(url.hostname!=='graph.microsoft.com')return route.abort();
@@ -60,6 +64,8 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  }
  if(p.includes('/sites/tritonstonela.sharepoint.com:'))return json({id:'site123'});
   if(p.endsWith('/sites/site123/drives'))return json({value:[{id:'drive123',webUrl:'https://tritonstonela.sharepoint.com/sites/IT/Shared%20Documents'}]});
+  if(p.endsWith('/AT&T List.xlsx')&&carrierMode==='live')return json({id:'carrier1',name:'AT&T List.xlsx',lastModifiedDateTime:'2026-12-23T12:00:00Z','@microsoft.graph.downloadUrl':'https://fixture.invalid/carrier'});
+  if(p.endsWith('/it-att-snapshot.json')&&carrierMode==='snapshot')return json({id:'carrier2','@microsoft.graph.downloadUrl':'https://fixture.invalid/carrier-snapshot'});
   if(p.includes('MDL - Todd Staged.xlsx'))return json({id:'workbook1',name:'Fictional source.xlsx',webUrl:'https://fixture.invalid/workbook',parentReference:{id:'folder1',driveId:'drive123'},'@microsoft.graph.downloadUrl':'https://fixture.invalid/workbook'});
   if(p.includes('/root:/Triton Portal Audit - Private'))return json({id:'auditfolder',folder:{}});
   if(p.endsWith('/items/auditfolder/children'))return json({value:[...journal].map(([id,e])=>({id,name:id,file:{},createdDateTime:e.startedAt,createdBy:{user:{displayName:'Test Administrator'}}}))});
@@ -97,6 +103,13 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
   const fleet=await page.evaluate(async()=>{const {operationsFleet}=await import('/devices/roster.mjs');return operationsFleet({account:'thumphrey@tritonstone.com',userId:'fictional',getToken:async()=> 'fixture-only'},new AbortController().signal);});
   const changed=fleet.items.find(x=>x.tag==='TEST-101');
   assert.equal(changed.location,'BRANCH-B');assert.equal(changed.status,'Retired / removed from circulation');assert.equal(changed.person,'Example Person A');
+  assert.equal(fleet.carrier.status,'Unavailable');
+  const readFresh=()=>page.evaluate(async()=>{const {operationsFleet}=await import('/devices/roster.mjs');return operationsFleet({account:'thumphrey@tritonstone.com',userId:'fictional',getToken:async()=> 'fixture-only'},new AbortController().signal);});
+  carrierMode='live';
+  const live=await readFresh();assert.equal(live.carrier.status,'Live shared workbook');assert.equal(live.items.filter(x=>x.tag==='TEST-CELL').length,1);assert.equal(live.items.filter(x=>x.tag==='TEST-101').length,1);assert.equal(live.items.find(x=>x.tag==='TEST-101').location,'BRANCH-B');assert.ok(live.items.find(x=>x.tag==='TEST-CELL').phone);
+  carrierMode='snapshot';
+  const saved=await readFresh();assert.equal(saved.carrier.status,'Saved carrier snapshot');assert.equal(saved.carrier.date,'2026-12-20T12:00:00Z');assert.equal(saved.items.filter(x=>x.tag==='TEST-CELL').length,1);
+  carrierMode='missing';
 
  }
  await d.getByRole('button',{name:'Close',exact:true}).click();
