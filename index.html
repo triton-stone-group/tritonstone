@@ -884,8 +884,22 @@ function node(tag,text,cls) {
 }
 
 const portalRoot = new URL('/tritonstone/',location.origin);
-const portalAuditReady=import(new URL('portal-audit.mjs?v=audit261222c',portalRoot)).then(audit=>{
- audit.configureAudit(()=>microsoftAccount?{id:microsoftAccount.homeAccountId+':'+sessionAbsoluteExpires,privatePilot:true,isOwner:microsoftAccount.username?.toLowerCase()==='thumphrey@tritonstone.com',getAppendToken:async()=>{
+const portalAuditReady=Promise.all([import(new URL('portal-audit.mjs?v=audit261223d',portalRoot)),import(new URL('audit-service.config.mjs?v=shared261223d',portalRoot)),import(new URL('audit-auth.mjs?v=shared261223b',portalRoot)),import(new URL('audit-target.mjs?v=shared261223d',portalRoot))]).then(([audit,{sharedAssetAudit},{createAuditAuthentication},{discoverAuditTarget}])=>{
+ const authentication=sharedAssetAudit.enabled&&sharedAssetAudit.clientId&&sharedAssetAudit.clientId!==oneDriveConfig.clientId?createAuditAuthentication({clientId:sharedAssetAudit.clientId,tenantId:oneDriveConfig.tenantId,redirectUri:new URL('microsoft-auth.html',portalRoot).href,getClient:async()=>(await import('https://cdn.jsdelivr.net/npm/@azure/msal-browser@4.25.0/+esm')).PublicClientApplication,currentPortalAccount:()=>microsoftAccount}):null;
+ let targetCache=null;
+ const getAuditTarget=async()=>{
+  const account=microsoftAccount,sessionKey=account?.homeAccountId+':'+sessionAbsoluteExpires,current=()=>!!account&&microsoftAccount?.homeAccountId===account.homeAccountId&&microsoftAccount?.localAccountId===account.localAccountId&&sessionKey===microsoftAccount.homeAccountId+':'+sessionAbsoluteExpires;
+  if(!current())throw Error('Portal session changed.');
+  if(targetCache?.key===sessionKey)return targetCache.promise;
+  const promise=(async()=>{const token=await getSharePointToken(false);return discoverAuditTarget({token,siteName:sharedAssetAudit.siteName,listName:sharedAssetAudit.listName,checkSession:current})})();
+  targetCache={key:sessionKey,promise};
+  try{return await promise}catch(e){if(targetCache?.promise===promise)targetCache=null;throw e;}
+ };
+ window.addEventListener('triton-session-ended',()=>{targetCache=null;void authentication?.clear()});
+ audit.configureAudit(()=>microsoftAccount?{id:microsoftAccount.homeAccountId+':'+sessionAbsoluteExpires,privatePilot:true,isOwner:microsoftAccount.username?.toLowerCase()==='thumphrey@tritonstone.com',sharedList:sharedAssetAudit.enabled?getAuditTarget:null,actorOid:microsoftAccount.localAccountId,getSharedToken:async()=>{
+   if(!authentication)throw Error('Isolated audit sign-in is not configured.');
+   return authentication.getToken();
+ },getAppendToken:async()=>{
    const account=microsoftAccount,request={scopes:['Files.ReadWrite'],account};let result;
    try{result=await microsoft.acquireTokenSilent(request)}catch(error){if(error.name!=='InteractionRequiredAuthError')throw error;result=await microsoft.acquireTokenPopup(request)}
    if(!account||result.account?.homeAccountId!==account.homeAccountId||microsoftAccount?.homeAccountId!==account.homeAccountId)throw Error('Choose the same Triton account.');

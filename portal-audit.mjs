@@ -1,3 +1,4 @@
+import {sharedAssetJournal} from './shared-asset-audit.mjs?v=shared261223a';
 // Portal-level operation journal. It intentionally excludes request/response contents,
 // tokens, URL paths, filenames and employee/contract values. Asset details remain
 // in the shared asset workbook. The journal folder must be provisioned by IT with
@@ -105,28 +106,36 @@ export async function auditedFileUpload(module,input,init){
  return perform({method:'PUT',action:'Upload file content'},module,input,init);
 }
 async function perform(description,module,input,init){
- const session=sessionContext();
- if(!session?.id||!session.getAppendToken||(!session.endpoint&&!session.privatePilot)){warn('Portal audit is not configured. No data was changed. Contact IT.');throw errorMessage('Audit service unavailable.');}
- const scope=typeof module==='function'?module():module;
- if(session.privatePilot){if(!session.isOwner)throw errorMessage('Multi-user audit is not yet enabled.');if(!description.reason){const reason=await session.getReason?.(scope,description.action);if(!reason||!String(reason).trim())throw errorMessage('A change reason is required. No data was changed.');description.reason=String(reason).trim().slice(0,2000);}}
- let token;
- try{token=await session.getAppendToken();}
+ const session=sessionContext(),scope=typeof module==='function'?module():module;
+ const shared=scope==='Asset Management'&&session?.sharedList;
+ if(!session?.id||(!shared&&(!session.getAppendToken||(!session.endpoint&&!session.privatePilot)))){warn('Portal audit is not configured. No data was changed. Contact IT.');throw errorMessage('Audit service unavailable.');}
+ if(session.privatePilot&&!session.isOwner&&!shared)throw errorMessage('Multi-user audit is not yet enabled.');
+ if(!description.reason||!String(description.reason).trim()){
+  const reason=await session.getReason?.(scope,description.action);
+  if(!reason||!String(reason).trim())throw errorMessage('A change reason is required. No data was changed.');
+  description.reason=String(reason).trim().slice(0,2000);
+ }
+ const current=()=>sessionContext()?.id===session.id;
+ let token,journal;
+ try{if(shared){if(!session.getSharedToken||!session.actorOid)throw errorMessage('Shared audit identity unavailable.');token=await session.getSharedToken();const target=typeof shared==='function'?await shared():shared;journal=sharedAssetJournal(target,nativeFetch);}else token=await session.getAppendToken();}
  catch(error){warn('Portal audit storage is unavailable. The requested write was not started. Contact IT.');throw error;}
- if(sessionContext()?.id!==session.id)throw errorMessage('Portal sign-in changed.');
- try{return await runAuditedWrite({description,module:scope,write:()=>nativeFetch(input,init),store:event=>session.privatePilot?appendPrivate(token,session.id,event):append(session.endpoint,token,event)});}
- catch(error){if(error.name==='PortalAuditError')warn('Portal audit could not record or confirm the action. Check the journal before retrying.');throw error;}
+ if(!current())throw errorMessage('Portal sign-in changed.');
+ const store=event=>{if(!current())throw errorMessage('Portal sign-in changed.');return shared?journal.append(token,event,session.actorOid):session.privatePilot?appendPrivate(token,session.id,event):append(session.endpoint,token,event);};
+ try{return await runAuditedWrite({description,module:scope,write:()=>{if(!current())throw errorMessage('Portal sign-in changed.');return nativeFetch(input,init)},store});}
+ catch(error){warn('Portal audit could not record or confirm the action. Check the journal before retrying.');throw error;}
 }
 // Match outcomes to intents; an intent without its outcome remains visibly unconfirmed.
 export function combineEvents(items){
  const groups=new Map();
  for(const event of items){if(!event?.id||!event.phase||event.version!==1)continue;const events=groups.get(event.id)||[];events.push(event);groups.set(event.id,events);}
  return [...groups.values()].map(group=>{
- const started=group.find(x=>x.phase==='started'),result=group.find(x=>x.phase!=='started');
- const base=started||result;
- return {...base,phase:result?.phase||'unconfirmed',status:result?.status??null,finishedAt:result?.finishedAt||'',actor:started?.actor||result?.actor||'Not recorded',at:started?.at||result?.at||base.startedAt};
+ const started=group.find(x=>x.phase==='started');const candidates=group.filter(x=>x.phase!=='started');
+ const result=group.some(x=>x.storage==='SharePoint')?(started&&group.length===2&&candidates.length===1&&candidates[0].actorId===started.actorId&&candidates[0].action===started.action&&candidates[0].method===started.method&&candidates[0].reason===started.reason&&JSON.stringify(candidates[0].assetDetail)===JSON.stringify(started.assetDetail)?candidates[0]:null):candidates[0];
+ const base=started||result||group[0];
+ return {...base,phase:result?.phase||'unconfirmed',status:result?.status??null,finishedAt:result?.storage==='SharePoint'?result.at:result?.finishedAt||'',actor:started?.actor||result?.actor||'Not recorded',at:started?.at||result?.at||base.startedAt};
  }).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
 }
-export async function readJournal(){
+async function readPrivateJournal(){
  const session=sessionContext();if(!session?.id||!session.getReadToken||(session.privatePilot&&!session.isOwner))throw errorMessage('Sign in to view the audit journal.');
  const token=await session.getReadToken(),root=await resolveAuditFolder(token,session.id);let next=root+'/children?$select=id,name,createdBy,createdDateTime,file&$top=100';
  const events=[];let skipped=0;
@@ -139,6 +148,19 @@ export async function readJournal(){
  next=data['@odata.nextLink'];if(sessionContext()?.id!==session.id)throw errorMessage('Portal session changed.');
  }
  return {events:combineEvents(events),skipped};
+}
+// The global journal stays owner-only until reviewer permissions are explicitly verified.
+// Existing legacy private events remain intact, even if the shared journal cannot load.
+export async function readJournal(){
+ const session=sessionContext();if(!session?.id||!session.isOwner)throw errorMessage('Administrator access required.');
+ if(!session.sharedList)return readPrivateJournal();
+ const current=()=>sessionContext()?.id===session.id;
+ const [legacy,shared]=await Promise.allSettled([readPrivateJournal(),(async()=>{
+  const token=await session.getSharedToken(),target=typeof session.sharedList==='function'?await session.sharedList():session.sharedList;return sharedAssetJournal(target,nativeFetch).read(token,{checkSession:current});
+ })()]);
+ if(!current())throw errorMessage('Portal sign-in changed.');
+ if(legacy.status==='rejected'&&shared.status==='rejected')throw errorMessage('No audit journals are available.');
+ return {events:[...(legacy.status==='fulfilled'?legacy.value.events:[]),...(shared.status==='fulfilled'?combineEvents(shared.value.events):[])].sort((a,b)=>String(b.at).localeCompare(String(a.at))),skipped:(legacy.status==='fulfilled'?legacy.value.skipped:1)+(shared.status==='fulfilled'?shared.value.skipped:1)};
 }
 export function renderJournal(host,events,{node}){
  const panel=node('section','','portal-audit-panel'),controls=node('div','','portal-audit-controls'),search=node('input'),select=node('select'),status=node('select'),results=node('div','','portal-audit-results');
@@ -165,12 +187,12 @@ export function renderJournal(host,events,{node}){
  search.oninput=select.onchange=status.onchange=draw;draw();
 }
 export async function mountPortalAudit(host,signal,{node,assetLink}){
- host.append(node('h1','Portal audit log'),node('p','Operations recorded in your private Triton work OneDrive. Asset details include before and after values and the change reason.'));
- const actions=node('div','','portal-audit-controls'),reload=node('button','Refresh audit log'),assets=node('button','Detailed asset audit'),test=node('button','Verify audit storage'),message=node('p'),list=node('div');
+ host.append(node('h1','Portal audit log'),node('p',sessionContext()?.sharedList?'Asset operations use the restricted company SharePoint journal. Previous private records remain visible to the owner.':'Operations recorded in your private Triton work OneDrive. Asset details include before and after values and the change reason.'));
+ const actions=node('div','','portal-audit-controls'),reload=node('button','Refresh audit log'),assets=node('button','Detailed asset audit'),test=node('button',sessionContext()?.sharedList?'Verify shared connection':'Verify private storage'),message=node('p'),list=node('div');
  reload.type=assets.type=test.type='button';assets.onclick=assetLink;actions.append(reload,assets,test);host.append(actions,message,list);
- async function load(){reload.disabled=true;message.textContent='Reading private audit journal…';list.replaceChildren();
- try{const result=await readJournal();if(signal.aborted)return;message.textContent=result.skipped?result.skipped+' journal files could not be read. Results are incomplete.':'Private audit journal · '+result.events.length+' operations';renderJournal(list,result.events,{node});}
+ async function load(){reload.disabled=true;message.textContent='Reading available audit journals…';list.replaceChildren();
+ try{const result=await readJournal();if(signal.aborted)return;message.textContent=result.skipped?result.skipped+' journal files could not be read. Results are incomplete.':(sessionContext()?.sharedList?'Shared and historical audit journals · ':'Private audit journal · ')+result.events.length+' operations';renderJournal(list,result.events,{node});}
  catch(e){if(!signal.aborted)message.textContent='Audit journal unavailable. Verify your private work OneDrive folder and permissions before making changes.';}
  finally{reload.disabled=false;}}
- test.onclick=async()=>{test.disabled=true;try{const s=sessionContext();if(!s?.privatePilot||!s.isOwner)throw errorMessage('Pilot owner required.');const token=await s.getAppendToken();const id=crypto.randomUUID();await runAuditedWrite({description:{method:'POST',action:'Verify audit storage',reason:'Fictional audit-only connectivity test; no business data changed.',recordDetails:[{id:'DIAGNOSTIC ONLY',action:'Simulated update',fields:{'Example location':{before:'Test Location A',after:'Test Location B'}}}]},module:'Audit diagnostics',makeId:()=>id,write:async()=>({ok:true,status:200}),store:e=>appendPrivate(token,s.id,e)});await load();const result=await readJournal();message.textContent=result.events.some(e=>e.id===id&&e.phase==='succeeded')?'Audit storage verified: test record saved and reopened.':'Audit storage verification incomplete.';}catch{message.textContent='Audit storage verification failed. No business data was changed.';}finally{test.disabled=false;}};reload.onclick=load;await load();
+ test.onclick=async()=>{test.disabled=true;try{const s=sessionContext();if(!s?.privatePilot||!s.isOwner)throw errorMessage('Pilot owner required.');if(s.sharedList){const token=await s.getSharedToken(),target=typeof s.sharedList==='function'?await s.sharedList():s.sharedList;const result=await sharedAssetJournal(target,nativeFetch).read(token,{checkSession:()=>sessionContext()?.id===s.id});message.textContent=result.skipped?'Shared journal reachable; some entries could not be validated.':'Shared audit connection verified. '+result.events.length+' journal entries; no equipment changed.';return;}const token=await s.getAppendToken();const id=crypto.randomUUID();await runAuditedWrite({description:{method:'POST',action:'Verify audit storage',reason:'Fictional audit-only connectivity test; no business data changed.',recordDetails:[{id:'DIAGNOSTIC ONLY',action:'Simulated update',fields:{'Example location':{before:'Test Location A',after:'Test Location B'}}}]},module:'Audit diagnostics',makeId:()=>id,write:async()=>({ok:true,status:200}),store:e=>appendPrivate(token,s.id,e)});await load();const result=await readJournal();message.textContent=result.events.some(e=>e.id===id&&e.phase==='succeeded')?'Audit storage verified: test record saved and reopened.':'Audit storage verification incomplete.';}catch{message.textContent='Audit storage verification failed. No business data was changed.';}finally{test.disabled=false;}};reload.onclick=load;await load();
 }

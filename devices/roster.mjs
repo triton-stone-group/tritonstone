@@ -1,4 +1,4 @@
-import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=audit261222c';
+import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=audit261223d';
 const fetch=makeAuditedFetch("Asset Management");
 import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,unavailableLifecycle,lifecycleStatuses} from './asset-audit.mjs?v=devicehistory261223a';
 import {mountBranchMap} from './branch-map.mjs?v=locations261222b';
