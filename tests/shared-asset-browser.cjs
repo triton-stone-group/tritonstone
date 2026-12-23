@@ -9,9 +9,10 @@ let journal=new Map();let sharedItems=[];const fixtureOid='11111111-1111-4111-81
 const styles=[...fs.readFileSync('index.html','utf8').matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(x=>'<style>'+x[1]+'</style>').join('');
 const html=`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/devices/roster.css"><link rel="stylesheet" href="/assets/portal-design.css"><link rel="stylesheet" href="/assets/mobile-refinement.css">${styles}</head><body class="night"><main id="view" style="max-width:1500px;margin:0 auto;padding:10px"></main><script type="module">
 import {mountRoster} from '/devices/roster.mjs';
-import {configureAudit} from '/portal-audit.mjs?v=audit261222c';
+import {configureAudit} from '/portal-audit.mjs?v=audit261223d';
+import {discoverAuditTarget} from '/audit-target.mjs';
 const admin=!new URLSearchParams(location.search).has('viewer');
-configureAudit(()=>({id:'local-fixture',privatePilot:true,isOwner:admin,actorOid:'11111111-1111-4111-8111-111111111111',sharedList:{siteId:'tritonstonela.sharepoint.com,22222222-2222-4222-8222-222222222222,33333333-3333-4333-8333-333333333333',listId:'44444444-4444-4444-8444-444444444444'},getSharedToken:async()=> 'fixture-only-selected',getAppendToken:async()=> 'fixture-only',getReadToken:async()=> 'fixture-only'}));
+configureAudit(()=>({id:'local-fixture',privatePilot:true,isOwner:admin,actorOid:'11111111-1111-4111-8111-111111111111',sharedList:()=>discoverAuditTarget({token:'fixture-only-metadata',siteName:'Fictional audit site',listName:'Fictional audit journal'}),getSharedToken:async()=> 'fixture-only-selected',getAppendToken:async()=> 'fixture-only',getReadToken:async()=> 'fixture-only'}));
 const node=(tag,txt='',cls='')=>{const e=document.createElement(tag);if(txt)e.textContent=txt;if(cls)e.className=cls;return e};
 await mountRoster(document.getElementById('view'),new AbortController().signal,{node,account:admin?'thumphrey@tritonstone.com':'viewer@example.invalid',userId:'fictional',getToken:async()=> 'fixture-only',getPersonalToken:async()=> 'fixture-only',getWorkbookWriteToken:async()=> 'fixture-only',loadBranches:async()=>[{code:'BRANCH-A',branchName:'Test Branch A',values:{}},{code:'BRANCH-B',branchName:'Test Branch B',values:{}}]});
 </script></body></html>`;
@@ -40,6 +41,17 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
   if(url.hostname==='fixture.invalid'&&p==='/people')return json({});
   if(url.hostname==='cdn.sheetjs.com')return route.fulfill({status:200,headers:cors,contentType:'text/javascript',body:'export function read(){return {SheetNames:["Active List"],Sheets:{"Active List":{}}}};export const utils={sheet_to_json:()=>[["Name"],["Example Person A"],["Example Person B"]]};'});
   if(url.hostname!=='graph.microsoft.com')return route.abort();
+  if(p==='/v1.0/sites'&&url.searchParams.has('search')){
+   assert.equal(req.headers().authorization,'Bearer fixture-only-metadata');
+   assert.equal(url.searchParams.get('search'),'Fictional audit site');
+   assert.equal(url.searchParams.get('$select'),'id,displayName');
+   return json({value:[{displayName:'Fictional audit site',id:'tritonstonela.sharepoint.com,22222222-2222-4222-8222-222222222222,33333333-3333-4333-8333-333333333333'}]});
+  }
+  if(p==='/v1.0/sites/tritonstonela.sharepoint.com,22222222-2222-4222-8222-222222222222,33333333-3333-4333-8333-333333333333/lists'){
+   assert.equal(req.headers().authorization,'Bearer fixture-only-metadata');
+   assert.equal(url.searchParams.get('$select'),'id,displayName');
+   return json({value:[{displayName:'Fictional audit journal',id:'44444444-4444-4444-8444-444444444444'}]});
+  }
   if(p.includes('/lists/44444444-4444-4444-8444-444444444444/items')){
    assert.equal(req.headers().authorization,'Bearer fixture-only-selected');
    if(method==='POST'){const fields=req.postDataJSON().fields;const item={id:String(sharedItems.length+1),fields,createdDateTime:new Date().toISOString(),createdBy:{user:{id:fixtureOid,displayName:'Microsoft-verified Test Administrator'}}};sharedItems.push(item);return json(item,201);}
