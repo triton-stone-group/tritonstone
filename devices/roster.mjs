@@ -1136,7 +1136,7 @@ export async function mountRoster(view, signal, {
 .mdl-roster .asset-history-note-group:last-child{border-bottom:0}
 .mdl-roster .asset-history-timeline-row{display:grid;grid-template-columns:minmax(115px,140px) minmax(0,1fr);gap:12px;min-width:0;padding:8px 0;align-items:stretch}
 .mdl-roster .asset-history-when{display:grid;align-content:start;gap:4px;padding:9px 1px 8px 0;font-size:13px;overflow-wrap:anywhere}
-.mdl-roster .asset-history-when strong{font-variant-numeric:tabular-nums;line-height:1.35}
+.mdl-roster .asset-history-when strong{font-size:14px!important;font-variant-numeric:tabular-nums;line-height:1.35}
 .mdl-roster .asset-history-what{min-width:0;display:grid;gap:7px;border-left:3px solid #c49b56;border-radius:0 9px 9px 0;background:#8ba6c216;padding:10px 13px;overflow-wrap:anywhere}
 .mdl-roster .history-portal .asset-history-what{border-left-color:#5ca789}
 .mdl-roster .history-legacy .asset-history-what{border-left-color:#8396aa}
