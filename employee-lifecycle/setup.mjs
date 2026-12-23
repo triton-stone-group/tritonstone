@@ -81,16 +81,22 @@ export function mountEmployeeTraining(host,signal,{node,loadVideo}){
  const card=add(host,'section','','es-training');
  card.setAttribute('aria-label','Employee Setup training video');
  add(card,'style',`
-.es-hub .es-training{margin:0;padding:clamp(12px,2.4vw,20px);border:0;border-bottom:1px solid #cfdeed;border-radius:0;background:#eaf2fa;color:#17334e}
-.es-training .es-training-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
-.es-training .es-training-copy{flex:1 1 220px;min-width:0}.es-training .es-training-copy h2{margin:0 0 4px;font-size:19px}
-.es-training .es-training-copy p{margin:0;color:#546b81;font-size:13px}
-.es-training .es-training-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.es-training video{display:block;width:100%;max-width:1040px;aspect-ratio:16/9;background:#0e2039;border-radius:10px;margin:12px auto 0;object-fit:contain}
-.es-training .es-training-status{font-size:13px;color:#435a70;margin:8px 0 0}
-.es-training .es-training-status:empty{display:none}
-.es-training [hidden]{display:none!important}
-@media(max-width:520px){.es-training .es-training-actions{width:100%}.es-training .es-training-actions>button{flex:1 1 130px}}
+.es-hub .es-head{display:flex;align-items:center;justify-content:space-between;gap:clamp(16px,3vw,36px);flex-wrap:wrap}
+.es-hub .es-head-copy{flex:1 1 300px;min-width:0}
+.es-hub .es-head .es-training{flex:0 1 510px;min-width:0;width:min(100%,510px);padding:14px 16px;border:1px solid #537296;border-radius:12px;background:#142b49;color:white}
+.es-head .es-training-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.es-hub .es-head .es-training-copy{flex:1 1 180px;min-width:0}
+.es-hub .es-head .es-training-copy h2{margin:0 0 4px;font-size:17px;line-height:1.3;color:#fff}
+.es-hub .es-head .es-training-copy p{margin:0;color:#d8e7f6;font-size:12px}
+.es-head .es-training-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.es-hub .es-head .es-training-actions button.primary{min-height:42px;background:#f3f8ff;color:#153c68;border-color:#c6daef;white-space:normal}
+.es-head .es-training-actions button.primary:hover{background:#e0ecfa}
+.es-head .es-training video{display:block;width:100%;aspect-ratio:16/9;background:#08182c;border-radius:8px;margin:12px auto 0;object-fit:contain}
+.es-hub .es-head .es-training-status{font-size:12px;color:#cfdeed;margin:8px 0 0;line-height:1.4}
+.es-head .es-training-status:empty{display:none}
+.es-head .es-training [hidden]{display:none!important}
+@media(max-width:720px){.es-hub .es-head .es-training{flex:1 1 100%;width:100%}}
+@media(max-width:520px){.es-head .es-training-actions{width:100%}.es-head .es-training-actions>button{flex:1 1 130px}}
 `);
  const header=add(card,'div','','es-training-head'),copy=add(header,'div','','es-training-copy');
  add(copy,'h2','Employee Setup training video');add(copy,'p','2:43 · Onboarding, departures, role changes and workbook workarounds');
@@ -102,7 +108,7 @@ export function mountEmployeeTraining(host,signal,{node,loadVideo}){
  let opened=false,loading=false,interactiveRetry=false,attempt=0;
  function close(){
   attempt++;opened=false;loading=false;watch.disabled=false;watch.textContent='Watch training video';watch.setAttribute('aria-expanded','false');
-  status.textContent='';video.pause();video.removeAttribute('src');video.load();video.hidden=true;
+  status.textContent='';video.pause();video.removeAttribute('src');video.preload='none';video.load();video.hidden=true;
  }
  async function show(){
   if(signal.aborted||loading)return;
@@ -112,7 +118,7 @@ export function mountEmployeeTraining(host,signal,{node,loadVideo}){
    const item=await loadVideo(interactiveRetry);
    if(signal.aborted||run!==attempt)return;
    if(!item?.url){status.textContent='The training video has not been uploaded to the shared Employee Setup library yet.';interactiveRetry=false;watch.textContent='Check for training video';return;}
-   video.src=item.url;video.hidden=false;opened=true;interactiveRetry=false;watch.textContent='Hide training video';watch.setAttribute('aria-expanded','true');status.textContent='Press play to watch. Fullscreen is available in the player controls.';
+   video.preload='metadata';video.src=item.url;video.hidden=false;opened=true;interactiveRetry=false;watch.textContent='Hide training video';watch.setAttribute('aria-expanded','true');status.textContent='Press play to watch. Fullscreen is available in the player controls.';
   }catch(e){
    if(signal.aborted||run!==attempt)return;
    interactiveRetry=true;status.textContent='Unable to access the shared IT training video. Check your Triton SharePoint permissions or sign in again.';watch.textContent='Retry training video';
@@ -151,8 +157,8 @@ export function mountEmployeeSetup(view,signal,{node,renderRecords,loadPrivateTe
 .es-hub .es-notice{border-left:4px solid #d98b22;padding:10px;background:#fff8e8;border-radius:6px;color:#694b12}
 @media(max-width:520px){.es-hub .es-tabs button{flex:1 1 45%;font-size:13px}.es-hub .es-card{padding:12px}.es-hub .es-panel{padding:10px}}
 `);
- const head=add(host,'header','','es-head');add(head,'h1','Employee Setup');add(head,'p','Manage employee access, equipment and transitions in one place.');
- mountEmployeeTraining(host,signal,{node,loadVideo:loadTrainingVideo});
+ const head=add(host,'header','','es-head'),headCopy=add(head,'div','','es-head-copy');add(headCopy,'h1','Employee Setup');add(headCopy,'p','Manage employee access, equipment and transitions in one place.');
+ mountEmployeeTraining(head,signal,{node,loadVideo:loadTrainingVideo});
  const nav=add(host,'nav','','es-tabs');nav.setAttribute('aria-label','Employee Setup sections');
  const panel=add(host,'div','','es-panel');let active=tabs.includes(initialTab)?initialTab:'New Hires',rules=null,source='',status='',privateFiles=[],privateLoaded=false,chosenRole='',formerRole='',branch='',employee='',date='',hireType='New hire',checks=new Map(),recordSignal=null;
  const tabButtons=tabs.map(t=>button(nav,t,()=>{active=t;draw();}));
