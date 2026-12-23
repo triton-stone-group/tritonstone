@@ -241,3 +241,24 @@ dialog.mdl-detail {
 }
 @media(max-height:480px){.mdl-roster.night dialog.mdl-detail[open]{display:block;overflow:auto}.night .mdl-detail .mdl-detail-body{overflow:visible}}
 }
+
+/* Interactive location map and shared activity history */
+.branch-map-panel{margin:18px 0;padding:14px;background:#102746;color:#edf6ff;border:1px solid #486b98;border-radius:12px}
+.branch-map-tools,.branch-map-info,.asset-audit-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.branch-map-tools h3{flex:1 1 190px;margin:0}
+.branch-map-tools select,.asset-audit-controls input,.asset-audit-controls select{max-width:100%;min-width:0;flex:1 1 175px;padding:9px;border-radius:7px}
+.branch-map-tools button,.branch-map-info button,.asset-audit-event button{min-height:38px;padding:8px 12px;border-radius:8px;cursor:pointer}
+.branch-map-viewport{position:relative;isolation:isolate;height:clamp(320px,48vw,560px);overflow:hidden;background:#c5dae9;border-radius:8px;touch-action:none;cursor:grab;outline-offset:3px}
+.branch-map-layer,.branch-map-pins{position:absolute;inset:0;pointer-events:none}
+.branch-map-layer img{position:absolute;width:256px!important;height:256px!important;max-width:none!important;object-fit:fill!important;user-select:none}
+.branch-map-pin{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;min-height:30px;min-width:30px;border:2px solid #fff!important;border-radius:999px!important;background:#174370!important;color:#fff!important;font-weight:700;padding:4px 8px!important;box-shadow:0 2px 6px #0006;white-space:nowrap;font-size:13px}
+.branch-map-pin:hover,.branch-map-pin:focus-visible{background:#0069a7!important;z-index:1}
+.branch-map-credit{position:absolute;bottom:0;right:0;background:#fff;color:#164264!important;font-size:12px;padding:3px 6px;pointer-events:auto}
+.branch-map-info{margin:10px 0 0;align-items:center}.branch-map-info:empty{display:none}.branch-map-info span{flex:1 1 140px}.branch-map-panel p{font-size:13px;margin:8px 0 0}.branch-map-panel p a{color:#d7f3ff}
+.asset-audit-list{display:grid;gap:10px;margin-top:12px}.asset-audit-event{padding:14px;border:1px solid #8b9aa9;border-radius:10px;overflow-wrap:anywhere}
+.night .asset-audit-event{background:#172e4a;border-color:#456586;color:#eef6ff}
+.asset-audit-title{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}.asset-audit-event p{white-space:pre-wrap;margin:10px 0}
+.asset-audit-diff{display:grid;grid-template-columns:minmax(100px,1fr) minmax(0,1fr) minmax(0,1fr);gap:8px;padding:8px 0;border-top:1px solid #8095ad55;font-size:14px}
+.asset-audit-diff span:nth-child(2)::before{content:'Before: ';font-weight:600}.asset-audit-diff span:nth-child(3)::before{content:'After: ';font-weight:600}
+.asset-reason{display:grid;gap:6px;flex:1 0 100%;font-weight:600}.asset-reason[hidden]{display:none}.asset-reason textarea{padding:10px;min-height:76px;width:100%;box-sizing:border-box;resize:vertical;border-radius:8px;font:inherit}
+@media(max-width:600px){.branch-map-tools h3{flex-basis:100%}.branch-map-tools select{flex-basis:100%}.asset-audit-diff{grid-template-columns:1fr 1fr}.asset-audit-diff b{grid-column:1/-1}}

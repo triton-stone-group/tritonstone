@@ -1,0 +1,16 @@
+/* Audit journal follows the portal theme and uses card layout on narrow devices. */
+.portal-audit-panel{margin:12px 0;max-width:100%;min-width:0}
+.portal-audit-controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0}
+.portal-audit-controls input,.portal-audit-controls select,.portal-audit-controls button{font:inherit;padding:10px 12px;min-width:0;max-width:100%;border:1px solid #879aac;border-radius:8px;background:#fff;color:#182d42}
+.portal-audit-controls input{flex:1 1 230px}
+.portal-audit-results{display:grid;gap:10px;max-width:100%}
+.portal-audit-card{border:1px solid #a7b7c7;border-radius:10px;padding:14px;background:#fff;color:#182d42;overflow-wrap:anywhere}
+.portal-audit-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.portal-audit-card p{margin:8px 0}.portal-audit-card small{display:block;color:#475d70;margin:4px 0}
+.portal-audit-outcome{font-size:13px;font-weight:700;border:1px solid currentColor;padding:3px 7px;border-radius:6px;text-transform:capitalize}
+.portal-audit-outcome.succeeded{color:#17643b;background:#e8f7ec}
+.portal-audit-outcome.failed{color:#a42a2a;background:#ffe9e9}
+.portal-audit-outcome.unconfirmed{color:#846114;background:#fff3ce}
+@media(max-width:600px){.portal-audit-controls>*{flex:1 1 100%;width:100%}.portal-audit-heading{align-items:start}.portal-audit-card{padding:10px}}
+
+.portal-audit-card .asset-audit-diff{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:start;padding:8px;border-radius:8px;background:rgba(120,145,170,.10)}.portal-audit-card .asset-audit-diff>*{min-width:0;overflow-wrap:anywhere}.portal-audit-card p,.portal-audit-card strong,.portal-audit-card small{overflow-wrap:anywhere}.portal-audit-reason{white-space:pre-wrap}@media(max-width:540px){.portal-audit-card .asset-audit-diff{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.portal-audit-card .asset-audit-diff>b{grid-column:1/-1}}

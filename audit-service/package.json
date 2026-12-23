@@ -1,0 +1,15 @@
+{
+  "name": "triton-portal-audit-append",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "index.mjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@azure/functions": "^4.6.0",
+    "@azure/identity": "^4.6.0",
+    "jose": "^6.1.0"
+  }
+}

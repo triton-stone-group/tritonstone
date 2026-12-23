@@ -155,3 +155,17 @@ export function filterAssets(records, filters) {
       });
     });
 }
+
+// Search and person drill-down must not silently paginate or truncate matching devices.
+export function assetResultWindow(records, limit, showAll=false){
+  if(showAll)return {rows:records,previous:false,next:false,page:1,pages:1};
+  const page=Math.max(1,Math.min(Math.ceil(records.length/8)||1,Math.ceil(limit/8)||1));
+  return {rows:records.slice((page-1)*8,page*8),previous:page>1,next:page*8<records.length,page,pages:Math.ceil(records.length/8)||1};
+}
+export function fleetSearchResults(matches,source,query){
+  return {total:matches.length,source,matches:matches.map(r=>({
+    title:r.model||r.device||r.type||'IT asset',person:valid(r.person)?r.person:'',location:valid(r.location)?r.location:'',
+    category:r.category||r.type||'',tag:valid(r.tag)?r.tag:'',serial:valid(r.serial)?r.serial:'',
+    lookup:[r.tag,r.serial,r.imei,r.device].find(v=>valid(v)&&!/contact|guest|warehouse|reception/i.test(v))||query
+  }))};
+}

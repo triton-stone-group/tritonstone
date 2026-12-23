@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TRITON Management Portal</title>
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261218">
 <meta name="apple-mobile-web-app-title" content="Triton">
-<meta name="portal-release" content="portal-contract-answers-20261218-v2"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=sky261215"><style>
+<meta name="portal-release" content="portal-hr-vision-20261222-v6"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=asset-audit261222"><link rel="stylesheet" href="/tritonstone/portal-audit.css?v=audit261222c"><style>
 :root{color-scheme:dark;--ink:#f4f8ff;--muted:#c6d9f6;--line:#466589;--surface:#1c365c;--canvas:#132747;--charcoal:#162d50;--accent:#2856bd;--rail:232px}
 *{box-sizing:border-box}
 body{margin:0;background:var(--canvas);color:var(--ink);font:1rem/1.5 system-ui,-apple-system,sans-serif}
@@ -884,6 +884,23 @@ function node(tag,text,cls) {
 }
 
 const portalRoot = new URL('/tritonstone/',location.origin);
+const portalAuditReady=import(new URL('portal-audit.mjs?v=audit261222c',portalRoot)).then(audit=>{
+ audit.configureAudit(()=>microsoftAccount?{id:microsoftAccount.homeAccountId+':'+sessionAbsoluteExpires,privatePilot:true,isOwner:microsoftAccount.username?.toLowerCase()==='thumphrey@tritonstone.com',getAppendToken:async()=>{
+   const account=microsoftAccount,request={scopes:['Files.ReadWrite'],account};let result;
+   try{result=await microsoft.acquireTokenSilent(request)}catch(error){if(error.name!=='InteractionRequiredAuthError')throw error;result=await microsoft.acquireTokenPopup(request)}
+   if(!account||result.account?.homeAccountId!==account.homeAccountId||microsoftAccount?.homeAccountId!==account.homeAccountId)throw Error('Choose the same Triton account.');
+   return result.accessToken;
+ },getReadToken:()=>operationsToken(false),getReason:(module,action)=>window.prompt('Reason for '+action+' in '+module+' (required):','')}:null);
+ return audit;
+});
+async function portalWriteFetch(input,init,scope,changes){
+ const audit=await portalAuditReady;
+ return audit.makeAuditedFetch(scope||current,changes)(input,init);
+}
+async function auditedRecordsFetch(input,init,scope,before,after){
+ const audit=await portalAuditReady;
+ return audit.makeAuditedFetch(scope,{recordChanges:audit.describeRecordChanges(before,after),recordDetails:audit.describeDetailedRecordChanges(before,after)})(input,init);
+}
 
 
 const moduleDocumentFolders = {
@@ -1110,9 +1127,12 @@ const operationModules = {
 };
 const operationsEndpoint = (name, fileName = 'operations-'+operationModules[name].path.replace('/','')+'.json') => 'https://graph.microsoft.com/v1.0/me/drive/root:/' + ['Triton Management Portal','_System Administration',fileName].map(encodeURIComponent).join('/');
 async function operationsToken(write=false,interactive=true) {
-  const request={scopes:write?['Files.ReadWrite']:graphScope,account:microsoftAccount};
-  try {return (await microsoft.acquireTokenSilent(request)).accessToken;}
-  catch(error) {if(write && interactive && error.name==='InteractionRequiredAuthError') return (await microsoft.acquireTokenPopup(request)).accessToken;throw error;}
+  const account=microsoftAccount;if(!account)throw Error('Sign in to Triton first.');
+  const request={scopes:write?['Files.ReadWrite']:graphScope,account};let result;
+  try {result=await microsoft.acquireTokenSilent(request);}
+  catch(error) {if(write&&interactive&&error.name==='InteractionRequiredAuthError')result=await microsoft.acquireTokenPopup(request);else throw error;}
+  if(result.account?.homeAccountId!==account.homeAccountId||microsoftAccount?.homeAccountId!==account.homeAccountId)throw Error('Choose the same Triton account used to open the portal.');
+  return result.accessToken;
 }
 async function readOperations(name,token,signal,fileName) {
   const response=await fetch(operationsEndpoint(name,fileName),{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});
@@ -1132,7 +1152,7 @@ function operationHero(view,title,description) {
 }
 const branchStoneTextures=["https://tritonstone.com/wp-content/uploads/2023/12/Montclair-Danby-Marble.jpg","https://tritonstone.com/wp-content/uploads/2023/12/Imperial-Danby-Marble.jpg","https://tritonstone.com/wp-content/uploads/2023/12/Calacatta-Lincoln-Marble.jpg","https://tritonstone.com/wp-content/uploads/2023/08/3CM-Calacatta-Borghini-Marble.png","https://tritonstone.com/wp-content/uploads/2023/08/3CM-Bianco-Rhino-Marble.png","https://tritonstone.com/wp-content/uploads/2023/08/3CM-Cremo-Delicato-Marble.png","https://tritonstone.com/wp-content/uploads/2023/08/Rosso-Portogallo-Marble.png","https://tritonstone.com/wp-content/uploads/2023/08/Calacatta-Rosa-Marble.png","https://tritonstone.com/wp-content/uploads/2023/08/Alabama-Rose-Marble.png","https://tritonstone.com/wp-content/uploads/2023/08/Montclair-Danby-Marble.png","https://tritonstone.com/wp-content/uploads/2023/06/rsz_danby_montclair_marble.jpg","https://tritonstone.com/wp-content/uploads/2023/06/Calacatta-Monet-Marble.jpg","https://tritonstone.com/wp-content/uploads/2023/06/Fantasy-Brown-Marble.jpg","https://tritonstone.com/wp-content/uploads/2023/06/Shadow-Storm-Marble.jpg","https://tritonstone.com/wp-content/uploads/2023/12/Lavezzi-Quartzite.jpg","https://tritonstone.com/wp-content/uploads/2023/12/Azul-Macaubus-Quartzite.jpg","https://tritonstone.com/wp-content/uploads/2023/06/Item_Img_91285_Mont_Blanc_Quartzite-min.jpg","https://tritonstone.com/wp-content/uploads/2023/08/3CM-Tesla-Quartzite.png","https://tritonstone.com/wp-content/uploads/2023/08/3CM-Emerald-Green-Quartzite.png","https://tritonstone.com/wp-content/uploads/2023/08/3CM-Taj-Mahal-Quartzite.png","https://tritonstone.com/wp-content/uploads/2023/08/Azul-Macaubus-Quartzite.png","https://tritonstone.com/wp-content/uploads/2023/08/Lavezzi-Quartzite.png","https://tritonstone.com/wp-content/uploads/2023/06/rsz_1white_macaubus_quartzite.jpg","https://tritonstone.com/wp-content/uploads/2023/06/rsz_cristallo_premium_quartzite.png","https://tritonstone.com/wp-content/uploads/2023/06/rsz_infinity_quartzite.jpg","https://tritonstone.com/wp-content/uploads/2023/06/rsz_taj_mahal_quartzite.png","https://tritonstone.com/wp-content/uploads/2023/06/rsz_lavezzi-quartzite.png","https://tritonstone.com/wp-content/uploads/2023/06/Lavezzi-Quartzite.png"];
 const branchLocationPhotos={"PH":"https://tritonstone.com/wp-content/uploads/elementor/thumbs/6O0A4660-qldy5nboepjthg774mvp3ly4m0k6q08wbfvbak1r28.jpg","BR":"https://tritonstone.com/wp-content/uploads/2024/09/thumbnail_IMG_1726.jpg","BH":"https://tritonstone.com/wp-content/uploads/2024/09/4500_5th_Ave_S_bldg_g_Birmingham_AL_35222_USA-Exterior-RTM08106-768x512.jpg","CI":"https://tritonstone.com/wp-content/uploads/2023/10/ChIJo-0sqcVPQIgRpyG2eMiLgDI.jpg","DA (DFW)":"https://tritonstone.com/wp-content/uploads/2023/10/ChIJ36yircEnTIYR3mtNn_-5YSc.jpg","INDY":"https://tritonstone.com/wp-content/uploads/2024/09/6025_W_80th_St_Indianapolis_IN_46278_USA-Exterior-206_Anthony_Dr_Champaign_IL_61822_USA-Exterior-IMG_0005-dusk.jpg","LR":"https://tritonstone.com/wp-content/uploads/elementor/thumbs/LPCymuF0Zz-DJI_0762-dusk-qldtx34p5qpf3vswz6ukwlvtnmiiejl9oc186s92yo.jpg","MO":"https://tritonstone.com/wp-content/uploads/2025/10/TRITON_0057.jpg","OM":"https://tritonstone.com/wp-content/uploads/2024/09/13436_Industrial_Rd_Omaha_NE_68137_USA-Exterior-R6_5929.jpg","RA":"https://tritonstone.com/wp-content/uploads/2024/09/2048x1365-3801_Tarheel_Dr_suite_100__Raleigh__NC_27609__USA-WedMay1520241715761248289.jpg","SA":"https://tritonstone.com/wp-content/uploads/2024/07/107_W_Nakoma_St_San_Antonio_TX_78216_USA-Exterior-240618_HJ_153748_MOK_HDR_0022.jpg","MEM":"https://tritonstone.com/wp-content/uploads/2024/03/4hYcOC2RTD-2048x1365-0R9A0697.jpg","SP":"https://tritonstone.com/wp-content/uploads/2024/09/thumbnail_IMG_5541.jpg","VA RDC":"https://thalhimer.com/wp-content/uploads/2017/10/4021-Seaboard-Ct.jpg","ATL FSC":"https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid=w1WWPYHY6xDUVk9aVfyB1Q&cb_client=search.gws-prod.grass&w=408&h=240&yaw=2.6727946&pitch=0&thumbfov=100","AU":"https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid=38p6mzFYmhaHRLS1Csm2-Q&cb_client=search.gws-prod.grass&w=408&h=240&yaw=193.00041&pitch=0&thumbfov=100","CH":"https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid=cG7VFYDkcWp7pO6uzyg_Sw&cb_client=search.gws-prod.grass&w=408&h=240&yaw=228.36444&pitch=0&thumbfov=100","CLT FSC":"https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid=lMr4bFsaiQ5XFkjzA5S63A&cb_client=search.gws-prod.grass&w=408&h=240&yaw=20.159956&pitch=0&thumbfov=100","RM":"https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid=3TI-SIhUnIsnqBrB0LAluQ&cb_client=search.gws-prod.grass&w=408&h=240&yaw=265.37512&pitch=0&thumbfov=100","JSH RDC":"https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid=qUpQyCw_SxIyz2hV1SQD1w&cb_client=search.gws-prod.grass&w=408&h=240&yaw=326.37515&pitch=0&thumbfov=100","HSV":"https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid=Xt2KJc9dcAG2CD5JBu0Xww&cb_client=search.gws-prod.grass&w=408&h=240&yaw=65.06632&pitch=0&thumbfov=100","KC":"https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid=8OzdNx7ANvDtBQ7pR4yD5Q&cb_client=search.gws-prod.grass&w=408&h=240&yaw=160.26273&pitch=0&thumbfov=100","KN":"https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid=uHWGAS_JNgv7lK1Cps3tog&cb_client=search.gws-prod.grass&w=408&h=240&yaw=316.73917&pitch=0&thumbfov=100","NN RDC":"https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid=0gvQXqo75L04yx2Bpz2eGA&cb_client=search.gws-prod.grass&w=408&h=240&yaw=217.31157&pitch=0&thumbfov=100","PM":"https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid=xKrmYozwgwL9ykLftXb_wg&cb_client=search.gws-prod.grass&w=408&h=240&yaw=331.80472&pitch=0&thumbfov=100","CORP":"https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid=qUpQyCw_SxIyz2hV1SQD1w&cb_client=search.gws-prod.grass&w=408&h=240&yaw=326.37515&pitch=0&thumbfov=100","TOE":"https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid=qUpQyCw_SxIyz2hV1SQD1w&cb_client=search.gws-prod.grass&w=408&h=240&yaw=326.37515&pitch=0&thumbfov=100","NO":"https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid=fNzHsyEyaVcO0ZjXK3Pmgg&cb_client=search.gws-prod.grass&w=408&h=240&yaw=308.54163&pitch=0&thumbfov=100"};
-const branchFields=['Branch','Code','City','State','Address','Manager','Contact','Phone','Email','Region','Type','Time zone','Inventory time','Distribution group','Regional contacts','Status','Photo URL','Notes'];
+const branchFields=['Branch','Code','City','State','Address','Manager','Contact','Phone','Email','Region','Type','Time zone','Inventory time','Distribution group','Regional contacts','Status','Photo URL','Notes','Latitude','Longitude'];
 function branchCardInfo(r){
  const val=(item,key)=>String(item.values?.[key]||'');
  const houstonPhoto=new URL('assets/branches/houston-baythorne.webp',portalRoot).href;
@@ -1162,7 +1182,7 @@ async function manageLocations(view,signal,action,id,refreshLocations){
  const download=node('button'),importButton=node('button');
  const dialog=document.createElement('dialog');dialog.className='branch-dialog';view.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  const close=()=>{dialog.close();dialog.replaceChildren();};signal.addEventListener('abort',()=>{if(dialog.open)close();},{once:true});
- async function save(next){const token=await operationsToken(true),latest=await readOperations('Branch Directory',token,signal);if(latest.etag!==etag)throw Error('The directory changed on another device. Refresh before saving.');const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};if(etag)headers['If-Match']=etag;const response=await fetch(operationsEndpoint('Branch Directory')+':/content',{method:'PUT',headers,body:JSON.stringify({records:next}),signal});if(!response.ok)throw Error('Directory could not be saved ('+response.status+').');const meta=await response.json();etag=meta.eTag;records=next;void refreshLocations();}
+ async function save(next){const token=await operationsToken(true),latest=await readOperations('Branch Directory',token,signal);if(latest.etag!==etag)throw Error('The directory changed on another device. Refresh before saving.');const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};if(etag)headers['If-Match']=etag;const response=await auditedRecordsFetch(operationsEndpoint('Branch Directory')+':/content',{method:'PUT',headers,body:JSON.stringify({records:next}),signal},'Branch Directory',latest.records,next);if(!response.ok)throw Error('Directory could not be saved ('+response.status+').');const meta=await response.json();etag=meta.eTag;records=next;void refreshLocations();}
  function editor(r){dialog.replaceChildren(node('h2',r?'Edit branch':'Add branch'));const form=document.createElement('form'),inputs={};for(const key of branchFields){const label=node('label',key),input=document.createElement(['Notes','Address','Regional contacts'].includes(key)?'textarea':'input');input.value=r?val(r,key):key==='Status'?'Active':'';input.name=key;if(key==='Branch')input.required=true;label.append(input);form.append(label);inputs[key]=input;}const message=node('p'),submit=node('button','Save branch','primary');submit.type='submit';const cancel=node('button','Cancel');cancel.type='button';cancel.onclick=close;form.append(message,submit,cancel);if(r){const del=node('button','Delete branch');del.type='button';del.onclick=async()=>{if(del.textContent!=='Confirm delete'){del.textContent='Confirm delete';return;}try{await save(records.filter(x=>x.id!==r.id));close();}catch(e){message.textContent=e.message;}};form.append(del);}form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{const entry={id:r?.id||crypto.randomUUID(),values:Object.fromEntries(branchFields.map(k=>[k,inputs[k].value.trim()])),updatedAt:new Date().toISOString()};await save(r?records.map(x=>x.id===r.id?entry:x):[...records,entry]);close();}catch(e){message.textContent=e.message;submit.disabled=false;}};dialog.append(form);if(!dialog.open)dialog.showModal();}
  importButton.onclick=()=>{dialog.replaceChildren(node('h2','Import directory'));const text=document.createElement('textarea');text.setAttribute('aria-label','Directory JSON');text.rows=12;const note=node('p','Import adds new locations and updates matching IDs. Other locations are retained.'),message=node('p'),apply=node('button','Save imported branches','primary'),cancel=node('button','Cancel');cancel.onclick=close;apply.onclick=async()=>{apply.disabled=true;try{const data=JSON.parse(text.value),incoming=Array.isArray(data)?data:data.records;if(!Array.isArray(incoming)||!incoming.length||incoming.some(r=>!r.id||!r.values?.Branch))throw Error('Use a directory containing branch IDs and names.');const merged=new Map(records.map(r=>[r.id,r]));incoming.forEach(r=>merged.set(r.id,{id:String(r.id),values:Object.fromEntries(branchFields.map(k=>[k,String(r.values[k]||'')])),updatedAt:new Date().toISOString()}));await save([...merged.values()]);close();}catch(e){message.textContent=e.message;apply.disabled=false;}};dialog.append(note,text,message,apply,cancel);dialog.showModal();};
  download.onclick=()=>{const lines=['<!doctype html><meta charset="utf-8"><title>Branch Directory</title><style>body{font:16px system-ui;max-width:900px;margin:40px auto}article{break-inside:avoid;border-bottom:1px solid #aaa;padding:20px}dt{font-weight:bold}dd{margin:0 0 8px;white-space:pre-wrap}</style><h1>Branch Directory</h1>'];const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));for(const r of records){lines.push('<article><h2>'+esc(val(r,'Branch'))+'</h2><dl>'+branchFields.filter(k=>val(r,k)).map(k=>'<dt>'+esc(k)+'</dt><dd>'+esc(val(r,k))+'</dd>').join('')+'</dl></article>');}const url=URL.createObjectURL(new Blob(lines,{type:'text/html'})),a=document.createElement('a');a.href=url;a.download='Branch Directory.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
@@ -1384,7 +1404,7 @@ function renderSpeedShip(panel, signal) {
           values: {...match?.values, ...supplied, 'Last update': new Date().toISOString()}
         };
         const next = match ? latest.records.map(record => record === match ? updated : record) : [...latest.records, updated];
-        const response = await fetch(operationsEndpoint('Shipment Tracker', speedShipFile) + ':/content', {
+        const response = await auditedRecordsFetch(operationsEndpoint('Shipment Tracker', speedShipFile) + ':/content', {
           method: 'PUT', signal,
           headers: {
             Authorization: 'Bearer ' + token,
@@ -1392,7 +1412,7 @@ function renderSpeedShip(panel, signal) {
             ...(latest.etag ? {'If-Match': latest.etag} : {'If-None-Match': '*'})
           },
           body: JSON.stringify({records: next})
-        });
+        },'Shipment Tracker',latest.records,next);
         if (!response.ok) throw Error(response.status === 412
           ? 'The feed changed while saving. Try again.'
           : 'OneDrive could not save the shipment (' + response.status + ').');
@@ -1471,8 +1491,9 @@ function compareTaskDueDates(a,b) {
     || String(a.values.Task || '').localeCompare(String(b.values.Task || ''));
 }
 
-async function renderOperations(view,name,signal,{showHero = true} = {}) {
+async function renderOperations(view,name,signal,{showHero = true,initialDraft=null} = {}) {
   const config=operationModules[name];
+  const lifecycle=name==='Employee Onboarding & Offboarding',recordAccount=microsoftAccount,canWrite=!lifecycle||recordAccount?.username?.toLowerCase()==='thumphrey@tritonstone.com';
   if (showHero) operationHero(view,name==='Device Inventory'?'Device Setup Queue':config.label||name,config.description);
   const controls=node('div','','operations-controls');
   const search=document.createElement('input');search.type='search';search.placeholder='Search '+(config.label||name).toLowerCase();search.setAttribute('aria-label','Search '+(config.label||name));search.value=portalQueryFor(name==='Device Inventory'&&current==='Device Setup Queue'?'Device Setup Queue':name);
@@ -1481,6 +1502,7 @@ async function renderOperations(view,name,signal,{showHero = true} = {}) {
   if(name==='Shipment Tracker'){const eta=node('button','Run ETA Update');eta.onclick=()=>go('Shipping ETA');controls.append(eta);}
   const status=node('p','Loading private OneDrive records…','operations-status');status.setAttribute('role','status');
   const list=node('div','','operations-records');view.append(controls,status,list);
+  if(lifecycle){const note=node('p',canWrite?'Transition records are saved to your private work OneDrive. Saving a draft does not perform employee setup or access changes.':'Transition records are private to your work OneDrive. The audited write pilot is owner-only; prepare or export drafts until multi-user write access is enabled.','operations-status');view.append(note);}
   void appendModuleDocuments(view,name,signal);
   let records=[],etag=null,ready=false;
   const outlookAccount=microsoftAccount;
@@ -1595,7 +1617,7 @@ async function renderOperations(view,name,signal,{showHero = true} = {}) {
         action.setAttribute('aria-label','Actions for '+(record.values.Task||'untitled task'));
         action.setAttribute('aria-haspopup','dialog');
       }
-      action.onclick=()=>name==='Task Tracker'?taskActions(record):editor(record);
+      action.onclick=()=>name==='Task Tracker'?taskActions(record):editor(record);if(lifecycle&&!canWrite){action.disabled=true;action.title='Audited write pilot is owner-only';}
       card.append(heading,dl,action);
       if(canReadOutlook&&record.id.startsWith('outlook:')&&/^https:\/\/(?:outlook\.office\.com|outlook\.office365\.com|outlook\.cloud\.microsoft|outlook\.live\.com)\//i.test(record.outlookUrl||'')){
         const link=node('a','Open in Outlook');
@@ -1610,17 +1632,18 @@ async function renderOperations(view,name,signal,{showHero = true} = {}) {
     ready=false;add.disabled=true;refresh.disabled=true;
     try{const token=await operationsToken();const data=await readOperations(name,token,signal);signal.throwIfAborted();records=data.records;etag=data.etag;ready=true;status.textContent=records.length+' records · Private OneDrive storage';draw();}
     catch(error){if(!signal.aborted){status.textContent='Unable to complete this request. Please try again.'+' Refresh to retry.';}}
-    finally{add.disabled=!ready;refresh.disabled=false;}
+    finally{add.disabled=!ready||!canWrite;refresh.disabled=false;}
   }
   async function save(next,button,feedback,editedTask,interactive=true){
     button.disabled=true;
     try{
+      if(lifecycle&&(!canWrite||recordAccount!==microsoftAccount||signal.aborted))throw Error('This transition record cannot be changed in the current session.');
       const token=await operationsToken(true,interactive);
       const latest=await readOperations(name,token,signal);
       if(latest.etag!==etag)throw Error('Records changed on another device. Close this form, refresh, and try again.');
       const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
-      if(etag)headers['If-Match']=etag;
-      const response=await fetch(operationsEndpoint(name)+':/content',{method:'PUT',headers,body:JSON.stringify({records:next}),signal});
+      if(etag)headers['If-Match']=etag;else if(lifecycle)headers['If-None-Match']='*';
+      const response=await auditedRecordsFetch(operationsEndpoint(name)+':/content'+(lifecycle&&!etag?'?@microsoft.graph.conflictBehavior=fail':''),{method:'PUT',headers,body:JSON.stringify({records:next}),signal},name,latest.records,next);
       if(!response.ok)throw Error(response.status===412?'Records changed on another device. Refresh before saving.':'OneDrive did not save the record ('+response.status+'). Microsoft write access may need approval.');
       if(editedTask){
         const expected=editedTask.values['Due date']||'';
@@ -1697,7 +1720,8 @@ async function renderOperations(view,name,signal,{showHero = true} = {}) {
     dialog.onclose=()=>dialog.remove();
     dialog.showModal();
   }
-  function editor(record){
+  function editor(record,template=null){
+    if(signal.aborted||!ready||(lifecycle&&!canWrite))return;
     const dialog=document.createElement('dialog');dialog.className='operation-dialog';
     const form=document.createElement('form');form.className='operation-form';
     form.append(node('h2',record?'Edit record':'Add record'));
@@ -1707,7 +1731,7 @@ async function renderOperations(view,name,signal,{showHero = true} = {}) {
       if(field==='Status' && config.statuses.length){input=document.createElement('select');for(const value of config.statuses){const option=node('option',value);option.value=value;input.append(option);}}
       else if(field==='Notes'||field==='Instructions'){input=document.createElement('textarea');input.rows=5;}
       else {input=document.createElement('input');input.type=field.includes('date')?'date':field==='Email'?'email':'text';}
-      input.value=record?.values[field]|| (field==='Status'?config.statuses[0]:'');input.required=field===config.fields[0];input.maxLength=field==='Instructions'?30000:5000;
+      input.value=record?.values[field]??template?.[field]?? (field==='Status'?config.statuses[0]:'');input.required=field===config.fields[0]||(lifecycle&&['Transition','Due date'].includes(field));input.maxLength=field==='Instructions'||(lifecycle&&field==='Notes')?30000:5000;
       inputs[field]=input;label.append(input);form.append(label);
     }
     const checks=[];
@@ -1716,9 +1740,10 @@ async function renderOperations(view,name,signal,{showHero = true} = {}) {
     const actions=node('div','','operation-actions');const cancel=node('button','Cancel'),submit=node('button','Save to OneDrive','primary');cancel.type='button';cancel.onclick=()=>dialog.close();submit.type='submit';actions.append(cancel,submit);
     if(record&&!(name==='Task Tracker'&&record.id.startsWith('outlook:'))){const remove=node('button','Delete record');remove.type='button';remove.onclick=async()=>{if(!confirm('Delete this record?'))return;if(await save(records.filter(x=>x.id!==record.id),remove,feedback)){dialog.close();await load();}};actions.prepend(remove);}
     form.append(feedback,actions);form.onsubmit=async event=>{event.preventDefault();const item={id:record?.id||crypto.randomUUID(),values:Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value.trim()])),outlookUrl:record?.outlookUrl,checks:checks.filter(([,input])=>input.checked).map(([name])=>name),updatedAt:new Date().toISOString()};const next=record?records.map(x=>x.id===record.id?item:x):[item,...records];const editedTask=name==='Task Tracker'?item:undefined;if(await save(next,submit,feedback,editedTask)){dialog.close();if(!editedTask)await load();}};
-    dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+    dialog.append(form);document.body.append(dialog);dialog.onclose=()=>{signal.removeEventListener('abort',closeOnAbort);dialog.remove();};const closeOnAbort=()=>{if(dialog.open)dialog.close();};signal.addEventListener('abort',closeOnAbort,{once:true});dialog.showModal();
   }
-  search.oninput=draw;refresh.onclick=load;add.onclick=()=>{if(ready)editor();};await load();
+  search.oninput=draw;refresh.onclick=load;add.onclick=()=>{if(ready&&canWrite)editor();};await load();
+  if(lifecycle&&initialDraft&&ready&&canWrite&&!signal.aborted)editor(null,initialDraft);
   resumeOutlook?.();
 }
 const contractTextCache=new Map();
@@ -1727,7 +1752,7 @@ async function renderContracts(view,signal,interactive=false){
  const account=microsoftAccount;
  const loading=node('div','Opening Contract Management…','module-documents');view.replaceChildren(loading);
  try{
-  const {mountContractWorkspace}=await import(new URL('contracts/readiness-workspace.mjs?v=contract-summary-261220',portalRoot));
+  const {mountContractWorkspace}=await import(new URL('contracts/readiness-workspace.mjs?v=audit261222c',portalRoot));
   if(signal.aborted||account!==microsoftAccount)return;
   await mountContractWorkspace(view,{signal,account,isCurrent:()=>account===microsoftAccount,getSharePointToken,getWorkbookWriteToken,portalRoot,initialQuery:portalQueryFor('Contract Management'),onRefresh:()=>render(),cache:contractTextCache,pdfPageLines,readPdfPage,appendHighlights,interactive});
  }catch(err){if(!signal.aborted){loading.textContent='Contract Management could not load. Refresh the portal and try again.';if(!loading.isConnected)view.replaceChildren(loading);console.error('Contract workspace load failed',err)}}
@@ -1847,7 +1872,7 @@ function renderDashboard(view) {
     const key=add(training,'div','','ops-key');
     for(const [name,n,color] of parts)if(n||name!=='Unknown'){const label=add(key,'span');add(label,'i').style.backgroundColor=color;add(label,'span',name+' '+n)}
   },failed(training,trainingStat));
-  track(after(350,()=>import(new URL('devices/roster.mjs?v=privacy261218',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
+  track(after(350,()=>import(new URL('devices/roster.mjs?v=devicehistory261223a',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
     fleet.replaceChildren();deviceStat(data.total,'MDL · '+data.locations+' inventory labels');
     const top=data.families;
     for(const [name,n] of top){
@@ -1879,7 +1904,7 @@ function renderDashboard(view) {
   operational(after(3000,()=>read('Employee Onboarding & Offboarding')),'Employee transitions',rows=>follow('Open employee transitions',rows.length,route('Employee Onboarding & Offboarding')));
   drawProgress();
 }
-const hrSections = ['Overview','People Directory','Org Chart','ADP','Benefits & Leave','Open Enrollment','Hiring','Onboarding','HR Requests',
+const hrSections = ['Overview','Executive Vision','People Directory','Org Chart','ADP','Benefits & Leave','Open Enrollment','Hiring','Onboarding','HR Requests',
   'Payroll & Job Changes','Training & Compliance','Performance & Development','Employee Relations','Offboarding',
   'Employee Reference Guide','Employee Resources','Triton Pulse','Employee Onboarding Resources','Triton 360'];
 const hrResourceRoutes = new Map([
@@ -1968,7 +1993,9 @@ const workspacePhotos = [
   ["commons-65dc68f56ffb026b96", "Marble sample"],
   ["commons-40c734ac27e3fbb883", "Polished granite"],
   ["commons-0cd59337a4be3589d3", "Polished granite"],
-  ["commons-ee9187c2ed4f42aa76", "Marble sample"]
+  ["commons-ee9187c2ed4f42aa76", "Marble sample"],
+  ["commons-128b96e73b7dfb694f", "Kitchen sink"],
+  ["commons-8a68aa93f613f56ac8", "Kitchen sink"]
 ];
 const workspacePhotoKey = 'triton.workspace-photo.next';
 const workspacePhotoPersistentKey = 'triton.workspace-photo.next.v2';
@@ -2143,8 +2170,8 @@ async function getSharePointToken(interactive) {
 
 function renderRockItHub(view) {
   const page = node('section', '', 'records-hub rock-it-hub');
-  const hero = node('header', '', 'records-hub-heading');
-  hero.append(node('h1', 'Rock-It CRM'));
+  const hero = node('header', '', 'records-hub-heading rock-it-film-heading');
+  const title=node('div','','rock-it-film-copy');title.append(node('h1','Rock-It CRM'),node('p','Explore the live system and portal demonstrations.'));hero.append(title);
   const grid = node('div', '', 'records-hub-grid');
   const versions = [
     {title:'Rock-It CRM Original', icon:'↗', color:'#00816b', description:'Open the live CRM in a new tab.', href:'https://rockitcrm.app/dashboard', external:true},
@@ -2172,7 +2199,13 @@ function renderRockItHub(view) {
   const previousEndpoint='https://graph.microsoft.com/v1.0/me/drive/root:/Triton%20Management%20Portal/'+previousFileName;
   const panel=node('section','','crm-film');
   const css=node('style',`
-  .rock-it-hub .crm-film{width:min(100%,680px);margin:22px auto 0;border:1px solid #567293;border-radius:16px;overflow:hidden;background:#0e2039;color:#f4f8ff;grid-column:1/-1}
+  .rock-it-hub .rock-it-film-heading{display:flex;align-items:center;justify-content:space-between;gap:clamp(16px,3vw,36px);flex-wrap:wrap;padding:clamp(18px,3vw,30px)}
+  .rock-it-hub .rock-it-film-copy{flex:1 1 280px;min-width:0}
+  .rock-it-hub .crm-film{flex:0 1 380px;width:min(100%,380px);min-width:0;margin:0;border:1px solid #80bdda;border-radius:14px;overflow:hidden;background:#0e2039;color:#f4f8ff;box-shadow:0 9px 20px #07162c66}
+  .crm-film .crm-cinema{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#000;color:#fff;overflow:hidden}
+  .crm-film .crm-cinema:not([open]){display:none!important}.crm-film .crm-cinema[open]{display:grid;place-items:center}.crm-film .crm-cinema::backdrop{background:#000}
+  .crm-film .crm-cinema video{width:100%;height:100%;object-fit:contain}.crm-film .crm-cinema-close{position:absolute;z-index:2;top:18px;right:18px;width:46px;height:46px;padding:0;border-radius:50%;background:#142e48ed;border:1px solid #9bc4ec;color:white;font-size:24px}
+  @media(max-width:720px){.rock-it-hub .crm-film{flex:1 1 100%;width:100%;max-width:380px;margin:auto}}
   .crm-film .film-head,.crm-film .film-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 18px;flex-wrap:wrap}
   .crm-film .film-head strong{font-size:17px}.crm-film small{font-size:13px;color:#c3d8ef}
   .crm-film video{display:block;width:100%;aspect-ratio:16/9;background:black;object-fit:contain}
@@ -2190,27 +2223,25 @@ function renderRockItHub(view) {
   status.setAttribute('role','status');
   const action=node('button','Choose presentation'),pick=node('input');
   pick.type='file';pick.accept='video/mp4,.mp4';pick.hidden=true;action.hidden=true;
-  tools.append(status,action,pick);tools.hidden=true;panel.append(artwork,css,cover,video,tools);page.append(panel);
+  tools.append(status,action,pick);tools.hidden=true;
+  const cinema=node('dialog','','crm-cinema');cinema.setAttribute('aria-label','Rock-It CRM presentation');const close=node('button','×','crm-cinema-close');close.type='button';close.setAttribute('aria-label','Close CRM presentation');cinema.append(close,video);panel.append(artwork,css,cover,cinema,tools);hero.append(panel);
   let objectUrl;
-  signal.addEventListener('abort',()=>{video.pause();video.removeAttribute('src');video.load();if(objectUrl)URL.revokeObjectURL(objectUrl)},{once:true});
+  function showCover(){video.pause();if(cinema.open)cinema.close();video.hidden=true;cover.hidden=false;if(!signal.aborted)cover.focus({preventScroll:true});}
+  close.onclick=showCover;cinema.addEventListener('close',()=>{if(!video.hidden)showCover();});
+  signal.addEventListener('abort',()=>{showCover();video.removeAttribute('src');video.load();if(objectUrl)URL.revokeObjectURL(objectUrl)},{once:true});
   function ready(src){
     if(signal.aborted)return;
     video.src=src;video.hidden=true;cover.hidden=false;cover.disabled=false;tools.hidden=true;
     cover.onclick=()=>{
       cover.hidden=true;video.hidden=false;tools.hidden=true;
-      const play=video.play();
-      if(video.requestFullscreen)video.requestFullscreen().catch(()=>{});
-      else if(video.webkitEnterFullscreen)try{video.webkitEnterFullscreen()}catch{}
-      play.catch(()=>{if(!video.error){video.hidden=true;cover.hidden=false}});
+      if(!cinema.open)cinema.showModal();
+      video.play().catch(()=>{/* Native play controls remain available if autoplay is blocked. */});
     };
-    video.onended=()=>{
-      if(document.fullscreenElement===video)document.exitFullscreen().catch(()=>{});
-      video.hidden=true;cover.hidden=false;video.currentTime=0;cover.focus({preventScroll:true});
-    };
+    video.onended=()=>{video.currentTime=0;showCover();};
   }
   function missing(message){
     if(signal.aborted)return;
-    tools.hidden=false;cover.hidden=true;status.textContent=message;video.hidden=true;action.hidden=false;action.textContent='Choose presentation';action.onclick=()=>pick.click();
+    showCover();tools.hidden=false;cover.hidden=true;status.textContent=message;video.hidden=true;action.hidden=false;action.textContent='Choose presentation';action.onclick=()=>pick.click();
   }
   video.onerror=()=>{if(video.hasAttribute('src'))missing('Playback unavailable. Choose the revised CEO Vision MP4 to play it here.')};
   pick.onchange=async()=>{
@@ -2219,11 +2250,11 @@ function renderRockItHub(view) {
    const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
    if(digest!=='3df597b11d9dd416b8e614a1659277d4d381ce1f819b012a7edae3eea0917014')return missing('Choose the revised CEO Vision recording.');
    if(signal.aborted)return;
-   objectUrl=URL.createObjectURL(file);ready(objectUrl);
+   if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(file);ready(objectUrl);
    status.textContent='Saving the presentation to your private work OneDrive…';
    try{
     const token=await operationsToken(true);
-    const res=await fetch(endpoint+':/content?@microsoft.graph.conflictBehavior=fail',{method:'PUT',signal,headers:{Authorization:'Bearer '+token,'Content-Type':'video/mp4','If-None-Match':'*'},body:file});
+    const res=await portalWriteFetch(endpoint+':/content?@microsoft.graph.conflictBehavior=fail',{method:'PUT',signal,headers:{Authorization:'Bearer '+token,'Content-Type':'video/mp4','If-None-Match':'*'},body:file},'Rock-It CRM video');
     if(!res.ok)throw Error();
     status.textContent='Saved to OneDrive. Press play to begin.';
    }catch{tools.hidden=false;action.hidden=true;status.textContent='Ready for this session. The OneDrive copy could not be saved.'}
@@ -3040,7 +3071,7 @@ header .pulse-tools-toggle[aria-expanded="true"]::before{content:"›"}
       status.textContent = 'Saving the November issue to your work OneDrive…';
       const token = await operationsToken(true);
       const endpoint = 'https://graph.microsoft.com/v1.0/me/drive/root:/' + novemberPulsePath.map(encodeURIComponent).join('/') + ':/content';
-      const response = await fetch(endpoint, {
+      const response = await portalWriteFetch(endpoint, {
         method:'PUT', headers:{Authorization:'Bearer ' + token, 'Content-Type':'text/html; charset=utf-8'}, body:file, signal
       });
       if (!response.ok) throw Error('OneDrive could not save the issue (' + response.status + '). Try setup again.');
@@ -3190,7 +3221,7 @@ function render() {
   }
   if (hrSection) {
     const groups = [
-      ['People & Insights',['Overview','People Directory','Org Chart','ADP']],
+      ['People & Insights',['Overview',...(canViewToddFiles?['Executive Vision']:[]),'People Directory','Org Chart','ADP']],
       ['Benefits & Payroll',['Benefits & Leave','Open Enrollment','Payroll & Job Changes']],
       ['Talent & Experience',['Hiring','Onboarding','Performance & Development','Training & Compliance']],
       ['HR Services',['HR Requests','Employee Relations','Offboarding']],
@@ -3218,6 +3249,14 @@ function render() {
   view.replaceChildren();
   if (!el('login').hidden) return;
   resourceRequest = new AbortController();
+  if (hrSection === 'Executive Vision') {
+    if (!canViewToddFiles) { go('HR: Overview'); return; }
+    const signal=resourceRequest.signal;
+    import(new URL('hr/vision.mjs?v=audit261222c',portalRoot))
+      .then(({mountHRVision})=>{if(!signal.aborted)mountHRVision(view,{signal,getToken:operationsToken});})
+      .catch(()=>{if(!signal.aborted)view.append(node('p','The HR executive vision player could not load. Refresh the portal to retry.'));});
+    return;
+  }
   if (hrSection === 'Triton Pulse') {
     appendConstructionNotice(view);
     renderTritonPulse(view, resourceRequest.signal);
@@ -3244,7 +3283,13 @@ function render() {
     const signal = resourceRequest.signal;
     import(new URL('hr/workspace.mjs?v=sky261215', portalRoot))
       .then(({mountHR}) => {
-        if (!signal.aborted) mountHR(view, hrSection, section => go('HR: ' + section));
+        if (signal.aborted) return;
+        mountHR(view, hrSection, section => go('HR: ' + section));
+        if(hrSection==='Overview'&&canViewToddFiles){
+          import(new URL('hr/vision.mjs?v=audit261222c',portalRoot))
+            .then(({mountHRVision})=>{if(!signal.aborted)mountHRVision(view,{signal,getToken:operationsToken,overview:true});})
+            .catch(()=>{if(!signal.aborted)view.append(node('p','Executive Vision could not load. Select Executive Vision in the HR navigation to retry.'));});
+        }
       })
       .catch(() => {
         if (!signal.aborted) view.append(node('p', 'Triton HR could not load. Refresh the portal to try again.'));
@@ -3265,16 +3310,20 @@ function render() {
     appendConstructionNotice(view);
   }
   if(current==='Admin Center') {
+    const auditPage=new URLSearchParams(location.search).get('section')==='audit';
     if(!canViewToddFiles){go('Dashboard');return;}
     const signal=resourceRequest.signal;
-    if(new URLSearchParams(location.search).get('section')==='inventory'){
+    if(auditPage){
+      const back=node('button',canViewToddFiles?'Admin Center':'Dashboard','records-hub-back');back.onclick=()=>go(canViewToddFiles?'Admin Center':'Dashboard');view.append(back);
+      portalAuditReady.then(audit=>{if(!signal.aborted)return audit.mountPortalAudit(view,signal,{node,assetLink:()=>go('Asset Management',new URLSearchParams({inventory:'audit'}))})}).catch(()=>{if(!signal.aborted)view.append(node('p','Audit journal could not load.'))});
+    }else if(new URLSearchParams(location.search).get('section')==='inventory'){
       const back=node('button','← Admin Center','records-hub-back');back.onclick=()=>go('Admin Center');view.append(back);
-      import(new URL('inventory/dashboard.mjs?v=calendar-year-default261220',portalRoot)).then(({mountInventoryCalendarAdmin})=>{
+      import(new URL('inventory/dashboard.mjs?v=audit261222c-calendar-year261223',portalRoot)).then(({mountInventoryCalendarAdmin})=>{
         if(!signal.aborted&&microsoftAccount?.username?.toLowerCase()==='thumphrey@tritonstone.com')mountInventoryCalendarAdmin(view,signal,portalRoot,{getReadToken:getSharePointToken,onViewChange:saveInventoryView,getWriteToken:async()=>{if(microsoftAccount?.username?.toLowerCase()!=='thumphrey@tritonstone.com')throw Error('Admin access required.');return getWorkbookWriteToken();}});
       }).catch(()=>{if(!signal.aborted)view.append(node('p','Inventory administration could not load. Refresh the portal to retry.'));});
     }else{
       const page=node('section','','records-hub'),hero=node('header','','records-hub-heading'),grid=node('div','','records-hub-grid');hero.append(node('h1','Admin Center'));
-      const card=node('button','','records-hub-card');card.type='button';card.append(node('span','','records-hub-photo records-photo-reference'));const copy=node('span','','records-hub-copy');copy.append(node('strong','Inventory'),node('span','Calendar imports, original source files and source discrepancies.'));card.append(copy);card.onclick=()=>go('Admin Center',new URLSearchParams({section:'inventory'}));grid.append(card);const assets=node('button','','records-hub-card');assets.type='button';assets.append(node('span','','records-hub-photo records-photo-devices'));const assetsCopy=node('span','','records-hub-copy');assetsCopy.append(node('strong','Asset Management'),node('span','Source and specifications administration'));assets.append(assetsCopy);assets.onclick=()=>go('Device Inventory',new URLSearchParams({inventory:'sources'}));grid.append(assets);page.append(hero,grid);view.append(page);
+      const card=node('button','','records-hub-card');card.type='button';card.append(node('span','','records-hub-photo records-photo-reference'));const copy=node('span','','records-hub-copy');copy.append(node('strong','Inventory'),node('span','Calendar imports, original source files and source discrepancies.'));card.append(copy);card.onclick=()=>go('Admin Center',new URLSearchParams({section:'inventory'}));grid.append(card);const assets=node('button','','records-hub-card');assets.type='button';assets.append(node('span','','records-hub-photo records-photo-devices'));const assetsCopy=node('span','','records-hub-copy');assetsCopy.append(node('strong','Asset Management'),node('span','Source and specifications administration'));assets.append(assetsCopy);assets.onclick=()=>go('Device Inventory',new URLSearchParams({inventory:'sources'}));grid.append(assets);const audit=node('button','','records-hub-card');audit.type='button';audit.append(node('span','','records-hub-photo records-photo-reference'));const auditCopy=node('span','','records-hub-copy');auditCopy.append(node('strong','Portal audit log'),node('span','Shared operation history and asset activity'));audit.append(auditCopy);audit.onclick=()=>go('Admin Center',new URLSearchParams({section:'audit'}));grid.append(audit);page.append(hero,grid);view.append(page);
     }
   }
   else if (current === 'Rock-It CRM') {
@@ -3322,13 +3371,13 @@ function render() {
   }
   else if(current==='Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('inventory/dashboard.mjs?v=calendar-year-default261220', portalRoot))
+    import(new URL('inventory/dashboard.mjs?v=audit261222c-calendar-year261223', portalRoot))
       .then(({mountInventory}) => { if (!signal.aborted) return mountInventory(view, signal, operationsToken, portalRoot, {getReadToken:getSharePointToken,getWriteToken:getWorkbookWriteToken,onViewChange:saveInventoryView}); })
       .catch(() => { if (!signal.aborted) view.append(node('p', 'Inventory comparison could not load.')); });
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=privacy261218', portalRoot))
+    import(new URL('devices/roster.mjs?v=devicehistory261223a', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
         const term=portalQueryFor('Device Inventory');
@@ -3343,16 +3392,44 @@ function render() {
   else if(current==='Device Setup Queue') void renderOperations(view,'Device Inventory',resourceRequest.signal);
   else if(current==='Outbound Mail') {
     const signal = resourceRequest.signal;
-    import(new URL('outbound-mail/mail.js', portalRoot))
+    import(new URL('outbound-mail/mail.js?v=audit261222c', portalRoot))
       .then(({renderMail}) => { if (!signal.aborted) return renderMail(view, signal, {node, hero: operationHero, getToken: operationsToken}); })
       .catch(error => { if (!signal.aborted) view.append(node('p', 'Outbound Mail could not load. Please try again.')); });
   }
   else if(current==='Shipment Tracker') renderShipmentTracker(view,resourceRequest.signal);
   else if(current==='Employee Onboarding & Offboarding') {
     const signal=resourceRequest.signal, key=current;
-    import(new URL('employee-lifecycle/setup.mjs?v=privacy261218',portalRoot))
+    const trainingName='Triton Employee Setup - Training Video.mp4',trainingSize=14901602;
+    async function trainingTarget(interactive=false){
+      const token=await getSharePointToken(interactive);
+      const root='https://graph.microsoft.com/v1.0';
+      const request=async path=>fetch(root+path,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});
+      const get=async path=>{const r=await request(path);if(!r.ok)throw Error('SharePoint access unavailable');return r.json();};
+      const site=await get('/sites/tritonstonela.sharepoint.com:/sites/IT');
+      const drive=await get('/sites/'+encodeURIComponent(site.id)+'/drive');
+      const driveRoot='/drives/'+encodeURIComponent(drive.id)+'/root:/';
+      let response=await request(driveRoot+'Triton%20Management%20Portal/Employee%20Setup');
+      if(response.status===404)response=await request(driveRoot+'Employee%20Setup');
+      if(!response.ok)throw Error('Shared Employee Setup folder unavailable');
+      const folder=await response.json();
+      if(!folder.id||!folder.folder)throw Error('Shared Employee Setup folder unavailable');
+      const path='/drives/'+encodeURIComponent(drive.id)+'/items/'+encodeURIComponent(folder.id)+':/'+encodeURIComponent(trainingName);
+      return {path,token,root};
+    }
+    async function readTrainingTarget(target){
+      const r=await fetch(target.root+target.path,{headers:{Authorization:'Bearer '+target.token},cache:'no-store',signal});
+      if(r.status===404)return null;
+      if(!r.ok)throw Error('Shared training video unavailable');
+      const item=await r.json();
+      if(item.name!==trainingName||item.size!==trainingSize||!item.file)throw Error('VIDEO_EXISTS');
+      const url=item['@microsoft.graph.downloadUrl'];
+      if(!url||new URL(url).protocol!=='https:')throw Error('Training stream unavailable');
+      return {url};
+    }
+    const loadTrainingVideo=async interactive=>readTrainingTarget(await trainingTarget(interactive));
+    import(new URL('employee-lifecycle/setup.mjs?v=workflowaudit261222',portalRoot))
       .then(({mountEmployeeSetup})=>{if(signal.aborted)return;mountEmployeeSetup(view,signal,{
-        node,initialTab:portalQueryFor(key)?'Transition Records':'New Hires',renderRecords:(target,childSignal)=>renderOperations(target,key,childSignal,{showHero:false}),
+        node,loadTrainingVideo,canCreateRecord:canViewToddFiles,initialTab:portalQueryFor(key)?'Transition Records':'New Hires',renderRecords:(target,childSignal,initialDraft)=>renderOperations(target,key,childSignal,{showHero:false,initialDraft}),
         loadSharedMaster:async(interactive)=>{
           const token=await getSharePointToken(interactive);
           const get=async path=>{const r=await fetch('https://graph.microsoft.com/v1.0'+path,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});if(!r.ok)throw Error('SharePoint returned '+r.status);return r.json();};
@@ -4437,7 +4514,7 @@ function portalResult(parent,title,detail,action,url){
 }
 function portalSearchNavigation(term){
  const terms=portalSearchWords(term),personal=microsoftAccount?.username?.toLowerCase()==='thumphrey@tritonstone.com';
- const privateRoutes=new Set(['Files - Todd','Todd Documents','My Certificates','Rock-It CRM']);
+ const privateRoutes=new Set(['Files - Todd','Todd Documents','My Certificates','Rock-It CRM','HR: Executive Vision']);
  const candidates=searchModules.filter(([route])=>routes.has(route)&&(!privateRoutes.has(route)||personal));
  const matched=candidates.filter(([,title,keywords])=>portalSearchMatched(title+' '+keywords,terms));
  const ranked=matched.map(m=>({m,score:portalSearchMatched(m[1],terms)?10:0})).sort((a,b)=>b.score-a.score).slice(0,8);
@@ -4538,13 +4615,13 @@ async function runPortalSearch(term){
  }
  async function searchAssets(){
   try{
-   const {searchFleet}=await import(new URL('devices/roster.mjs?v=privacy261218',portalRoot));
+   const {searchFleet}=await import(new URL('devices/roster.mjs?v=devicehistory261223a',portalRoot));
    const result=await searchFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},term,signal);
    if(!active())return;
    if(result.total>result.matches.length)limited=true;
    if(result.matches.length){
     const group=portalResultGroup('Matching IT assets');
-    for(const item of result.matches){portalResult(group,item.title,[item.person,item.location,item.category,result.source].filter(Boolean).join(' · '),()=>portalSearchOpen('Device Inventory',item.lookup,new URLSearchParams({inventory:'assets'})));assetCount++}
+    for(const item of result.matches){portalResult(group,item.title,[item.person,item.location,item.category,item.tag?'Asset '+item.tag:'',item.serial?'Serial '+item.serial:'',result.source].filter(Boolean).join(' · '),()=>portalSearchOpen('Device Inventory',item.lookup,new URLSearchParams({inventory:'assets'})));assetCount++}
    }
   }catch(e){if(!signal.aborted)failures.push('IT asset inventory')}
  }
@@ -4636,7 +4713,7 @@ function startSession(account, expires, absoluteExpires) {
   armSessionTimer();
   render();
   if(current!=='Device Inventory'&&current!=='Dashboard'){
-    import(new URL('devices/roster.mjs?v=privacy261218',portalRoot)).then(({warmInventory})=>{
+    import(new URL('devices/roster.mjs?v=devicehistory261223a',portalRoot)).then(({warmInventory})=>{
       if(account===microsoftAccount&&sessionExpires>Date.now()&&current!=='Device Inventory')
         warmInventory({account:account.username,userId:account.localAccountId,getToken:getSharePointToken});
     }).catch(()=>{});
