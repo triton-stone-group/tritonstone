@@ -884,8 +884,15 @@ function node(tag,text,cls) {
 }
 
 const portalRoot = new URL('/tritonstone/',location.origin);
-const portalAuditReady=import(new URL('portal-audit.mjs?v=audit261222c',portalRoot)).then(audit=>{
- audit.configureAudit(()=>microsoftAccount?{id:microsoftAccount.homeAccountId+':'+sessionAbsoluteExpires,privatePilot:true,isOwner:microsoftAccount.username?.toLowerCase()==='thumphrey@tritonstone.com',getAppendToken:async()=>{
+const portalAuditReady=Promise.all([import(new URL('portal-audit.mjs?v=audit261222c',portalRoot)),import(new URL('audit-service.config.mjs?v=shared261223a',portalRoot))]).then(([audit,{sharedAssetAudit}])=>{
+ audit.configureAudit(()=>microsoftAccount?{id:microsoftAccount.homeAccountId+':'+sessionAbsoluteExpires,privatePilot:true,isOwner:microsoftAccount.username?.toLowerCase()==='thumphrey@tritonstone.com',sharedList:sharedAssetAudit.enabled?{siteId:sharedAssetAudit.siteId,listId:sharedAssetAudit.listId}:null,actorOid:microsoftAccount.localAccountId,getSharedToken:async()=>{
+   const account=microsoftAccount;
+   if(!sharedAssetAudit.enabled||!account||account.tenantId?.toLowerCase()!==oneDriveConfig.tenantId.toLowerCase())throw Error('Shared asset audit is not enabled.');
+   const request={scopes:[sharedAssetAudit.scope],account};let result;
+   try{result=await microsoft.acquireTokenSilent(request)}catch(error){if(error.name!=='InteractionRequiredAuthError')throw error;result=await microsoft.acquireTokenPopup(request);}
+   if(result.account?.localAccountId!==account.localAccountId||result.account?.homeAccountId!==account.homeAccountId||microsoftAccount?.homeAccountId!==account.homeAccountId||!result.scopes?.some(s=>s.toLowerCase()===sharedAssetAudit.scope.toLowerCase()))throw Error('Shared audit requires the same Triton AD account and list-selected scope.');
+   return result.accessToken;
+ },getAppendToken:async()=>{
    const account=microsoftAccount,request={scopes:['Files.ReadWrite'],account};let result;
    try{result=await microsoft.acquireTokenSilent(request)}catch(error){if(error.name!=='InteractionRequiredAuthError')throw error;result=await microsoft.acquireTokenPopup(request)}
    if(!account||result.account?.homeAccountId!==account.homeAccountId||microsoftAccount?.homeAccountId!==account.homeAccountId)throw Error('Choose the same Triton account.');
