@@ -1,4 +1,3 @@
-
 const tabs=['New Hires','Departures','Role Changes','Role Requirements','Transition Records'];
 const clean=v=>String(v??'').trim();
 const normalized=v=>clean(v).toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -74,62 +73,116 @@ export async function readSetupWorkbook(buffer){
 }
 const departureTasks=['Confirm departure date and manager authorization','Revoke active sessions and block account access','Reset credentials securely; revoke MFA methods where appropriate','Review and remove group and application access','Review mailbox retention, forwarding and shared-mailbox conversion with authorized owner','Remove licenses after retention and mailbox requirements are satisfied','Recover computer, desk phone, mobile phone and tablet; reconcile asset records','Review fuel card, expense card and driver / insurance access','Confirm manager sign-off and close transition'];
 const equipment=['Computer','Desk phone','Mobile phone','Tablet'];
+export function newEmployeeDraft(){return {employee:'',date:'',hireType:'New hire',chosenRole:'',formerRole:'',branch:'',checks:new Map()};}
+export function updateDraft(draft,key,value){if(draft[key]!==value){draft[key]=value;draft.checks.clear();return true;}return false;}
+const transitionTitle=mode=>({ 'New Hires':'New hire','Departures':'Departure','Role Changes':'Role change'}[mode]||mode);
+function matchingGroups(rules,role){return [...new Set((rules?.groupRules||[]).filter(x=>normalized(x.role)===normalized(role)).flatMap(x=>x.groups).filter(Boolean))];}
+function matchingSignatures(rules,branch){return (rules?.signatureRules||[]).filter(x=>normalized(x.branch)===normalized(branch)).map(x=>[x.type,x.group].filter(Boolean).join(': ')).filter(Boolean);}
+function matchingVariants(rules,role){return (rules?.variants||[]).filter(x=>normalized(x.role)===normalized(role));}
+function roleEntries(rules,r,branch){
+ if(!r)return [];
+ const loc=rules?.branches.find(x=>x.name===branch),review='Not specified — review';
+ return [['Microsoft license',r.license||review],['Intune',r.intune||review],['SPS default groups',r.spsGroups.join(', ')||review],['Role groups',matchingGroups(rules,r.name).join(', ')||review],
+ ...r.apps.map(a=>['Application: '+a.name,a.value||review]),...(r.equipment||equipment.map(name=>({name,value:'Review'}))).map(a=>['Equipment: '+a.name,a.value||review]),
+ ['SPS variants (confirm eligibility)',matchingVariants(rules,r.name).map(x=>x.group+' — '+x.permissions.join(', ')).join('; ')||review],
+ ['Region',loc?.region||review],['Branch code',loc?.code||review],['Signature groups (confirm eligibility)',matchingSignatures(rules,branch).join('; ')||review]];
+}
+export function draftMissing(mode,draft,rules){
+ const missing=[];
+ if(!clean(draft.employee))missing.push('employee name');
+ if(!draft.date||!/^\d{4}-\d{2}-\d{2}$/.test(draft.date))missing.push('effective date');
+ if(mode!=='Departures'){
+  if(!rules?.roles.some(r=>r.name===draft.chosenRole))missing.push(mode==='Role Changes'?'new role':'role');
+  if(!rules?.branches.some(b=>b.name===draft.branch))missing.push('branch');
+  if(mode==='Role Changes'&&!rules?.roles.some(r=>r.name===draft.formerRole))missing.push('current role');
+  else if(mode==='Role Changes'&&draft.formerRole===draft.chosenRole&&draft.chosenRole)missing.push('a different new role');
+ }
+ return missing;
+}
+export function roleDiffs(rules,oldRole,newRole,branch){
+ const before=new Map(roleEntries(rules,oldRole,branch)),after=new Map(roleEntries(rules,newRole,branch));
+ return [...new Set([...before.keys(),...after.keys()])].map(k=>[k,before.get(k)||'Not specified — review',after.get(k)||'Not specified — review']).filter(([,a,b])=>a!==b);
+}
+export function formatEmployeeDraft(mode,draft,rules,source,tasks){
+ const missing=draftMissing(mode,draft,rules);
+ const lines=['TRITON · '+transitionTitle(mode)+' — DRAFT FOR REVIEW ONLY','This checklist does not change accounts, permissions, assets or other systems.','Employee: '+(clean(draft.employee)||'(not entered)'),'Effective date: '+(draft.date||'(not entered)')];
+ if(mode==='New Hires')lines.push('Hire type: '+draft.hireType);
+ if(mode!=='Departures'){
+  if(mode==='Role Changes')lines.push('Current role: '+(draft.formerRole||'(not selected)'));
+  lines.push((mode==='Role Changes'?'New role: ':'Role: ')+(draft.chosenRole||'(not selected)'),'Branch: '+(draft.branch||'(not selected)'),'Requirements source: '+(source||'Not loaded'));
+ }
+ if(missing.length)lines.push('INCOMPLETE DRAFT — review: '+missing.join(', '));
+ const role=rules?.roles.find(x=>x.name===draft.chosenRole),old=rules?.roles.find(x=>x.name===draft.formerRole);
+ if(mode==='Role Changes'&&role&&old){lines.push('','Access and equipment changes (confirm authorization)',...roleDiffs(rules,old,role,draft.branch).map(([k,a,b])=>k+': '+a+' → '+b));}
+ if(mode!=='Departures'&&role)lines.push('','Role and location requirements (review before provisioning)',...roleEntries(rules,role,draft.branch).map(([k,v])=>k+': '+v));
+ lines.push('','Setup checklist',...tasks.map(t=>(draft.checks.get(t)?'[x] ':'[ ] ')+t),'','Keep this draft private. Never include plaintext credentials.');
+ return lines.join('\n');
+}
 
 export function mountEmployeeTraining(host,signal,{node,loadVideo}){
  if(!loadVideo)return;
- const add=(parent,tag,text='',cls='')=>{const n=node(tag,text,cls);parent.append(n);return n;};
- const card=add(host,'section','','es-training');
- card.setAttribute('aria-label','Employee Setup training video');
+ const add=(p,t,v='',cls='')=>{const n=node(t,v,cls);p.append(n);return n;};
+ const card=add(host,'section','','es-training');card.setAttribute('aria-label','Employee Setup training video');
  add(card,'style',`
 .es-hub .es-head{display:flex;align-items:center;justify-content:space-between;gap:clamp(16px,3vw,36px);flex-wrap:wrap}
-.es-hub .es-head-copy{flex:1 1 300px;min-width:0}
-.es-hub .es-head .es-training{flex:0 1 510px;min-width:0;width:min(100%,510px);padding:14px 16px;border:1px solid #537296;border-radius:12px;background:#142b49;color:white}
-.es-head .es-training-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
-.es-hub .es-head .es-training-copy{flex:1 1 180px;min-width:0}
-.es-hub .es-head .es-training-copy h2{margin:0 0 4px;font-size:17px;line-height:1.3;color:#fff}
-.es-hub .es-head .es-training-copy p{margin:0;color:#d8e7f6;font-size:12px}
-.es-head .es-training-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.es-hub .es-head .es-training-actions button.primary{min-height:42px;background:#f3f8ff;color:#153c68;border-color:#c6daef;white-space:normal}
-.es-head .es-training-actions button.primary:hover{background:#e0ecfa}
-.es-head .es-training video{display:block;width:100%;aspect-ratio:16/9;background:#08182c;border-radius:8px;margin:12px auto 0;object-fit:contain}
-.es-hub .es-head .es-training-status{font-size:12px;color:#cfdeed;margin:8px 0 0;line-height:1.4}
-.es-head .es-training-status:empty{display:none}
-.es-head .es-training [hidden]{display:none!important}
-@media(max-width:720px){.es-hub .es-head .es-training{flex:1 1 100%;width:100%}}
-@media(max-width:520px){.es-head .es-training-actions{width:100%}.es-head .es-training-actions>button{flex:1 1 130px}}
+.es-hub .es-head-copy{flex:1 1 280px;min-width:0}
+.es-hub .es-head .es-training{flex:0 1 380px;min-width:0;width:min(100%,380px)}
+.es-training-media{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border:1px solid #80bdda;border-radius:14px;background:#08172a;box-shadow:0 9px 20px #07162c66}
+.es-hub .es-training .es-training-cover{position:relative;display:flex;align-items:center;justify-content:space-between;gap:13px;width:100%;height:100%;padding:clamp(16px,5%,26px);border:none;border-radius:0;background:radial-gradient(ellipse at 96% 10%,#237cbb45 0%,transparent 46%),linear-gradient(135deg,#102642,#0b203a 65%,#183c6b);color:white;text-align:left;isolation:isolate;overflow:hidden}
+.es-training-cover::before{content:'';position:absolute;inset:0;z-index:-1;background:repeating-linear-gradient(130deg,transparent 0 34px,#65d9ff12 35px,transparent 36px 58px)}
+.es-training-cover::after{content:'';position:absolute;width:84%;aspect-ratio:1;right:-37%;top:-40%;border:1px solid #8ee1ff55;border-radius:50%;box-shadow:0 0 0 17px #5abfff16,0 0 0 43px #6acfff0c,0 0 70px #4d98d83d;z-index:-1}
+.es-training-cover-text{display:flex;flex-direction:column;min-width:0;line-height:1.06;font-size:clamp(23px,2.2vw,32px);letter-spacing:-.04em;font-weight:800}
+.es-training-cover-text span:last-child{color:#80e3ff}.es-training-cover-text small{font-size:12px;letter-spacing:0;color:#d1e7fa;font-weight:600;margin-top:10px}
+.es-training-cover-play{flex:none;display:grid;place-items:center;width:clamp(48px,5vw,65px);aspect-ratio:1;border:1px solid #b6eeff;border-radius:50%;background:linear-gradient(135deg,#81ddff,#439cdf);box-shadow:0 0 0 6px #62d2ff27,0 8px 22px #05183180}
+.es-training-cover-play::after{content:'';border-top:11px solid transparent;border-bottom:11px solid transparent;border-left:17px solid #103352;margin-left:4px}
+.es-training-cover:hover .es-training-cover-play{transform:scale(1.05)}.es-training-cover:focus-visible{outline:3px solid #7edaff;outline-offset:-4px}
+.es-training [hidden]{display:none!important}
+.es-hub .es-training .es-training-dialog{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#000;color:white;overflow:hidden}
+.es-training-dialog::backdrop{background:#000}.es-training-dialog:not([open]){display:none!important}.es-training-dialog[open]{display:grid;place-items:center}
+.es-training-dialog video{display:block;width:100%;height:100%;object-fit:contain;background:#000}
+.es-hub .es-training .es-training-close{position:absolute;z-index:2;top:18px;right:18px;width:46px;height:46px;min-height:0;padding:0;border-radius:50%;background:#142e48ed;color:white;border:1px solid #9bc4ec;font-size:24px}
+.es-hub .es-training .es-training-status{position:absolute;max-width:min(85%,600px);color:#fff;text-align:center;background:#142e48ed;border-radius:10px;padding:12px;z-index:1}
+.es-hub .es-training .es-training-status:empty{display:none}
+@media(max-width:720px){.es-hub .es-head .es-training{flex:1 1 100%;width:100%;max-width:380px;margin:auto}}
+@media(prefers-reduced-motion:reduce){.es-training-cover-play{transform:none!important}}
 `);
- const header=add(card,'div','','es-training-head'),copy=add(header,'div','','es-training-copy');
- add(copy,'h2','Employee Setup training video');add(copy,'p','2:43 · Onboarding, departures, role changes and workbook workarounds');
- const actions=add(header,'div','','es-training-actions');
- const watch=add(actions,'button','Watch training video','primary');watch.type='button';watch.setAttribute('aria-expanded','false');
- const status=add(card,'p','','es-training-status');status.setAttribute('role','status');
- const video=add(card,'video');video.controls=true;video.playsInline=true;video.preload='none';video.hidden=true;
+ const media=add(card,'div','','es-training-media'),cover=add(media,'button','','es-training-cover');cover.type='button';
+ cover.setAttribute('aria-label','Play Employee Setup training video');cover.title='Play Employee Setup training video';
+ const title=add(cover,'span','','es-training-cover-text');add(title,'span','Employee');add(title,'span','Setup');add(title,'small','Training video · 2:43');add(cover,'span','','es-training-cover-play').setAttribute('aria-hidden','true');
+ const cinema=add(card,'dialog','','es-training-dialog');cinema.setAttribute('aria-label','Employee Setup training video');
+ const close=add(cinema,'button','×','es-training-close');close.type='button';close.setAttribute('aria-label','Close training video');
+ const status=add(cinema,'p','','es-training-status');status.setAttribute('role','status');
+ const video=add(cinema,'video');video.controls=true;video.playsInline=true;video.preload='none';video.hidden=true;
  video.setAttribute('aria-label','Employee Setup training walkthrough');video.setAttribute('referrerpolicy','no-referrer');
- let opened=false,loading=false,interactiveRetry=false,attempt=0;
- function close(){
-  attempt++;opened=false;loading=false;watch.disabled=false;watch.textContent='Watch training video';watch.setAttribute('aria-expanded','false');
-  status.textContent='';video.pause();video.removeAttribute('src');video.preload='none';video.load();video.hidden=true;
+ let attempt=0,loading=false,interactiveRetry=false;
+ function reset(){
+  attempt++;loading=false;cover.disabled=false;video.pause();video.removeAttribute('src');video.preload='none';video.load();video.hidden=true;status.textContent='';
+  if(cinema.open)cinema.close();
+  if(!signal.aborted)cover.focus({preventScroll:true});
  }
- async function show(){
+ async function play(){
   if(signal.aborted||loading)return;
-  if(opened){close();return;}
-  const run=++attempt;loading=true;watch.disabled=true;watch.textContent='Loading video…';status.textContent='Checking access to the shared IT training video…';
+  const run=++attempt;loading=true;cover.disabled=true;
+  if(!cinema.open)cinema.showModal();
+  status.textContent='Loading the private training video…';
   try{
    const item=await loadVideo(interactiveRetry);
-   if(signal.aborted||run!==attempt)return;
-   if(!item?.url){status.textContent='The training video has not been uploaded to the shared Employee Setup library yet.';interactiveRetry=false;watch.textContent='Check for training video';return;}
-   video.preload='metadata';video.src=item.url;video.hidden=false;opened=true;interactiveRetry=false;watch.textContent='Hide training video';watch.setAttribute('aria-expanded','true');status.textContent='Press play to watch. Fullscreen is available in the player controls.';
-  }catch(e){
-   if(signal.aborted||run!==attempt)return;
-   interactiveRetry=true;status.textContent='Unable to access the shared IT training video. Check your Triton SharePoint permissions or sign in again.';watch.textContent='Retry training video';
-  }finally{if(!signal.aborted&&run===attempt){loading=false;watch.disabled=false;}}
+   if(signal.aborted||run!==attempt||!cinema.open)return;
+   if(!item?.url){status.textContent='The training video is not in the shared Employee Setup library. Close and try again after it is uploaded.';interactiveRetry=false;return;}
+   video.preload='metadata';video.src=item.url;video.hidden=false;status.textContent='';interactiveRetry=false;
+   try{await video.play();}catch{if(run===attempt&&!signal.aborted&&!video.error)status.textContent='Press Play in the video controls to start.';}
+  }catch(e){if(!signal.aborted&&run===attempt){interactiveRetry=true;status.textContent='Unable to access the private training video. Close and try again to sign in.';}}
+  finally{if(!signal.aborted&&run===attempt){loading=false;cover.disabled=false;}}
  }
- watch.onclick=show;
- video.onerror=()=>{if(signal.aborted||!opened)return;close();interactiveRetry=true;status.textContent='Playback was interrupted. Reopen the training video to refresh your access.';watch.textContent='Retry training video';};
- signal.addEventListener('abort',()=>{attempt++;video.pause();video.removeAttribute('src');video.load();},{once:true});
+ cover.onclick=play;close.onclick=reset;
+ cinema.addEventListener('close',()=>{if(video.hasAttribute('src')||loading)reset();});
+ video.addEventListener('playing',()=>status.textContent='');
+ video.addEventListener('ended',reset);
+ video.addEventListener('error',()=>{if(!video.hasAttribute('src')||signal.aborted)return;interactiveRetry=true;video.hidden=true;status.textContent='Playback unavailable. Close and reopen the video to refresh access.';});
+ signal.addEventListener('abort',reset,{once:true});
 }
 
-export function mountEmployeeSetup(view,signal,{node,renderRecords,loadPrivateTemplates,readPrivateTemplate,loadSharedMaster,loadTrainingVideo,openAssets,initialTab='New Hires'}){
+export function mountEmployeeSetup(view,signal,{node,renderRecords,loadPrivateTemplates,readPrivateTemplate,loadSharedMaster,loadTrainingVideo,openAssets,canCreateRecord=true,initialTab='New Hires'}){
  const host=node('section','','es-hub');view.append(host);
  const add=(p,t,v='',cls='')=>{const n=node(t,v,cls);p.append(n);return n};
  const button=(p,text,fn,cls='')=>{const b=add(p,'button',text,cls);b.type='button';b.onclick=fn;return b};
@@ -154,63 +207,97 @@ export function mountEmployeeSetup(view,signal,{node,renderRecords,loadPrivateTe
 .es-hub .es-line:last-child{border:0}.es-hub .es-check{flex-direction:row;align-items:center;font-weight:500;border-bottom:1px solid #e5edf4;padding:5px 0}.es-hub .es-check input{min-height:20px;min-width:20px;margin:4px}
 .es-hub .es-badge{font-size:12px;border-radius:14px;background:#ebf1f7;padding:5px 9px;color:#435a70}.es-hub .es-yes{background:#def3e5;color:#1a653e}
 .es-hub .es-table{overflow-x:auto}.es-hub table{border-collapse:collapse;width:100%;min-width:420px;color:#17334e}.es-hub th,.es-hub td{padding:9px;border-bottom:1px solid #dce7f2;text-align:left;font-size:13px}.es-hub th{background:#e9f0f7;position:sticky;top:0}
+.es-hub .es-export-preview{display:block;width:100%;min-height:150px;margin-top:10px;padding:10px;border:1px solid #b3cadd;border-radius:8px;color:#17334e;background:white;font:inherit;resize:vertical}
 .es-hub .es-notice{border-left:4px solid #d98b22;padding:10px;background:#fff8e8;border-radius:6px;color:#694b12}
 @media(max-width:520px){.es-hub .es-tabs button{flex:1 1 45%;font-size:13px}.es-hub .es-card{padding:12px}.es-hub .es-panel{padding:10px}}
 `);
  const head=add(host,'header','','es-head'),headCopy=add(head,'div','','es-head-copy');add(headCopy,'h1','Employee Setup');add(headCopy,'p','Manage employee access, equipment and transitions in one place.');
  mountEmployeeTraining(head,signal,{node,loadVideo:loadTrainingVideo});
  const nav=add(host,'nav','','es-tabs');nav.setAttribute('aria-label','Employee Setup sections');
- const panel=add(host,'div','','es-panel');let active=tabs.includes(initialTab)?initialTab:'New Hires',rules=null,source='',status='',privateFiles=[],privateLoaded=false,chosenRole='',formerRole='',branch='',employee='',date='',hireType='New hire',checks=new Map(),recordSignal=null;
- const tabButtons=tabs.map(t=>button(nav,t,()=>{active=t;draw();}));
+ const panel=add(host,'div','','es-panel');let active=tabs.includes(initialTab)?initialTab:'New Hires',rules=null,source='',status='',privateFiles=[],privateLoaded=false,recordSignal=null,requestId=0,recordDraft=null;
+ const drafts=new Map(tabs.map(t=>[t,newEmployeeDraft()]));let draft=drafts.get(active),refreshChecks=()=>{};
+ function switchTab(t,initialRecord=null){active=t;draft=drafts.get(t);recordDraft=initialRecord;draw();}
+ const tabButtons=tabs.map(t=>button(nav,t,()=>switchTab(t)));
+ const change=(key,v,redraw=true)=>{if(updateDraft(draft,key,v)){if(redraw)draw();else refreshChecks();}};
  const card=()=>add(panel,'section','','es-card');
  const select=(p,label,options,value,change)=>{const l=add(p,'label',label),s=add(l,'select');for(const option of options){const v=typeof option==='string'?option:option.value,o=add(s,'option',typeof option==='string'?option:option.label);o.value=v;}s.value=value;s.onchange=()=>change(s.value);return s};
  const field=(p,label,value,type,change)=>{const l=add(p,'label',label),i=add(l,'input');i.type=type;i.value=value;i.oninput=()=>change(i.value);return i};
  const badge=(p,v)=>add(p,'span',v,'es-badge'+(yes(v)?' es-yes':''));
  const item=(p,k,v)=>{const line=add(p,'div','','es-line');add(line,'strong',k);badge(line,v||'Not specified');};
- const role=()=>rules?.roles.find(r=>r.name===chosenRole);
- async function ingest(buffer,name){
-  try{rules=await readSetupWorkbook(buffer);if(signal.aborted)return;source=name;status=rules.roles.length+' roles · '+rules.branches.length+' branches loaded. Rules are in memory for this session only.';chosenRole=rules.roles.some(r=>r.name===chosenRole)?chosenRole:'';formerRole='';branch='';checks.clear();}
-  catch(e){status='Unable to load these results. Please try again.';}
-  if(!signal.aborted)draw();
+ const role=()=>rules?.roles.find(r=>r.name===draft.chosenRole);
+ async function ingest(buffer,name,id=++requestId){
+  try{
+   const next=await readSetupWorkbook(buffer);if(signal.aborted||id!==requestId)return;
+   const changed=JSON.stringify(rules)!==JSON.stringify(next);rules=next;source=name;status=rules.roles.length+' roles · '+rules.branches.length+' branches loaded. Rules are in memory for this session only.';
+   for(const [tab,d] of drafts){if(tab==='Departures')continue;
+    if(!rules.roles.some(r=>r.name===d.chosenRole))d.chosenRole='';
+    if(!rules.roles.some(r=>r.name===d.formerRole))d.formerRole='';
+    if(!rules.branches.some(b=>b.name===d.branch))d.branch='';
+    if(changed)d.checks.clear();
+   }
+  }catch(e){if(id!==requestId||signal.aborted)return;status='Unable to load these results. '+(rules?'The previous validated workbook remains loaded.':'Check the workbook and try again.');}
+  if(!signal.aborted&&id===requestId&&active!=='Transition Records')draw();
  }
- async function connectShared(interactive=false){if(!loadSharedMaster)return;status='Loading shared IT role requirements…';draw();try{const data=await loadSharedMaster(interactive);if(signal.aborted)return;await ingest(data.buffer,data.name+' (IT SharePoint)');}catch(e){status='Unable to load role requirements. Please try again.';if(!signal.aborted)draw();}}
+ async function connectShared(interactive=false){
+  if(!loadSharedMaster)return;const id=++requestId;status='Loading shared IT role requirements…';draw();
+  try{const data=await loadSharedMaster(interactive);if(signal.aborted||id!==requestId)return;await ingest(data.buffer,data.name+' (IT SharePoint)',id);}
+  catch(e){if(signal.aborted||id!==requestId)return;status='Unable to load role requirements. '+(rules?'The previous validated workbook remains loaded.':'Select Refresh shared master or import an approved workbook.');if(active!=='Transition Records')draw();}
+ }
  function templateControls(p){
   add(p,'h2','Role requirements');
   add(p,'p',source?'Role requirements loaded':'Import the approved onboarding workbook to populate the role, application, license and location rules.','es-muted');
   const actions=add(p,'div','','es-actions');
   if(loadSharedMaster)button(actions,'Refresh shared master',()=>connectShared(true),'primary');
-  const label=add(actions,'label','Select workbook');const input=add(label,'input');input.type='file';input.accept='.xlsx';input.onchange=async()=>{const f=input.files?.[0];if(f)await ingest(await f.arrayBuffer(),f.name);};
-  button(actions,privateLoaded?'Refresh private workbooks':'Find private workbooks',async()=>{status='Looking for workbooks in the signed-in OneDrive folder…';draw();try{privateFiles=await loadPrivateTemplates();privateLoaded=true;status=privateFiles.length?'Choose a private workbook below.':'No .xlsx files found in the existing employee transition folder.';}catch(e){status='Unable to load these results. Please try again.';}if(!signal.aborted)draw();});
-  if(privateFiles.length){const s=select(p,'Private workbook',[{value:'',label:'Choose workbook'},...privateFiles.map(f=>({value:f.id,label:f.name}))],'',async id=>{if(!id)return;const file=privateFiles.find(f=>f.id===id);try{await ingest(await readPrivateTemplate(file),file.name);}catch(e){status='Unable to load these results. Please try again.';draw();}});s.required=false;}
+  const label=add(actions,'label','Select workbook');const input=add(label,'input');input.type='file';input.accept='.xlsx';input.onchange=async()=>{const f=input.files?.[0];if(!f)return;const id=++requestId;try{await ingest(await f.arrayBuffer(),f.name,id);}catch{if(!signal.aborted&&id===requestId){status='Unable to read this workbook.';draw();}}};
+  button(actions,privateLoaded?'Refresh private workbooks':'Find private workbooks',async()=>{status='Looking for workbooks in the signed-in OneDrive folder…';draw();try{privateFiles=await loadPrivateTemplates();privateLoaded=true;status=privateFiles.length?'Choose a private workbook below.':'No .xlsx files found in the existing employee transition folder.';}catch(e){status='Unable to load these results. Please try again.';}if(!signal.aborted&&active!=='Transition Records')draw();});
+  if(privateFiles.length){const s=select(p,'Private workbook',[{value:'',label:'Choose workbook'},...privateFiles.map(f=>({value:f.id,label:f.name}))],'',async fileId=>{if(!fileId)return;const file=privateFiles.find(f=>f.id===fileId);if(!file)return;const id=++requestId;try{await ingest(await readPrivateTemplate(file),file.name,id);}catch(e){if(!signal.aborted&&id===requestId){status='Unable to load these results. Please try again.';draw();}}});s.required=false;}
   if(status){const msg=add(p,'p',status,'es-muted');msg.setAttribute('role','status');}
   add(p,'p','Only reference worksheets are imported. Employee forms, passwords and credentials are excluded. Nothing is uploaded by the workbook selector.','es-muted');
  }
  function checklist(p,title,tasks){
-  add(p,'h2',title);const count=add(p,'p','','es-muted');const update=()=>count.textContent=tasks.filter(t=>checks.get(active+'|'+t)).length+' of '+tasks.length+' checked in this draft.';update();
-  for(const t of tasks){const l=add(p,'label','','es-check'),i=add(l,'input');i.type='checkbox';i.checked=checks.get(active+'|'+t)||false;i.onchange=()=>{checks.set(active+'|'+t,i.checked);update();};add(l,'span',t);}
+  add(p,'h2',title);const count=add(p,'p','','es-muted'),fields=[];const current=draft;
+  const update=()=>{count.textContent=tasks.filter(t=>current.checks.get(t)).length+' of '+tasks.length+' checked in this draft.';};
+  for(const t of tasks){const l=add(p,'label','','es-check'),i=add(l,'input');i.type='checkbox';i.checked=current.checks.get(t)||false;fields.push([t,i]);i.onchange=()=>{current.checks.set(t,i.checked);update();};add(l,'span',t);}
+  refreshChecks=()=>{for(const [t,i] of fields)i.checked=current.checks.get(t)||false;update();};update();
  }
  function roleDetails(p,r){
   if(!r){add(p,'p','Choose a role to see its requirements.','es-muted');return;}
   const columns=add(p,'div','','es-grid');const c=add(columns,'div');add(c,'h3','Microsoft 365');item(c,'License',r.license);item(c,'Intune',r.intune);
   add(c,'h3','SPS / Stone Profits');item(c,'Default group(s)',r.spsGroups.join(', '));const a=add(columns,'div');add(a,'h3','Application access');for(const app of r.apps)item(a,app.name,app.value||'Not specified');add(a,'h3','Equipment');for(const eq of r.equipment||equipment.map(name=>({name,value:'Review'})))item(a,eq.name,eq.value||'Review');
-  const b=rules.branches.find(x=>x.name===branch);const sig=rules.signatureRules.find(x=>normalized(x.branch)===normalized(branch));const grp=rules.groupRules.find(x=>normalized(x.role)===normalized(r.name));add(c,'h3','Location and groups');item(c,'Region',b?.region);item(c,'Branch code',b?.code);item(c,'Role groups',grp?.groups.join(', '));item(c,'Signature group (confirm eligibility)',sig?.group);
+  const b=rules.branches.find(x=>x.name===draft.branch);add(c,'h3','Location and groups');item(c,'Region',b?.region);item(c,'Branch code',b?.code);item(c,'Role groups',matchingGroups(rules,r.name).join(', '));item(c,'Signature groups (confirm eligibility)',matchingSignatures(rules,draft.branch).join('; '));for(const v of matchingVariants(rules,r.name))item(c,'SPS variant: '+v.group,v.permissions.join(', '));
   add(p,'p','Blank source cells are not approval to grant or deny access. Verify with the manager; group variants and exceptions require approval.','es-muted');
  }
  function roleSelectors(p,compare=false){
   const grid=add(p,'div','','es-grid');
   const options=[{value:'',label:'Select role'},...(rules?.roles||[]).map(x=>x.name)];
-  if(compare)select(grid,'Current role',options,formerRole,v=>{formerRole=v;checks.clear();draw();});
-  select(grid,compare?'New role':'Role',options,chosenRole,v=>{chosenRole=v;checks.clear();draw();});
-  select(grid,'Branch',[{value:'',label:'Select branch'},...(rules?.branches||[]).map(x=>x.name)],branch,v=>{branch=v;checks.clear();draw();});
+  if(compare)select(grid,'Current role',options,draft.formerRole,v=>change('formerRole',v));
+  select(grid,compare?'New role':'Role',options,draft.chosenRole,v=>change('chosenRole',v));
+  select(grid,'Branch',[{value:'',label:'Select branch'},...(rules?.branches||[]).map(x=>x.name)],draft.branch,v=>change('branch',v));
  }
  function draftActions(p,tasks){
   const a=add(p,'div','','es-actions'),message=add(p,'p','','es-muted');message.setAttribute('role','status');
-  button(a,'Copy draft checklist',async()=>{try{await navigator.clipboard.writeText([active,employee?'Employee: '+employee:'Employee: (not entered)',date?'Effective: '+date:'Effective date: (not entered)',chosenRole?'Role: '+chosenRole:'',formerRole?'Previous role: '+formerRole:'',branch?'Branch: '+branch:'',...tasks.map(t=>(checks.get(active+'|'+t)?'[x] ':'[ ] ')+t)].filter(Boolean).join('\n'));message.textContent='Draft copied.';}catch{message.textContent='Clipboard unavailable; copy the checklist from the page.';}},'primary');
-  button(a,'Open transition records',()=>{active='Transition Records';draw();});button(a,'Open Asset Management',openAssets);
+  const text=()=>formatEmployeeDraft(active,draft,rules,source,tasks);
+  button(a,'Copy draft checklist',async()=>{
+   const value=text();
+   try{await navigator.clipboard.writeText(value);message.textContent='Draft copied.';}
+   catch{let preview=p.querySelector('.es-export-preview');if(!preview){preview=add(p,'textarea','','es-export-preview');preview.readOnly=true;preview.rows=9;preview.setAttribute('aria-label','Draft checklist text');}preview.value=value;preview.focus();preview.select();message.textContent='Select and copy the draft below.';}
+  },'primary');
+  button(a,'Download draft (.txt)',()=>{
+   const url=URL.createObjectURL(new Blob([text()],{type:'text/plain;charset=utf-8'}));const link=node('a');link.href=url;link.download='Triton-'+transitionTitle(active).replace(/[^a-z0-9]+/gi,'-')+'-draft.txt';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);message.textContent='Draft exported. Keep the file private.';
+  });
+  if(canCreateRecord)button(a,'Create transition record',()=>{
+   const missing=draftMissing(active,draft,rules);
+   if(missing.length){message.textContent='Complete '+missing.join(', ')+' before creating a transition record.';return;}
+   const record={Employee:clean(draft.employee),Transition:transitionTitle(active),Status:'Not started','Due date':draft.date,Owner:'',Notes:text()};
+   switchTab('Transition Records',record);
+  });
+  else add(p,'p','Transition record changes are available only to the authorized pilot writer. You can still prepare and export your draft.','es-muted');
+  button(a,'Open transition records',()=>switchTab('Transition Records'));button(a,'Open Asset Management',openAssets);
+  button(a,'Clear draft',()=>{if(window.confirm('Clear the current unsaved draft?')){draft=newEmployeeDraft();drafts.set(active,draft);draw();}});
  }
  function draw(){
-  if(signal.aborted)return;recordSignal?.abort();recordSignal=null;tabButtons.forEach((b,i)=>b.setAttribute('aria-selected',String(tabs[i]===active)));panel.replaceChildren();
-  if(active==='Transition Records'){recordSignal=new AbortController();signal.addEventListener('abort',()=>recordSignal?.abort(),{once:true});renderRecords(panel,recordSignal.signal);return;}
+  if(signal.aborted)return;refreshChecks=()=>{};recordSignal?.abort();recordSignal=null;tabButtons.forEach((b,i)=>b.setAttribute('aria-selected',String(tabs[i]===active)));panel.replaceChildren();
+  if(active==='Transition Records'){recordSignal=new AbortController();const pending=recordDraft;recordDraft=null;renderRecords(panel,recordSignal.signal,pending);return;}
   if(active==='Role Requirements'){
    templateControls(card());const p=card();add(p,'h2','Role requirements');roleSelectors(p);roleDetails(p,role());
    if(rules){const q=card();add(q,'h2','Role access matrix');const wrap=add(q,'div','','es-table'),table=add(wrap,'table'),header=add(table,'tr');for(const h of ['Role','License','Intune',...rules.roles[0].apps.map(a=>a.name)])add(header,'th',h);for(const r of rules.roles){const tr=add(table,'tr');for(const v of [r.name,r.license,r.intune,...r.apps.map(a=>a.value)])add(tr,'td',v||'—');}
@@ -218,23 +305,24 @@ export function mountEmployeeSetup(view,signal,{node,renderRecords,loadPrivateTe
    return;
   }
   const p=card();add(p,'h2',active==='New Hires'?'New hire setup':active==='Departures'?'Employee departure':'Role change');add(p,'p','Draft for review — does not modify Microsoft, SPS, asset records or other systems.','es-notice');
-  const fields=add(p,'div','','es-grid');field(fields,'Employee name',employee,'text',v=>employee=v);field(fields,'Effective date',date,'date',v=>date=v);
-  if(active==='New Hires')select(fields,'Hire type',['New hire','Backfill'],hireType,v=>{hireType=v;draw();});
+  const fields=add(p,'div','','es-grid');field(fields,'Employee name',draft.employee,'text',v=>change('employee',v,false));field(fields,'Effective date',draft.date,'date',v=>change('date',v,false));
+  if(active==='New Hires')select(fields,'Hire type',['New hire','Backfill'],draft.hireType,v=>change('hireType',v));
   if(active!=='Departures'){roleSelectors(p,active==='Role Changes');if(!rules)templateControls(card());}
   let tasks=[];
   if(active==='Departures')tasks=departureTasks;
   else{
    const r=role();if(r){roleDetails(card(),r);}
    if(active==='Role Changes'){
-    const old=rules?.roles.find(x=>x.name===formerRole);const compare=card();add(compare,'h2','Access changes');
-    if(old&&r){item(compare,'Microsoft license',old.license+' → '+r.license);item(compare,'Intune',old.intune+' → '+r.intune);for(const a of r.apps){const before=old.apps.find(x=>x.name===a.name)?.value||'';if(before!==a.value)item(compare,a.name,(before||'Not specified')+' → '+(a.value||'Not specified'));}
+    const old=rules?.roles.find(x=>x.name===draft.formerRole);const compare=card();add(compare,'h2','Access changes');
+    if(old&&r&&old.name!==r.name){const diffs=roleDiffs(rules,old,r,draft.branch);if(!diffs.length)add(compare,'p','No differing role rules were found. Verify exceptions with the manager.','es-muted');for(const [k,a,b] of diffs)item(compare,k,a+' → '+b);
     tasks=['Confirm manager approval and effective date','Review license, group and application access changes','Remove obsolete access only after authorization','Confirm equipment and inventory changes','Validate access and close transition'];}
-    else{add(compare,'p','Select current and new roles for comparison.','es-muted');tasks=['Confirm manager approval','Review old and new access requirements','Reconcile equipment and close transition'];}
+    else{add(compare,'p',old&&r?'Select a different new role for comparison.':'Select current and new roles for comparison.','es-muted');tasks=['Confirm manager approval','Review old and new access requirements','Reconcile equipment and close transition'];}
    }else{
-    tasks=['Confirm hiring manager, branch, start date and employee identity',...(hireType==='Backfill'?['Confirm any reassigned equipment with the hiring manager']:[]),'Create Microsoft account; use approved secure credential delivery','Configure MFA and validate email access',...(r?['Confirm Microsoft license: '+(r.license||'review'),'Confirm Intune requirement: '+(r.intune||'review'),...r.apps.filter(a=>yes(a.value)).map(a=>'Provision approved '+a.name+' access ('+a.value+')')]:['Review role-based Microsoft and application requirements']),'Review SPS permissions and group assignments',...(r?.equipment||equipment.map(name=>({name,value:'Review'}))).map(x=>(x.value==='Required'?'Confirm required ':x.value==='Not required'?'Confirm no ': 'Review ')+x.name+' assignment'),'Confirm signature and KnowBe4 eligibility','Send welcome instructions without plaintext passwords','Confirm manager sign-off and close transition'];
+    tasks=['Confirm hiring manager, branch, start date and employee identity',...(draft.hireType==='Backfill'?['Confirm any reassigned equipment with the hiring manager']:[]),'Create Microsoft account; use approved secure credential delivery','Configure MFA and validate email access',...(r?['Confirm Microsoft license: '+(r.license||'review'),'Confirm Intune requirement: '+(r.intune||'review'),...r.apps.filter(a=>yes(a.value)).map(a=>'Provision approved '+a.name+' access ('+a.value+')')]:['Review role-based Microsoft and application requirements']),'Review SPS permissions and group assignments',...(r?.equipment||equipment.map(name=>({name,value:'Review'}))).map(x=>(x.value==='Required'?'Confirm required ':x.value==='Not required'?'Confirm no ': 'Review ')+x.name+' assignment'),'Confirm signature and KnowBe4 eligibility','Send welcome instructions without plaintext passwords','Confirm manager sign-off and close transition'];
    }
   }
   const check=card();checklist(check,'Setup checklist',tasks);draftActions(check,tasks);
  }
- signal.addEventListener('abort',()=>{rules=null;privateFiles=[];checks.clear();recordSignal?.abort();},{once:true});draw();if(loadSharedMaster)void connectShared(false);
+ signal.addEventListener('abort',()=>{rules=null;privateFiles=[];for(const d of drafts.values())d.checks.clear();drafts.clear();recordSignal?.abort();},{once:true});draw();if(loadSharedMaster)void connectShared(false);
 }
+
