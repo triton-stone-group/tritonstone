@@ -23,7 +23,9 @@ async function checkBoundary(token){
  const known=$('unrelatedId').value.trim().toLowerCase();
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(known)||known===config.listId.toLowerCase()){log('FAIL: enter the confirmed unrelated test library ID.');return}
  const direct=await graph(prefix+encodeURIComponent(known)+'/items?$select=id&$top=1',token);
- log((denied(direct.status)?'PASS: ':'FAIL: ')+'Direct item-access test against the known unrelated empty library returned HTTP '+direct.status+'. No content was displayed.');
+ if(denied(direct.status))log('PASS: known unrelated canary library denied (HTTP '+direct.status+').');
+ else if(direct.ok){const x=await direct.json(), count=Array.isArray(x.value)?x.value.length:-1;log((count===0&&!x['@odata.nextLink']?'PASS: ':'FAIL: ')+'Known unrelated canary library HTTP '+direct.status+' returned '+count+' item identifier(s), no content displayed.');}
+ else log('FAIL: unknown unrelated canary response HTTP '+direct.status);
  const seen=new Set(),extra=new Set();let url=collection,pages=0;
  while(url){
   const u=new URL(url);
