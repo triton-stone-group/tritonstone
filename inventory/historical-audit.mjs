@@ -1,4 +1,4 @@
-import {makeAuditedFetch} from '../portal-audit.mjs?v=audit261222c';
+import {makeAuditedFetch} from '../portal-audit.mjs?v=audit261223d';
 const fetch=makeAuditedFetch("Inventory historical audit");
 const BASE='https://graph.microsoft.com/v1.0';
 const PATH='Triton Management Portal/Inventory Historical Audit.json';

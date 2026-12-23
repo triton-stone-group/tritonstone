@@ -6,6 +6,8 @@ on:
       - 'index.html'
       - 'portal-audit.*'
       - 'shared-asset-audit.mjs'
+      - 'audit-auth.mjs'
+      - 'audit-target.mjs'
       - 'audit-service/**'
       - 'audit-service.config.mjs'
       - 'contracts/**'
@@ -29,6 +31,8 @@ jobs:
           node --check devices/asset-audit.mjs
           node --check devices/branch-map.mjs
           node --check portal-audit.mjs
+          node --check audit-auth.mjs
+          node --check audit-target.mjs
           node --check audit-service/core.mjs
           node --check audit-service/index.mjs
           node --check contracts/milestones.mjs

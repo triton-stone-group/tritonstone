@@ -37,3 +37,5 @@ test('no matches between an intent and inconsistent outcomes',()=>{
  assert.equal(combineEvents([{...e,phase:'succeeded'}])[0].phase,'unconfirmed');
  assert.equal(combineEvents([e,{...e,phase:'succeeded',status:200,at:'2026-01-01T10:00:01Z'}])[0].phase,'succeeded');
 });
+
+test('failed private target discovery does not fall back to a private write or asset change',async()=>{setContext();session={...session,sharedList:async()=>{throw Error('target unavailable')}};await assert.rejects(makeAuditedFetch('Asset Management',{reason:'Fictional transfer'})(destination,{method:'POST'}),/target unavailable/);assert.equal(calls.length,0);});

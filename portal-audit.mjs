@@ -117,7 +117,7 @@ async function perform(description,module,input,init){
  }
  const current=()=>sessionContext()?.id===session.id;
  let token,journal;
- try{if(shared){if(!session.getSharedToken||!session.actorOid)throw errorMessage('Shared audit identity unavailable.');journal=sharedAssetJournal(shared,nativeFetch);token=await session.getSharedToken();}else token=await session.getAppendToken();}
+ try{if(shared){if(!session.getSharedToken||!session.actorOid)throw errorMessage('Shared audit identity unavailable.');token=await session.getSharedToken();const target=typeof shared==='function'?await shared():shared;journal=sharedAssetJournal(target,nativeFetch);}else token=await session.getAppendToken();}
  catch(error){warn('Portal audit storage is unavailable. The requested write was not started. Contact IT.');throw error;}
  if(!current())throw errorMessage('Portal sign-in changed.');
  const store=event=>{if(!current())throw errorMessage('Portal sign-in changed.');return shared?journal.append(token,event,session.actorOid):session.privatePilot?appendPrivate(token,session.id,event):append(session.endpoint,token,event);};
@@ -156,7 +156,7 @@ export async function readJournal(){
  if(!session.sharedList)return readPrivateJournal();
  const current=()=>sessionContext()?.id===session.id;
  const [legacy,shared]=await Promise.allSettled([readPrivateJournal(),(async()=>{
-  const token=await session.getSharedToken();return sharedAssetJournal(session.sharedList,nativeFetch).read(token,{checkSession:current});
+  const token=await session.getSharedToken(),target=typeof session.sharedList==='function'?await session.sharedList():session.sharedList;return sharedAssetJournal(target,nativeFetch).read(token,{checkSession:current});
  })()]);
  if(!current())throw errorMessage('Portal sign-in changed.');
  if(legacy.status==='rejected'&&shared.status==='rejected')throw errorMessage('No audit journals are available.');
@@ -188,11 +188,11 @@ export function renderJournal(host,events,{node}){
 }
 export async function mountPortalAudit(host,signal,{node,assetLink}){
  host.append(node('h1','Portal audit log'),node('p',sessionContext()?.sharedList?'Asset operations use the restricted company SharePoint journal. Previous private records remain visible to the owner.':'Operations recorded in your private Triton work OneDrive. Asset details include before and after values and the change reason.'));
- const actions=node('div','','portal-audit-controls'),reload=node('button','Refresh audit log'),assets=node('button','Detailed asset audit'),test=node('button','Verify private storage'),message=node('p'),list=node('div');
+ const actions=node('div','','portal-audit-controls'),reload=node('button','Refresh audit log'),assets=node('button','Detailed asset audit'),test=node('button',sessionContext()?.sharedList?'Verify shared connection':'Verify private storage'),message=node('p'),list=node('div');
  reload.type=assets.type=test.type='button';assets.onclick=assetLink;actions.append(reload,assets,test);host.append(actions,message,list);
  async function load(){reload.disabled=true;message.textContent='Reading available audit journals…';list.replaceChildren();
  try{const result=await readJournal();if(signal.aborted)return;message.textContent=result.skipped?result.skipped+' journal files could not be read. Results are incomplete.':(sessionContext()?.sharedList?'Shared and historical audit journals · ':'Private audit journal · ')+result.events.length+' operations';renderJournal(list,result.events,{node});}
  catch(e){if(!signal.aborted)message.textContent='Audit journal unavailable. Verify your private work OneDrive folder and permissions before making changes.';}
  finally{reload.disabled=false;}}
- test.onclick=async()=>{test.disabled=true;try{const s=sessionContext();if(!s?.privatePilot||!s.isOwner)throw errorMessage('Pilot owner required.');const token=await s.getAppendToken();const id=crypto.randomUUID();await runAuditedWrite({description:{method:'POST',action:'Verify audit storage',reason:'Fictional audit-only connectivity test; no business data changed.',recordDetails:[{id:'DIAGNOSTIC ONLY',action:'Simulated update',fields:{'Example location':{before:'Test Location A',after:'Test Location B'}}}]},module:'Audit diagnostics',makeId:()=>id,write:async()=>({ok:true,status:200}),store:e=>appendPrivate(token,s.id,e)});await load();const result=await readJournal();message.textContent=result.events.some(e=>e.id===id&&e.phase==='succeeded')?'Audit storage verified: test record saved and reopened.':'Audit storage verification incomplete.';}catch{message.textContent='Audit storage verification failed. No business data was changed.';}finally{test.disabled=false;}};reload.onclick=load;await load();
+ test.onclick=async()=>{test.disabled=true;try{const s=sessionContext();if(!s?.privatePilot||!s.isOwner)throw errorMessage('Pilot owner required.');if(s.sharedList){const token=await s.getSharedToken(),target=typeof s.sharedList==='function'?await s.sharedList():s.sharedList;const result=await sharedAssetJournal(target,nativeFetch).read(token,{checkSession:()=>sessionContext()?.id===s.id});message.textContent=result.skipped?'Shared journal reachable; some entries could not be validated.':'Shared audit connection verified. '+result.events.length+' journal entries; no equipment changed.';return;}const token=await s.getAppendToken();const id=crypto.randomUUID();await runAuditedWrite({description:{method:'POST',action:'Verify audit storage',reason:'Fictional audit-only connectivity test; no business data changed.',recordDetails:[{id:'DIAGNOSTIC ONLY',action:'Simulated update',fields:{'Example location':{before:'Test Location A',after:'Test Location B'}}}]},module:'Audit diagnostics',makeId:()=>id,write:async()=>({ok:true,status:200}),store:e=>appendPrivate(token,s.id,e)});await load();const result=await readJournal();message.textContent=result.events.some(e=>e.id===id&&e.phase==='succeeded')?'Audit storage verified: test record saved and reopened.':'Audit storage verification incomplete.';}catch{message.textContent='Audit storage verification failed. No business data was changed.';}finally{test.disabled=false;}};reload.onclick=load;await load();
 }
