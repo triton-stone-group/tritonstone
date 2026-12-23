@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildPeople,buildBranches,quality,forecast,dueAlerts,csv,available} from '../operations/model.mjs';
+import {buildPeople,matchDirectory,buildBranches,quality,forecast,dueAlerts,csv,available} from '../operations/model.mjs';
 import {qrMatrix,labelLink} from '../operations/qr.mjs';
 const branches=[{id:'a',code:'A',branchName:'Fictional North',values:{Branch:'Fictional North',Code:'A'}},{id:'b',code:'B',branchName:'Fictional South',values:{Branch:'Fictional South',Code:'B'}}];
 const assets=[{tag:'FAKE1',person:'Test Person',email:'test@example.invalid',location:'A',type:'Laptop',model:'Fictional laptop',status:'In service',serial:'S1',dueYear:'2027',price:'$1,200'},{tag:'FAKE2',person:'Test Person',email:'other@example.invalid',location:'B',type:'Phone',model:'Fictional phone',status:'In service',serial:'S2',dueYear:'2027'},{tag:'FAKE3',person:'Unassigned',location:'A',type:'Laptop',status:'In inventory',serial:'S3'},{tag:'FAKE4',person:'',location:'Unmatched',type:'Phone',status:'Retired / removed from circulation',dueYear:'2027',price:'1'}];
@@ -32,4 +32,13 @@ test('report text is formula-safe and QR contains no identity or HTTP query',()=
 test('name-only asset record matches exact identity and branch alias with review flag',()=>{
  const data=[{...assets[0],email:'',location:'Fictional North'}];
  const p=buildPeople(data,training,[],branches);assert.equal(p.length,1);assert.equal(p[0].assets.length,1);assert.equal(p[0].review,true);
+});
+
+test('directory identity matches require unique exact work email and name; never infer employment',()=>{
+ const people=buildPeople(assets,training,transitions);
+ const matched=matchDirectory(people,[{id:'a',name:'Test Person',mail:'test@example.invalid',upn:'account@example.invalid'},{id:'b',name:'Different Name',mail:'other@example.invalid',upn:'b@example.invalid'}]);
+ assert.equal(matched.find(p=>p.email==='test@example.invalid').directoryStatus,'Verified account match');
+ assert.equal(matched.find(p=>p.email==='other@example.invalid').directoryStatus,'Conflicting directory identity — review');
+ assert.equal(matched.length,people.length);
+ assert.equal(matchDirectory(people,[{name:'Test Person',mail:'test@example.invalid',upn:'same@example.invalid'},{name:'Test Person',mail:'test@example.invalid',upn:'other@example.invalid'}]).find(p=>p.email==='test@example.invalid').directoryStatus,'Conflicting directory identity — review');
 });

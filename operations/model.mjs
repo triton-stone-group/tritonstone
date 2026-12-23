@@ -43,6 +43,23 @@ export function buildPeople(assets,training,transitions,directory=[]){
  for(const t of transitions){const v=fields(t);if(!personName(v.Employee))continue;const candidates=byName.get(nameKey(v.Employee))||[];const p=unique(candidates)||provisional(v.Employee,'','Transition record');p.review=true;p.transitions.push(t);}
  return people.map(p=>({...p,locations:[...p.locations].sort(),recovery:p.assets.filter(a=>!retired(a))})).sort((a,b)=>a.name.localeCompare(b.name)||a.email.localeCompare(b.email));
 }
+// Match only existing source-linked profiles; do not treat directory accounts
+// or name-only similarities as evidence of employment or device ownership.
+export function matchDirectory(people,accounts){
+ const index=new Map();
+ for(const a of accounts||[]){
+  for(const mail of new Set([emailKey(a.mail),emailKey(a.upn)].filter(Boolean))){
+   if(!index.has(mail))index.set(mail,[]);
+   index.get(mail).push(a);
+  }
+ }
+ return people.map(p=>{
+  const matches=index.get(emailKey(p.email))||[];
+  if(matches.length===1&&nameKey(matches[0].name)===nameKey(p.name))return {...p,directoryStatus:'Verified account match',directoryName:matches[0].name,directoryEmail:matches[0].upn};
+  if(matches.length)return {...p,review:true,directoryStatus:'Conflicting directory identity — review'};
+  return {...p,directoryStatus:p.email?'No exact directory match — review':'Work email not recorded — review',review:true};
+ });
+}
 export function buildBranches(directory,assets,people,shipments){
  const match=branchMatcher(directory),out=directory.map(b=>({branch:b,assets:[],people:[],shipments:[]}));
  const byBranch=new Map(out.map(x=>[x.branch,x]));const unmapped={assets:[],people:[],shipments:[]};
