@@ -13,7 +13,8 @@ export function branchMatcher(branches){
  for(const b of branches){for(const name of new Set([b.code,b.branchName,fields(b).Code,fields(b).Branch].map(fold).filter(Boolean))){if(!aliases.has(name))aliases.set(name,new Set());aliases.get(name).add(b);}}
  return value=>{const set=aliases.get(fold(value));return set?.size===1?[...set][0]:null};
 }
-export function buildPeople(assets,training,transitions){
+export function buildPeople(assets,training,transitions,directory=[]){
+ const branch=branchMatcher(directory),sameLocation=(a,b)=>fold(a)===fold(b)||(!!branch(a)&&branch(a)===branch(b));
  const people=[],byEmail=new Map(),byName=new Map(),unknown=new Map();
  const remember=p=>{people.push(p);if(p.email){if(!byEmail.has(p.email))byEmail.set(p.email,[]);byEmail.get(p.email).push(p);} const k=nameKey(p.name);if(!byName.has(k))byName.set(k,[]);byName.get(k).push(p);return p;};
  const newPerson=(name,email,kind)=>({name:clean(name),email,kind,locations:new Set(),title:'',training:[],assets:[],transitions:[],review:kind!=='Active List match'});
@@ -31,7 +32,7 @@ export function buildPeople(assets,training,transitions){
   const candidates=byName.get(k)||[];
   const p=unique(candidates.filter(x=>x.email||x.kind==='Training export'));
   // Associate name-only rows only when the recorded locations also agree.
-  if(p&&location&&p.locations.size&&[...p.locations].some(v=>fold(v)===fold(location))){p.review=true;return p;}
+  if(p&&location&&p.locations.size&&[...p.locations].some(v=>sameLocation(v,location))){p.review=true;return p;}
   return null;
  }
  function provisional(name,email,reason,location=''){const k=nameKey(name)+'|'+emailKey(email)+'|'+reason+'|'+fold(location);

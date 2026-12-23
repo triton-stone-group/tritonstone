@@ -28,3 +28,8 @@ test('report text is formula-safe and QR contains no identity or HTTP query',()=
  const url=labelLink('https://example.invalid/tritonstone/','FAKE-1');
  assert.equal(url,'https://example.invalid/tritonstone/#asset=FAKE-1');assert.equal(qrMatrix(url).length,37);assert.throws(()=>qrMatrix('x'.repeat(107)));
 });
+
+test('name-only asset record matches exact identity and branch alias with review flag',()=>{
+ const data=[{...assets[0],email:'',location:'Fictional North'}];
+ const p=buildPeople(data,training,[],branches);assert.equal(p.length,1);assert.equal(p[0].assets.length,1);assert.equal(p[0].review,true);
+});

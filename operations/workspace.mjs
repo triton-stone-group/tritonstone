@@ -106,7 +106,7 @@ export async function mountOperations360(view,{signal,kind,loaders,go,initialQue
   const specs=[['assets','Primary asset workbook'],['branches','Branch directory'],['training','KnowBe4 snapshot'],['transitions','Transition records'],['shipments','SpeedShip records'],['tasks','Task tracker']];
   const data={};const sources=await Promise.all(specs.map(async([key,name])=>{try{const v=await loaders[key](active);active.throwIfAborted();if(v==null)throw Error('Source missing');data[key]=v;return {name,ok:true};}catch{return {name,ok:false};}}));
   if(!alive()||run!==sequence)return;refresh.disabled=false;const assets=data.assets?.items||[],branches=data.branches||[],training=data.training,transitions=data.transitions||[],shipments=data.shipments||[],tasks=data.tasks||[];
-  const people=buildPeople(assets,training,transitions),branchModel=buildBranches(branches,assets,people,shipments);
+  const people=buildPeople(assets,training,transitions,branches),branchModel=buildBranches(branches,assets,people,shipments);
   const model={assets,training,transitions,shipments,tasks,people,branches:branchModel,quality:quality(assets,branches,!!data.branches),alerts:dueAlerts({assets,transitions,shipments,tasks},today()),sources,assetsOK:!!data.assets,branchesOK:!!data.branches,transitionsOK:!!data.transitions,shipmentsOK:!!data.shipments};
   sourceBar.replaceChildren();for(const s of sources){const x=add(sourceBar,'span',s.name+' · '+(s.ok?'Available':'Unavailable'),s.ok?'o360-ok':'o360-bad');}
   add(sourceBar,'small','Checked '+new Date().toLocaleTimeString()+' · Primary inventory may exclude supplemental carrier records. Training is a historical snapshot, not a live HR directory.');
