@@ -1119,6 +1119,15 @@ export async function mountRoster(view, signal, {
 .mdl-roster .asset-history-section{display:grid;gap:7px;min-width:0}
 .mdl-roster .asset-history-section h4{margin:0;font-size:16px;line-height:1.4}
 .mdl-roster .asset-history-section>p{margin:0}
+/* Equipment details use a light dialog even when the inventory shell is in night mode. */
+.mdl-roster .mdl-detail .asset-pane:has(>.asset-history-list)>h3{color:#192f50!important}
+.mdl-roster .mdl-detail .asset-history-section{background:#fff!important;color:#192f50!important;border-color:#c8d8eb!important;box-shadow:none}
+.mdl-roster .mdl-detail .asset-history-section h4,.mdl-roster .mdl-detail .asset-history-when strong,.mdl-roster .mdl-detail .asset-history-previous-user strong,.mdl-roster .mdl-detail .asset-history-event-title{color:#192f50!important}
+.mdl-roster .mdl-detail .asset-history-section .asset-history-original,.mdl-roster .mdl-detail .asset-history-section .asset-history-evidence summary,.mdl-roster .mdl-detail .asset-history-section .asset-history-source{color:#304b6d!important}
+.mdl-roster .mdl-detail .asset-history-what{background:#eaf1fa!important;color:#192f50!important}
+.mdl-roster .mdl-detail .asset-history-previous-user{background:#fff5e3!important;color:#192f50!important;border-color:#d8be89!important}
+.mdl-roster .mdl-detail .asset-history-value{background:#eaf1fa!important;color:#192f50!important}
+
 .mdl-roster .asset-history-previous-users{display:flex;flex-wrap:wrap;gap:8px}
 .mdl-roster .asset-history-previous-user{flex:0 1 auto;min-width:0;max-width:100%;display:grid;gap:5px;padding:9px 12px;border:1px solid #bfa0616b;background:#b3894112;border-radius:9px;overflow-wrap:anywhere}
 .mdl-roster .asset-history-previous-user strong{font-size:14px;white-space:pre-wrap}
