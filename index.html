@@ -859,6 +859,22 @@ body .speedship-alert h2{color:#ffdf91}
 }
 /* Keep all authenticated portal chrome hidden until Microsoft sign-in is validated. */
 body:not([data-portal-authenticated="true"]) > :is(header.app-header,#nav,#portalMobileTabs,main.portal-workspace,#portalSkip,#navBackdrop) {display:none!important}
+
+/* Asset search is a true two-column row: the generic form-field rule otherwise
+   makes its first child span both columns. Keep these positions explicit. */
+.mdl-roster.night .inventory-quick-access > .inventory-search {
+  grid-column: 1 / 2;
+  grid-row: 1;
+  min-width: 0;
+  width: 100%;
+}
+.mdl-roster.night .inventory-quick-access > .inventory-available {
+  grid-column: 2 / 3;
+  grid-row: 1;
+  min-width: 0;
+  width: 100%;
+}
+@media print { .mdl-roster .asset-sticky-controls { display: none !important; } }
 </style>
 <a id="portalSkip" class="portal-skip" href="#view">Skip to content</a>
 <header class="app-header"><div class="header-title"><small class="portal-context">Triton Management Portal</small><strong id="portalPageTitle">Home</strong></div><div class="toolbar" id="portalToolbar" role="group" aria-label="Page controls"><button type="button" id="hrBackToGroup" hidden><span aria-hidden="true">← </span>Back to Triton Group</button><button id="back" title="Back" aria-label="Back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><button id="forward" title="Forward" aria-label="Forward"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button><button id="refresh" title="Refresh" aria-label="Refresh"><svg class="portal-icon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button></div><form id="portalGlobalSearchForm" role="search" aria-label="Search Triton Management Portal"><input id="portalGlobalSearch" type="search" placeholder="Search anything…" aria-label="Search people, vendors, documents and portal records" aria-controls="portalSearchResults" aria-expanded="false" autocomplete="off" maxlength="120"><button id="portalSearchSubmit" type="submit" aria-label="Search portal" title="Search portal"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></button><div id="portalSearchResults" hidden role="region" aria-label="Portal search results"></div></form><div id="portalAccount"><small id="accountName">Account</small><button type="button" id="signout">Sign out</button><button type="button" id="portalHeaderHome" aria-label="Triton Home" title="Triton Home"><img src="assets/triton-wordmark.png" alt="Triton Stone Group"></button><time class="portal-build-stamp" id="portalBuildStamp" hidden></time></div></header><nav id="nav" aria-label="Portal navigation"></nav><nav id="portalMobileTabs" aria-label="Mobile navigation" hidden></nav><div id="login" class="login"><div class="login-card"><div class="login-mark"><img style="filter:brightness(0) invert(1)!important" class="login-logo" src="assets/triton-wordmark.png" alt="Triton Stone Group"><img class="brand-globe" src="assets/triton-wordmark.png" alt="" aria-hidden="true"></div><h1>Triton Management Portal</h1><div id="signin"></div><span id="authStatus" role="status"></span><span id="authMessage" role="alert"></span></div></div><main class="portal-workspace"><div id="view" tabindex="-1"></div></main><script src="assets/pulse-presentation.js?v=sky261215"></script><script>const el = id => document.getElementById(id);
