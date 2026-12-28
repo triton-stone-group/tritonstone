@@ -28,11 +28,11 @@ const isPersonAssignment=value=>valid(value)&&!/^(unassigned|available|spare|in 
 const nicknameFamilies=[
   ['jeffrey','jeffery','jeff'],['matthew','matt'],['joshua','josh'],['michael','mike'],
   ['robert','rob','bob','bobby'],['william','will','bill','billy'],['james','jim','jimmy'],
-  ['richard','rick','dick','rich'],['daniel','dan','danny'],['nicholas','nick','nic'],
+  ['richard','rick','dick','rich','ric'],['daniel','dan','danny'],['nicholas','nick','nic'],
   ['christopher','chris'],['anthony','tony'],['benjamin','ben'],['joseph','joe','joey'],
   ['jonathan','jon'],['stephen','steve','steven'],['thomas','tom','tommy'],['timothy','tim'],
   ['edward','ed','eddie'],['andrew','andy'],['patrick','pat'],['alexander','alex'],
-  ['elizabeth','liz','beth','lizzy'],['katherine','kathryn','kathy','kate','katie'],
+  ['elizabeth','liz','beth','lizzy'],['katherine','kathryn','catherine','cathryn','kathy','cathy','kate','katie'],
   ['jennifer','jen','jenny'],['rebecca','becky','becca'],['samantha','sam'],['victoria','vicky'],
   ['susan','sue'],['deborah','deb','debbie'],['christine','christina','chris'],['patricia','pat','patty'],
   ['mitchell','mitch'],['ronald','ron'],['donald','don'],['lawrence','larry'],['charles','charlie','chuck'],
@@ -52,6 +52,19 @@ const compatibleName=(candidate,actual,{nickname=true,preferred=true}={})=>{
   if(a.last!==b.last||(a.suffix&&b.suffix&&a.suffix!==b.suffix))return false;
   if((a.first===b.first||(nickname&&firstNames(a.first).has(b.first)))&&middleCompatible(a.middle,b.middle))return true;
   return preferred&&!b.middle.length&&a.middle.some(word=>word.length>1&&(word===b.first||firstNames(word).has(b.first)));
+};
+// Directory work-email aliases can corroborate a former or alternate last name.
+// A different middle name requires direct matching email evidence, not a guess.
+const emailNameCompatible=(employee,actual)=>{
+  const a=employeeShape(employee.name),b=employeeShape(actual);
+  if(!employee.email||a.parts.length<2||b.parts.length!==2||a.last===b.last||!firstNames(a.first).has(b.first))return false;
+  const local=employee.email.split('@')[0].replace(/[^a-z0-9]/g,'');
+  return [...firstNames(a.first)].some(first=>local===first[0]+b.last||local===first+b.last);
+};
+const emailCorroboratedName=(employee,actual)=>{
+  const a=employeeShape(employee.name),b=employeeShape(actual);
+  return compatibleName(employee.name,actual)||emailNameCompatible(employee,actual)||
+    (a.parts.length>=2&&b.parts.length>=2&&firstNames(a.first).has(b.first)&&a.last===b.last);
 };
 const displayEmployee=value=>{
   const raw=String(value||'').trim(),parts=raw.split(',').map(x=>x.trim());
@@ -100,11 +113,11 @@ export function groupEmployeeAssets(records,directory=[]){
     if(emails.length>1){assign(row,distinctKey(row,n),displayEmployee(raw),'','Conflicting employee email addresses; verify assignment.');continue}
     const byEmail=emails.length===1?entries.filter(d=>d.email===emails[0]):[];
     const exact=entries.filter(d=>employeeNameKey(d.name)===key);
-    const candidates=entries.filter(d=>compatibleName(d.name,raw));
+    const candidates=entries.filter(d=>compatibleName(d.name,raw)||emailNameCompatible(d,raw));
     let selected=null;
     if(byEmail.length>1){assign(row,distinctKey(row,n),displayEmployee(raw),'','More than one directory employee uses this email; verify assignment.');continue}
     if(byEmail.length===1){
-      if(!compatibleName(byEmail[0].name,raw)){assign(row,distinctKey(row,n),displayEmployee(raw),'','Name and employee email disagree; verify assignment.');continue}
+      if(!emailCorroboratedName(byEmail[0],raw)){assign(row,distinctKey(row,n),displayEmployee(raw),'','Name and employee email disagree; verify assignment.');continue}
       selected=byEmail[0];
     }else if(exact.length===1)selected=exact[0];
     else if(!exact.length&&candidates.length===1)selected=candidates[0];
