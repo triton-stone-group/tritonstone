@@ -1599,11 +1599,24 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 .night .asset-path button:last-of-type{background:#3260be}
 `;
   style.textContent+=`
-.night .employee-result-group{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px 17px;margin:14px 0 2px;border:1px solid #5681b4;border-radius:10px;background:#1a3b61;color:#f5faff}
-.night .employee-result-group>div{display:grid;gap:5px;min-width:0}
-.night .employee-result-group strong{font-size:19px;overflow-wrap:anywhere}
-.night .employee-result-group b{white-space:nowrap;color:#9be7ff;font-size:15px}
-.night .employee-result-group small{color:#c4d8f2;font-size:13px}
+.mdl-roster .employee-result-card{display:grid;grid-template-columns:minmax(155px,1fr) minmax(0,3fr);align-items:start;min-width:0;margin:0 0 12px;border:1px solid #c2d1e1;border-radius:12px;background:#f4f8fc;overflow:hidden;color:#18334e}
+.mdl-roster .employee-card-identity{display:grid;align-content:start;justify-items:start;gap:6px;padding:17px 16px;min-width:0;overflow-wrap:anywhere}
+.mdl-roster .employee-card-identity .mdl-person-link{font-size:17px;font-weight:750;line-height:1.3;text-decoration:none;border:0;box-shadow:none;background:none;color:inherit}
+.mdl-roster .employee-card-identity .mdl-person-link:hover{text-decoration:underline}
+.mdl-roster .employee-card-identity small{font-size:12px;line-height:1.4;color:#526780}
+.mdl-roster .employee-device-count{display:inline-block;font-size:12px;font-weight:750;border-radius:999px;background:#e0edf8;color:#185a86;padding:4px 9px;margin-top:4px}
+.mdl-roster .employee-card-devices{min-width:0;border-left:1px solid #c2d1e1}
+.mdl-roster .employee-card-devices .employee-device-row{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(105px,8rem);align-items:center;gap:12px;margin:0;padding:11px 15px;min-width:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.mdl-roster .employee-card-devices .employee-device-row+.employee-device-row{border-top:1px solid #c2d1e1}
+.mdl-roster .employee-device-row .mdl-device-actions{grid-template-columns:1fr;gap:4px}
+.mdl-roster .employee-device-row .mdl-device-actions button{min-height:32px;padding:5px 7px;font-size:12px}
+.night .mdl-roster .employee-result-card,.night .employee-result-card{background:#1d3958;border-color:#456487;color:#f5faff}
+.night .employee-card-identity small{color:#c4d8f2}
+.night .employee-device-count{background:#254e75;color:#9be7ff}
+.night .employee-card-devices,.night .mdl-roster .employee-card-devices .employee-device-row+.employee-device-row{border-color:#456487}
+.night .mdl-roster .employee-card-devices .employee-device-row:hover{background:#234563;box-shadow:none}
+@media(max-width:850px){.mdl-roster .employee-result-card{grid-template-columns:1fr}.mdl-roster .employee-card-identity{padding:13px 15px}.mdl-roster .employee-card-devices{border-left:0;border-top:1px solid #c2d1e1}.night .employee-card-devices{border-color:#456487}}
+@media(max-width:560px){.mdl-roster .employee-card-devices .employee-device-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:11px}.mdl-roster .employee-device-row .mdl-device-actions{grid-column:1/-1;grid-template-columns:1fr 1fr}}
 .night .employee-review-note{color:#ffd58a!important}
 `;
   ui.append(style);
@@ -2273,31 +2286,17 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const groupByEmployee=!!(scope?.personKey&&!searching||searching&&employeeSearchMatcher(records,search.value));
     const grouped=new Map();
     if(groupByEmployee)for(const record of page.rows){const key=record.employeeKey||record.person;if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(record)}
-    const displayRows=groupByEmployee?[...grouped.values()].sort((a,b)=>(a[0].employeeName||a[0].person).localeCompare(b[0].employeeName||b[0].person)).flat():page.rows;
-    let lastEmployee=null;
-    if (results)
-      for (const record of displayRows) {
-        if(groupByEmployee&&(record.employeeKey||record.person)!==lastEmployee){
-          lastEmployee=record.employeeKey||record.person;
-          const group=grouped.get(lastEmployee),all=devicesForPerson(record);
-          const header=node('div','','employee-result-group');
-          const identity=node('div');identity.append(node('strong',record.employeeName||record.person));
-          const locations=record.employeeLocation||[...new Set(all.map(r=>directoryMatch(r.location).branch?.code||r.location).filter(Boolean))].join(' · ');
-          if(locations)identity.append(node('small',locations));
-          if(record.employeeReview)identity.append(node('small',record.employeeReview,'employee-review-note'));
-          header.append(identity,node('b',all.length+' '+(all.length===1?'device':'devices')));
-          list.append(header);
-        }
-        const row = node('div', '', 'mdl-result'),
-          identity = node('span', '', 'mdl-identity'),
-          asset = node('span');
-        asset.append(node('strong',record.model||record.device||record.type),node('small',record.manufacturer+' · '+record.type));
-        const number = displayPhone(record.phone);
-        if (number) asset.append(node('small','Phone · '+number));
-        const photo = photoLink(record);
-        if (photo) identity.append(photo);
-        identity.append(asset);
-        const assignment=node('span');
+    function renderDeviceRow(record,groupedRow=false){
+      const row=node('div','','mdl-result'+(groupedRow?' employee-device-row':'')),
+        identity=node('span','','mdl-identity'),asset=node('span');
+      asset.append(node('strong',record.model||record.device||record.type),node('small',record.manufacturer+' · '+record.type));
+      const number=displayPhone(record.phone);
+      if(number)asset.append(node('small','Phone · '+number));
+      const photo=photoLink(record);
+      if(photo)identity.append(photo);
+      identity.append(asset);
+      const assignment=node('span');
+      if(!groupedRow){
         if(hasAssignee(record)){
           const person=node('button',record.employeeName||record.person,'mdl-person-link');
           person.type='button';
@@ -2305,23 +2304,53 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           const devices=devicesForPerson(record);
           person.onclick=()=>openAssignedDevices(record,devices);
           assignment.append(person);
-          if(devices.length>1&&!groupByEmployee)assignment.append(node('small',devices.length+' assigned devices'));
-          if(record.employeeReview&&!groupByEmployee)assignment.append(node('small','Identity needs review','employee-review-note'));
+          if(devices.length>1)assignment.append(node('small',devices.length+' assigned devices'));
+          if(record.employeeReview)assignment.append(node('small','Identity needs review','employee-review-note'));
         }else assignment.append(node('strong','Unassigned'));
         assignment.append(node('small',record.location||'Location missing'));
-        const ids=node('span');
-        ids.append(node('strong','Asset '+(valid(record.tag)?record.tag:'—')),node('small',(record.manufacturer==='Dell'?'Service tag ':'Serial ')+(valid(record.serial)?record.serial:'—')));
-        const details=node('button','Details','mdl-open');
-        details.type='button';details.setAttribute('aria-label','Details for '+record.title);
-        details.onclick=()=>showDetails(record);
-        const historyButton=node('button','Audit history','mdl-open mdl-audit-open');
-        historyButton.type='button';historyButton.setAttribute('aria-label','Audit history for '+record.title);
-        historyButton.onclick=()=>showDetails(record,'Audit history');
-        const rowActions=node('span','','mdl-device-actions');rowActions.append(details,historyButton);
         if(record.status)assignment.append(node('small',record.status,'mdl-device-status'));
-        row.append(assignment,identity,ids,rowActions);
-        list.append(row);
+        row.append(assignment);
+      }else if(record.status)asset.append(node('small',record.status,'mdl-device-status'));
+      const ids=node('span');
+      ids.append(node('strong','Asset '+(valid(record.tag)?record.tag:'—')),node('small',(record.manufacturer==='Dell'?'Service tag ':'Serial ')+(valid(record.serial)?record.serial:'—')));
+      if(groupedRow&&record.location){
+        const code=directoryMatch(record.location).branch?.code||record.location;
+        const personLocations=[...new Set(devicesForPerson(record).map(r=>directoryMatch(r.location).branch?.code||r.location).filter(Boolean))];
+        if(personLocations.length>1)ids.append(node('small',code));
       }
+      const details=node('button','Details','mdl-open');
+      details.type='button';details.setAttribute('aria-label','Details for '+record.title);
+      details.onclick=()=>showDetails(record);
+      const historyButton=node('button','Audit history','mdl-open mdl-audit-open');
+      historyButton.type='button';historyButton.setAttribute('aria-label','Audit history for '+record.title);
+      historyButton.onclick=()=>showDetails(record,'Audit history');
+      const rowActions=node('span','','mdl-device-actions');rowActions.append(details,historyButton);
+      row.append(identity,ids,rowActions);
+      return row;
+    }
+    if(results){
+      if(groupByEmployee){
+        const groups=[...grouped.values()].sort((a,b)=>(a[0].employeeName||a[0].person).localeCompare(b[0].employeeName||b[0].person));
+        for(const group of groups){
+          const record=group[0],all=devicesForPerson(record);
+          const card=node('article','','employee-result-card');
+          const identity=node('div','','employee-card-identity');
+          const person=node('button',record.employeeName||record.person,'mdl-person-link');
+          person.type='button';person.setAttribute('aria-label','View devices for '+(record.employeeName||record.person));
+          person.onclick=()=>openAssignedDevices(record,all);
+          identity.append(person);
+          const locations=record.employeeLocation||[...new Set(all.map(r=>directoryMatch(r.location).branch?.code||r.location).filter(Boolean))].join(' · ');
+          if(locations)identity.append(node('small',locations));
+          identity.append(node('b',all.length+' '+(all.length===1?'device':'devices'),'employee-device-count'));
+          if(group.length!==all.length)identity.append(node('small',group.length+' matching current filters'));
+          if(record.employeeReview)identity.append(node('small',record.employeeReview,'employee-review-note'));
+          const devices=node('div','','employee-card-devices');
+          for(const item of group)devices.append(renderDeviceRow(item,true));
+          card.append(identity,devices);
+          list.append(card);
+        }
+      }else for(const record of page.rows)list.append(renderDeviceRow(record));
+    }
     if (results && !visible.length) list.append(node('p', 'No matching assets. Clear a filter or try another identifier.', 'mdl-empty'));
     previous.hidden=!results||!page.previous;
     previous.onclick=()=>{limit-=8;draw()};
