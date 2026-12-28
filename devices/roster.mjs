@@ -1273,6 +1273,16 @@ export async function mountRoster(view, signal, {
 .night .directory-card .branch-photo-credit{font-size:10px;line-height:15px}
 .night .directory-card .location-info{display:grid;gap:5px;padding:14px 16px;overflow-wrap:anywhere}
 .night .directory-card .location-info strong{font-size:17px;line-height:1.3;letter-spacing:0}
+.night .directory-card .branch-contact{display:flex;flex-direction:column;gap:4px;padding:14px 16px 16px;min-height:130px;line-height:1.35}
+.night .directory-card .branch-contact strong{margin-bottom:3px;font-size:17px;font-weight:750}
+.night .directory-card .branch-contact .branch-address-line{color:#e0edfa;font-size:13px}
+.night .directory-card .branch-contact .branch-manager-line{font-size:14px;font-weight:600;color:#f4f8ff;margin-top:4px}
+.night .directory-card .branch-contact .branch-phone-line{color:#c0d8ef;font-size:13px;font-variant-numeric:tabular-nums}
+.night .fleet .directory-card .branch-photo-open{position:absolute;inset:0;width:100%;height:100%;display:block;padding:0!important;margin:0!important;border:0!important;border-radius:0!important;overflow:hidden;background:#142e50;cursor:pointer}
+.night .fleet .directory-card .branch-photo-open:hover img{filter:brightness(1.08)}
+.night .directory-card .branch-photo-interactive .direction-only{z-index:3;display:inline-flex;align-items:center;justify-content:center;pointer-events:auto;text-decoration:none;color:#f5fbff}
+.night .directory-card .branch-photo-interactive .direction-only:hover{background:#28558c;border-color:#fff}
+.night .directory-card .branch-photo-interactive .branch-photo-credit{z-index:2;pointer-events:none}
 .night .fleet .directory-card button{margin:0;border:0;border-top:1px solid #456791;border-radius:0;transform:none;background:#0c224136}
 .night .fleet .directory-card button.site-card,.night .fleet .directory-card .location-info+.branch-info-button{margin-top:auto}
 .night .fleet .directory-card button:hover{background:#284d84}
@@ -1466,6 +1476,20 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     }
     return [...groups.values()].sort((a,b)=>b.items.length-a.items.length||a.key.localeCompare(b.key));
   }
+  // Format mailing addresses for presentation without modifying their source records.
+  function branchMailingAddress(data){
+    const stateNames={AL:'Alabama',AK:'Alaska',AZ:'Arizona',AR:'Arkansas',CA:'California',CO:'Colorado',CT:'Connecticut',DE:'Delaware',DC:'District of Columbia',FL:'Florida',GA:'Georgia',HI:'Hawaii',ID:'Idaho',IL:'Illinois',IN:'Indiana',IA:'Iowa',KS:'Kansas',KY:'Kentucky',LA:'Louisiana',ME:'Maine',MD:'Maryland',MA:'Massachusetts',MI:'Michigan',MN:'Minnesota',MS:'Mississippi',MO:'Missouri',MT:'Montana',NE:'Nebraska',NV:'Nevada',NH:'New Hampshire',NJ:'New Jersey',NM:'New Mexico',NY:'New York',NC:'North Carolina',ND:'North Dakota',OH:'Ohio',OK:'Oklahoma',OR:'Oregon',PA:'Pennsylvania',RI:'Rhode Island',SC:'South Carolina',SD:'South Dakota',TN:'Tennessee',TX:'Texas',UT:'Utah',VT:'Vermont',VA:'Virginia',WA:'Washington',WV:'West Virginia',WI:'Wisconsin',WY:'Wyoming'};
+    let street=String(data.Address||'').trim();
+    const trailingZip=street.match(/(?:,\s*|\s+)(\d{5}(?:-\d{4})?)\s*$/);
+    const zip=String(data['ZIP Code']||data.Zip||data['Postal Code']||trailingZip?.[1]||'').trim();
+    if(trailingZip)street=street.slice(0,trailingZip.index).replace(/[,\s]+$/,'');
+    const suffixes={dr:'Drive',rd:'Road',ave:'Avenue',blvd:'Boulevard',ct:'Court',pkwy:'Parkway',hwy:'Highway',st:'Street',ln:'Lane'};
+    street=street.replace(/\b(Dr|Rd|Ave|Blvd|Ct|Pkwy|Hwy|St|Ln)\.?(?=\s*(?:[NSEW]\s*)?(?:,|$))/gi,(match,key)=>suffixes[key.toLowerCase()]);
+    street=street.replace(/\bHwy\.?(?=\s+\d)/gi,'Highway').replace(/\bSte\.?\s+(?=\w)/gi,'Suite ');
+    const city=String(data.City||'').trim(),stateCode=String(data.State||'').trim(),state=stateNames[stateCode.toUpperCase()]||stateCode;
+    const locality=[city,[state,zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    return {street,locality};
+  }
   function branchDetails(branch,group,items,possible,inspect){
     const modal=node('dialog','','operation-dialog mdl-detail location-detail');
     const head=node('div','','mdl-detail-heading'),title=node('h2',branch.branchName||branch.code);
@@ -1489,6 +1513,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       tools.append(edit);
     }
     content.append(tools);
+    const originalLabels=[...new Set(items.map(asset=>asset.location).filter(Boolean))].sort();
+    if(originalLabels.some(label=>label!==group))content.append(node('p','Original inventory location labels: '+originalLabels.join(', ')));
     const dl=node('dl');
     for(const [key,value] of Object.entries(branch.values)){
       if(!value||key==='Photo URL')continue;
@@ -1675,17 +1701,33 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         add(heading,'b',name);
         add(heading,'span',possible?'Possible match':data.Status==='Closed'?'Closed':data.Region||data.Type||(directoryState==='loading'?'Loading…':''));
         if(branch){
-          const photo=branch.directions();if(photo)wrapper.append(photo);
-          const description=add(wrapper,'div','','location-info');
+          const photo=branch.directions();
+          if(photo){
+            const media=add(wrapper,'div','','branch-map branch-photo-interactive');
+            const imageButton=button(media,'',inspect,'branch-photo-open');
+            imageButton.type='button';
+            imageButton.setAttribute('aria-label','View equipment for '+name+' from building photo');
+            imageButton.title='View '+name+' equipment';
+            for(const child of [...photo.children]){
+              if(child.classList.contains('branch-directions-label'))continue;
+              if(child.classList.contains('branch-photo-credit'))media.append(child);
+              else imageButton.append(child);
+            }
+            photo.replaceChildren(node('span','Directions'));
+            photo.className='branch-directions-label direction-only';
+            photo.title='Get directions to '+branch.branchName;
+            media.append(photo);
+          }
+          const description=add(wrapper,'div','',full?'location-info branch-contact':'location-info');
           add(description,'strong',branch.branchName);
           if(full){
-            const address=[data.Address,data.City,data.State].filter(Boolean).join(', ');
-            if(address)add(description,'small',address);
-            if(data.Manager||data.Contact)add(description,'span',data.Manager||data.Contact);
-            if(data.Phone)add(description,'small',data.Phone);
+            const address=branchMailingAddress(data);
+            add(description,'span',address.street||'Street address not listed','branch-address-line');
+            add(description,'span',address.locality||'City, state and ZIP not listed','branch-address-line');
+            add(description,'span',data.Manager||(data.Contact?data.Contact+' (contact)':'Manager not listed'),'branch-manager-line');
+            add(description,'span',data.Phone||'Phone not listed','branch-phone-line');
           }
         }else if(full&&directoryState==='ready')add(wrapper,'small',key==='Unclassified'?'No location on the equipment record':'No confirmed directory match','location-info');
-        if(!only&&[...labels].some(label=>label!==key))add(wrapper,'small','Source labels: '+[...labels].sort().join(', '),'location-info');
         if(only)add(wrapper,'small','No matched inventory group','location-info');
         else{
           const b=button(wrapper,'',inspect,'site-card');
