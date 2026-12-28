@@ -1179,7 +1179,7 @@ const branchName=isBaythorne?houstonNames[code]:val(r,'Branch');
 
  const values=Object.fromEntries(branchFields.map(k=>[k,val(r,k)]));
  function directions(){
- if(val(r,'Address')){const map=node('a','','branch-map');const isFairview=code==='STL'&&/^1540\s+Fairview\b/i.test(val(r,'Address').trim());const isNolaRdc=code==='NOLA RDC'&&/^6000\s+Jourdan\b/i.test(val(r,'Address').trim());const directoryPhoto=isBaythorne?houstonPhoto:isFairview?stLouisPhoto:'';const photoUrl=isNolaRdc?nolaRdcPhoto:val(r,'Photo URL')||directoryPhoto||branchLocationPhotos[code];const isNolaSatellite=photoUrl===nolaRdcPhoto;const fallback=node('span','⌖','branch-directions-icon');map.append(fallback);if(photoUrl){try{const parsed=new URL(photoUrl);if(parsed.protocol==='https:'){const photo=document.createElement('img');photo.src=parsed.href;photo.alt=isNolaSatellite?'Satellite view of Triton Stone NOLA RDC':'Location photo for '+branchName;if(photoUrl===directoryPhoto)photo.style.objectFit='contain';photo.loading='lazy';photo.referrerPolicy='no-referrer';photo.onload=()=>fallback.hidden=true;photo.onerror=()=>photo.remove();map.prepend(photo);}}catch{}}map.append(node('span','Directions','branch-directions-label'));map.title='Get directions to '+val(r,'Branch');if(photoUrl&&(photoUrl===directoryPhoto||photoUrl.includes('streetviewpixels'))){const credit=node('span','© Google','branch-photo-credit');map.append(credit);}if(isNolaSatellite)map.append(node('span','Satellite · © Google','branch-photo-credit'));map.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(isNolaRdc?'Triton Stone NOLA RDC':val(r,'Address')+', '+val(r,'City')+', '+val(r,'State'));map.target='_blank';map.rel='noopener noreferrer';map.setAttribute('aria-label','Directions: '+val(r,'Branch'));return map;}
+ if(val(r,'Address')){const map=node('a','','branch-map');const isFairview=code==='STL'&&/^1540\s+Fairview\b/i.test(val(r,'Address').trim());const isNolaRdc=code==='NOLA RDC'&&/^6000\s+Jourdan\b/i.test(val(r,'Address').trim());const directoryPhoto=isBaythorne?houstonPhoto:isFairview?stLouisPhoto:'';const photoUrl=isNolaRdc?nolaRdcPhoto:val(r,'Photo URL')||directoryPhoto||(branchLocationPhotos[code]||branchLocationPhotos[{'DFW':'DA (DFW)','HV':'HSV','IN':'INDY'}[code]]);const isNolaSatellite=photoUrl===nolaRdcPhoto;const fallback=node('span','⌖','branch-directions-icon');map.append(fallback);if(photoUrl){try{const parsed=new URL(photoUrl);if(parsed.protocol==='https:'){const photo=document.createElement('img');photo.src=parsed.href;photo.alt=isNolaSatellite?'Satellite view of Triton Stone NOLA RDC':'Location photo for '+branchName;if(photoUrl===directoryPhoto)photo.style.objectFit='contain';photo.loading='lazy';photo.referrerPolicy='no-referrer';photo.onload=()=>fallback.hidden=true;photo.onerror=()=>photo.remove();map.prepend(photo);}}catch{}}map.append(node('span','Directions','branch-directions-label'));map.title='Get directions to '+val(r,'Branch');if(photoUrl&&(photoUrl===directoryPhoto||photoUrl.includes('streetviewpixels'))){const credit=node('span','© Google','branch-photo-credit');map.append(credit);}if(isNolaSatellite)map.append(node('span','Satellite · © Google','branch-photo-credit'));map.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(isNolaRdc?'Triton Stone NOLA RDC':val(r,'Address')+', '+val(r,'City')+', '+val(r,'State'));map.target='_blank';map.rel='noopener noreferrer';map.setAttribute('aria-label','Directions: '+val(r,'Branch'));return map;}
  return null;
  }
  return {id:r.id,code,branchName,values,directions};
@@ -1886,7 +1886,7 @@ function renderDashboard(view) {
     const key=add(training,'div','','ops-key');
     for(const [name,n,color] of parts)if(n||name!=='Unknown'){const label=add(key,'span');add(label,'i').style.backgroundColor=color;add(label,'span',name+' '+n)}
   },failed(training,trainingStat));
-  track(after(350,()=>import(new URL('devices/roster.mjs?v=branchgroups261228a',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
+  track(after(350,()=>import(new URL('devices/roster.mjs?v=branchfit261228b',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
     fleet.replaceChildren();deviceStat(data.total,'MDL · '+data.locations+' inventory labels');
     const top=data.families;
     for(const [name,n] of top){
@@ -3363,7 +3363,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount,key=current;
     const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('operations/workspace.css?v=alerts261223',portalRoot).href;view.append(stylesheet);
     const scopedRead=async(name,signal,file)=>{const token=await operationsToken(false,false);signal.throwIfAborted();const r=await readOperations(name,token,signal,file);if(!r.etag&&!r.notCreated)throw Error('Source unavailable');return r.records;};
-    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=branchgroups261228a',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
+    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=branchfit261228b',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
     const getDirectoryToken=async interactive=>{
       if(account!==microsoftAccount||!await approvedAccount(account))throw Error('Owner account required');
       const request={scopes:['User.ReadBasic.All'],account};
@@ -3457,7 +3457,7 @@ function render() {
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=branchgroups261228a', portalRoot))
+    import(new URL('devices/roster.mjs?v=branchfit261228b', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
         let term=portalQueryFor('Device Inventory');
@@ -4700,7 +4700,7 @@ async function runPortalSearch(term){
  }
  async function searchAssets(){
   try{
-   const {searchFleet}=await import(new URL('devices/roster.mjs?v=branchgroups261228a',portalRoot));
+   const {searchFleet}=await import(new URL('devices/roster.mjs?v=branchfit261228b',portalRoot));
    const result=await searchFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},term,signal);
    if(!active())return;
    if(result.total>result.matches.length)limited=true;
@@ -4798,7 +4798,7 @@ function startSession(account, expires, absoluteExpires) {
   armSessionTimer();
   render();
   if(current!=='Device Inventory'&&current!=='Dashboard'){
-    import(new URL('devices/roster.mjs?v=branchgroups261228a',portalRoot)).then(({warmInventory})=>{
+    import(new URL('devices/roster.mjs?v=branchfit261228b',portalRoot)).then(({warmInventory})=>{
       if(account===microsoftAccount&&sessionExpires>Date.now()&&current!=='Device Inventory')
         warmInventory({account:account.username,userId:account.localAccountId,getToken:getSharePointToken});
     }).catch(()=>{});
