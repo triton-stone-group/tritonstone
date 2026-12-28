@@ -1273,7 +1273,7 @@ export async function mountRoster(view, signal, {
 .night .directory-card .branch-photo-credit{font-size:10px;line-height:15px}
 .night .directory-card .location-info{display:grid;gap:5px;padding:14px 16px;overflow-wrap:anywhere}
 .night .directory-card .location-info strong{font-size:17px;line-height:1.3;letter-spacing:0}
-.night .directory-card .branch-contact{display:flex;flex-direction:column;gap:4px;padding:14px 16px 16px;min-height:130px;line-height:1.35}
+.night .directory-card .branch-contact{display:flex;flex-direction:column;gap:4px;padding:14px 16px 16px;min-height:160px;box-sizing:border-box;flex:1 0 auto;line-height:1.35}
 .night .directory-card .branch-contact strong{margin-bottom:3px;font-size:17px;font-weight:750}
 .night .directory-card .branch-contact .branch-address-line{color:#e0edfa;font-size:13px}
 .night .directory-card .branch-contact .branch-manager-line{font-size:14px;font-weight:600;color:#f4f8ff;margin-top:4px}
@@ -1291,6 +1291,18 @@ export async function mountRoster(view, signal, {
 .night .directory-card .site-count strong{font-size:26px}
 .night .directory-card .site-count span{font-size:12px;margin-left:auto;color:#8fe7ff}
 .night .fleet .directory-card .branch-info-button{color:#d3ebff;text-align:center;padding:11px;font-weight:650;min-height:44px}
+.night .directory-card .site-card{min-height:108px;box-sizing:border-box}
+.night .location-footer{display:flex;align-items:center;justify-content:space-between;min-height:40px;box-sizing:border-box;border-top:1px solid #456791;padding:0 14px;gap:8px}
+.night .fleet .location-footer button.branch-info-button{min-height:40px;border:0;background:transparent;padding:8px 0;font-size:12px;text-align:left;color:#c2dbf3}
+.night .fleet .location-footer button.branch-info-button:hover{color:#fff;text-decoration:underline;background:transparent}
+.night .fleet .location-footer button.available-link{margin-left:auto;color:#83f3be}
+.night .location-review-list{display:grid;gap:10px}
+.night .location-review-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;border:1px solid #6480a3;border-left:4px solid #efc373;border-radius:12px;background:#1b3454;padding:16px 20px}
+.night .location-review-info{display:grid;gap:5px}
+.night .location-review-info small{color:#efc373;font-weight:700;text-transform:uppercase;letter-spacing:.06em;font-size:11px}
+.night .location-review-info strong{font-size:17px;color:#fff}
+.night .location-review-info span{font-size:13px;color:#c2dbf3}
+.night .fleet .review-device-button{padding:10px 16px;border-radius:8px}
 .night .directory .extra-heading{margin-top:27px}
 .night .location-actions{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:18px}
 .night .location-actions :is(button,a),.night .location-detail .copy-field{background:#225bb6;color:white;border:0;border-radius:8px;padding:10px 14px;font-size:14px;display:inline-flex;align-items:center;min-height:40px;text-decoration:none}
@@ -1415,6 +1427,18 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   }
   // Read the same private directory as Records & Resources. Never delay inventory for it.
   let branches=[],directoryState=loadBranches?'loading':'off',locationQuery='',requestNumber=0;
+  // Regional headings describe geography, not facility type. Keep directory fields intact.
+  function geographicRegion(branch){
+    const code=branch.code, data=branch.values||{};
+    const byCode={'ATL FSC':'East','CLT FSC':'East','CORP':'Gulf','HOU RDC':'Southwest','JSH RDC':'Gulf','NOLA RDC':'Gulf','NN RDC':'East','VA RDC':'East','TOE':'Gulf'};
+    if(byCode[code])return byCode[code];
+    const region=String(data.Region||'').trim();
+    if(region==='Texas')return 'Southwest';
+    if(['East','Gulf','Central','Midwest','Southwest','West'].includes(region))return region;
+    const state=String(data.State||'').trim().toUpperCase();
+    const byState={TX:'Southwest',TEXAS:'Southwest',LA:'Gulf',LOUISIANA:'Gulf',MS:'Gulf',MISSISSIPPI:'Gulf',FL:'Gulf',FLORIDA:'Gulf',VA:'East',VIRGINIA:'East',PA:'East',PENNSYLVANIA:'East',NC:'East','NORTH CAROLINA':'East',SC:'East','SOUTH CAROLINA':'East',GA:'East',GEORGIA:'East',AL:'Central',ALABAMA:'Central',TN:'Central',TENNESSEE:'Central',AR:'Central',ARKANSAS:'Central',OH:'Midwest',OHIO:'Midwest',IN:'Midwest',INDIANA:'Midwest',KS:'Midwest',KANSAS:'Midwest',NE:'Midwest',NEBRASKA:'Midwest',MO:'Midwest',MISSOURI:'Midwest'};
+    return byState[state]||'Region not set';
+  }
   async function syncBranches(){
     if(!loadBranches)return;
     const id=++requestNumber;
@@ -1422,7 +1446,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     try{
       const result=await loadBranches(signal);
       if(signal.aborted||id!==requestNumber)return;
-      branches=result.map(branch=>{const code=canonicalLocationCode(branch.code);return code===branch.code?branch:{...branch,code,values:{...branch.values,Code:code}}});directoryState='ready';
+      branches=result.map(branch=>{const code=canonicalLocationCode(branch.code);const names={NO:'New Orleans',PH:'Philadelphia'};const normalized={...branch,code,branchName:names[code]||branch.branchName,values:{...branch.values,Code:code}};return {...normalized,region:geographicRegion(normalized)}});directoryState='ready';
     }catch{
       if(signal.aborted||id!==requestNumber)return;
       directoryState='failed';
@@ -1513,9 +1537,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       tools.append(edit);
     }
     content.append(tools);
-    const originalLabels=[...new Set(items.map(asset=>asset.location).filter(Boolean))].sort();
-    if(originalLabels.some(label=>label!==group))content.append(node('p','Original inventory location labels: '+originalLabels.join(', ')));
     const dl=node('dl');
+    for(const [label,value] of [['Display name',branch.branchName],['Geographic region',branch.region]])if(value){const field=node('div');field.append(node('dt',label),node('dd',value));dl.append(field);}
     for(const [key,value] of Object.entries(branch.values)){
       if(!value||key==='Photo URL')continue;
       const field=node('div'),dd=node('dd',value);
@@ -1524,7 +1547,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         copy.onclick=async()=>{try{await navigator.clipboard.writeText(value);copy.textContent='Copied'}catch{copy.textContent='Select text to copy'}};
         dd.append(copy);
       }
-      field.append(node('dt',key==='Inventory time'?'Inventory scheduling time':key),dd);dl.append(field);
+      field.append(node('dt',key==='Inventory time'?'Inventory scheduling time':key==='Branch'?'Branch (directory field)':key==='Region'?'Region (directory field)':key),dd);dl.append(field);
     }
     content.append(dl);modal.append(head,content);ui.append(modal);
     modal.onclose=()=>modal.remove();modal.showModal();
@@ -1676,7 +1699,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         input=add(top,'input');input.type='search';input.placeholder='Find branch, city, contact or code';input.value=locationQuery;
         input.setAttribute('aria-label','Filter locations');
         const state=directoryState==='loading'?'Loading branch details…':directoryState==='failed'?'Directory unavailable. Refresh inventory to retry.':activeBranches.length+' active locations · '+matched.size+' with matched equipment · '+reviewAssetCount+' devices needing location review';
-        add(panel,'small',state+' · '+named(locations)+' original inventory labels');
+        add(panel,'small',state);
       }else button(top,'All '+locationSummary,()=>go(2),'chip');
       if(full&&directoryState==='ready'){
         const entries=activeBranches.map(branch=>{
@@ -1692,14 +1715,13 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         const name=only?branch.code||branch.branchName:key==='Unclassified'?'Missing location':key;
         const mix=counts(items,'category'),n=items.length;
         const freeItems=items.filter(available);
-        const assigned=n-items.filter(unassigned).length;
         const inspect=()=>drill(name,items);
         const info=()=>branchDetails(branch,name,items,possible,inspect);
         const wrapper=add(host,'div','','directory-card');
         const data=branch?.values||{};
         const heading=add(wrapper,'div','','location-heading');
         add(heading,'b',name);
-        add(heading,'span',possible?'Possible match':data.Status==='Closed'?'Closed':data.Region||data.Type||(directoryState==='loading'?'Loading…':''));
+        add(heading,'span',possible?'Possible match':data.Status==='Closed'?'Closed':branch?.region||(directoryState==='loading'?'Loading…':''));
         if(branch){
           const photo=branch.directions();
           if(photo){
@@ -1738,14 +1760,14 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           b.title=name+'\n'+mix.map(([k,v])=>k+' · '+v).join('\n');
           b.setAttribute('aria-label','View equipment for '+name+' · '+n+' devices');
         }
-        if(!only){
-          add(wrapper,'small',`${assigned} assigned · ${n-assigned} unassigned`,'location-info');
-          const free=button(wrapper,`${freeItems.length} available equipment`,
-            ()=>drill(name+' · Available equipment',freeItems),'branch-info-button');
-          free.disabled=freeItems.length===0;
-          free.setAttribute('aria-label',`View ${freeItems.length} available devices at ${name}`);
+        if(branch||freeItems.length){
+          const footer=add(wrapper,'div','','location-footer');
+          if(branch)button(footer,possible?'Review match':'Details',info,'branch-info-button').setAttribute('aria-label','Branch details for '+name);
+          if(freeItems.length){
+            const free=button(footer,`${freeItems.length} available`,()=>drill(name+' · Available equipment',freeItems),'branch-info-button available-link');
+            free.setAttribute('aria-label',`View ${freeItems.length} available devices at ${name}`);
+          }
         }
-        if(branch)button(wrapper,possible?'Review possible match':'Branch details',info,'branch-info-button').setAttribute('aria-label','Branch details for '+name);
         blocks.push([wrapper,compact([name,branch?.branchName,...labels,...Object.values(data)].join(' '))]);
       }
       for(const {key,items,branch,possible,labels} of selected)card(grid,key,items,branch,possible,false,labels);
@@ -1754,8 +1776,17 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         let reviewHeading,reviewGrid;
         if(directoryReady&&reviewLocations.length){
           reviewHeading=add(panel,'h2','Location review · '+reviewAssetCount+' devices','extra-heading');
-          reviewGrid=add(panel,'div','','sites');
-          for(const {key,items,branch,possible,labels} of reviewLocations)card(reviewGrid,key,items,branch,possible,false,labels);
+          reviewGrid=add(panel,'div','','location-review-list');
+          for(const {key,items,branch,possible,labels} of reviewLocations){
+            const suggested=compact(key)==='corpvardcinv'&&items.every(r=>compact(r.person)==='vardcinventory');
+            const row=add(reviewGrid,'article','','location-review-row');
+            const info=add(row,'div','','location-review-info');
+            add(info,'small',suggested?'Suggested location':'Location needs review');
+            add(info,'strong',suggested?'VA RDC — Inventory':key==='Unclassified'?'Missing location':key);
+            add(info,'span',suggested?'Assigned to VARDC INVENTORY · Portsmouth, Virginia':items.length+' '+(items.length===1?'device':'devices')+' to review');
+            button(row,'Review '+items.length+(items.length===1?' device':' devices'),()=>drill(suggested?'VA RDC inventory · Review':key,items),'review-device-button');
+            blocks.push([row,compact([key,...labels,suggested?'VA RDC Inventory Portsmouth Virginia':''].join(' '))]);
+          }
         }
         const empty=add(panel,'p','No matching locations.');
         input.oninput=()=>{
