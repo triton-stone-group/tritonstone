@@ -11,10 +11,168 @@ import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
 import {
   mergeAssets,
-  filterAssets, assetMatcher, assetResultWindow, fleetSearchResults,
+  filterAssets as baseFilterAssets, assetMatcher as baseAssetMatcher, assetResultWindow, fleetSearchResults,
   normalize,
   valid
 } from './inventory-model.mjs?v=all-assets261222b';
+// Employee identity is a display/search layer only. Device IDs, raw assignments,
+// branch codes, audit keys and workbook rows remain unchanged.
+const employeeWords=value=>{
+  let name=String(value||'').trim();
+  const commas=name.split(',').map(x=>x.trim());
+  if(commas.length>1&&commas[1])name=[commas[1],commas[0],...commas.slice(2)].join(' ');
+  return name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').replace(/['’]/g,'').match(/[\p{L}\p{N}]+/gu)||[];
+};
+const employeeNameKey=value=>employeeWords(value).join(' ');
+const isPersonAssignment=value=>valid(value)&&!/^(unassigned|available|spare|in stock|open)$/i.test(String(value).trim());
+const nicknameFamilies=[
+  ['jeffrey','jeffery','jeff'],['matthew','matt'],['joshua','josh'],['michael','mike'],
+  ['robert','rob','bob','bobby'],['william','will','bill','billy'],['james','jim','jimmy'],
+  ['richard','rick','dick','rich'],['daniel','dan','danny'],['nicholas','nick','nic'],
+  ['christopher','chris'],['anthony','tony'],['benjamin','ben'],['joseph','joe','joey'],
+  ['jonathan','jon'],['stephen','steve','steven'],['thomas','tom','tommy'],['timothy','tim'],
+  ['edward','ed','eddie'],['andrew','andy'],['patrick','pat'],['alexander','alex'],
+  ['elizabeth','liz','beth','lizzy'],['katherine','kathryn','kathy','kate','katie'],
+  ['jennifer','jen','jenny'],['rebecca','becky','becca'],['samantha','sam'],['victoria','vicky'],
+  ['susan','sue'],['deborah','deb','debbie'],['christine','christina','chris'],['patricia','pat','patty'],
+  ['mitchell','mitch'],['ronald','ron'],['donald','don'],['lawrence','larry'],['charles','charlie','chuck'],
+  ['gregory','greg'],['kenneth','ken','kenny'],['samuel','sam'],['zachary','zach','zack'],
+  ['margaret','maggie','meg','peggy'],['teresa','theresa','terry'],['kristina','kris'],['jean','jeanie']
+];
+const firstNames=value=>new Set([value,...nicknameFamilies.filter(g=>g.includes(value)).flat()]);
+const employeeShape=value=>{
+  const parts=employeeWords(value),suffix=/^(jr|sr|ii|iii|iv)$/.test(parts.at(-1)||'')?parts.pop():'';
+  return {parts,first:parts[0]||'',last:parts.at(-1)||'',middle:parts.slice(1,-1),suffix};
+};
+const middleCompatible=(a,b)=>!a.length||!b.length||
+  (a.length<=b.length?a:b).every((word,i)=>{const other=(a.length<=b.length?b:a)[i];return word===other||((word.length===1||other.length===1)&&word[0]===other[0])});
+const compatibleName=(candidate,actual,{nickname=true,preferred=true}={})=>{
+  const a=employeeShape(candidate),b=employeeShape(actual);
+  if(a.parts.length<2||b.parts.length<2)return employeeNameKey(candidate)===employeeNameKey(actual);
+  if(a.last!==b.last||(a.suffix&&b.suffix&&a.suffix!==b.suffix))return false;
+  if((a.first===b.first||(nickname&&firstNames(a.first).has(b.first)))&&middleCompatible(a.middle,b.middle))return true;
+  return preferred&&!b.middle.length&&a.middle.some(word=>word.length>1&&(word===b.first||firstNames(word).has(b.first)));
+};
+const displayEmployee=value=>{
+  const raw=String(value||'').trim(),parts=raw.split(',').map(x=>x.trim());
+  const name=parts.length>1&&parts[1]?[parts[1],parts[0],...parts.slice(2)].join(' '):raw;
+  return name===name.toUpperCase()||name===name.toLowerCase()?name.toLowerCase().replace(/(^|[\s'-])\p{L}/gu,x=>x.toUpperCase()):name;
+};
+const workEmail=value=>{const email=String(value||'').trim().toLowerCase();return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)?email:''};
+function employeeRecordEmails(row){
+  const name=employeeNameKey(row.person);
+  return [...new Set((row.sources||[]).filter(source=>employeeNameKey(get(source,'name','employee name','assigned to'))===name)
+    .map(source=>workEmail(get(source,'work email','work contact: work email','email'))).filter(Boolean))];
+}
+function employeeAliasForms(name){
+  const a=employeeShape(name),forms=new Set([displayEmployee(name)]);
+  if(a.parts.length<2)return [...forms];
+  for(const first of firstNames(a.first)){
+    forms.add([first,a.last,a.suffix].filter(Boolean).join(' '));
+    if(a.middle.length){forms.add([first,...a.middle,a.last,a.suffix].filter(Boolean).join(' '));forms.add([first,...a.middle.map(x=>x[0]),a.last,a.suffix].filter(Boolean).join(' '))}
+  }
+  for(const middle of a.middle.filter(x=>x.length>1))for(const first of firstNames(middle))forms.add([first,a.last,a.suffix].filter(Boolean).join(' '));
+  return [...forms];
+}
+export function groupEmployeeAssets(records,directory=[]){
+  const entries=[],known=new Map();
+  for(const d of directory){
+    if(!d?.name)continue;
+    const name=displayEmployee(d.name),email=workEmail(d.email),key=email?'directory:'+email+':'+employeeNameKey(name):'directory:'+employeeNameKey(name);
+    if(known.has(key))continue;
+    const item={key,name,email,location:String(d.location||'').trim(),forms:employeeAliasForms(name)};
+    known.set(key,item);entries.push(item);
+  }
+  // Only unambiguous directory aliases are exposed as search aliases.
+  const aliasOwners=new Map();
+  for(const d of entries)for(const alias of d.forms){const k=employeeNameKey(alias);if(!aliasOwners.has(k))aliasOwners.set(k,new Set());aliasOwners.get(k).add(d.key)}
+  const groups=new Map(),unresolved=new Map();
+  function assign(row,key,name,location='',review='',aliases=[]){
+    if(!groups.has(key))groups.set(key,{name,location,review,aliases:new Set(aliases),rows:[]});
+    const group=groups.get(key);group.rows.push(row);group.aliases.add(row.person);
+    if(review)group.review=review;
+  }
+  const distinctKey=(row,n)=>'review:'+n;
+  for(const [n,row] of records.entries()){
+    delete row.employeeKey;delete row.employeeName;delete row.employeeAliases;delete row.employeeLocation;delete row.employeeReview;
+    if(!isPersonAssignment(row.person))continue;
+    const raw=row.person,key=employeeNameKey(raw),shape=employeeShape(raw),emails=employeeRecordEmails(row);
+    if(emails.length>1){assign(row,distinctKey(row,n),displayEmployee(raw),'','Conflicting employee email addresses; verify assignment.');continue}
+    const byEmail=emails.length===1?entries.filter(d=>d.email===emails[0]):[];
+    const exact=entries.filter(d=>employeeNameKey(d.name)===key);
+    const candidates=entries.filter(d=>compatibleName(d.name,raw));
+    let selected=null;
+    if(byEmail.length>1){assign(row,distinctKey(row,n),displayEmployee(raw),'','More than one directory employee uses this email; verify assignment.');continue}
+    if(byEmail.length===1){
+      if(!compatibleName(byEmail[0].name,raw)){assign(row,distinctKey(row,n),displayEmployee(raw),'','Name and employee email disagree; verify assignment.');continue}
+      selected=byEmail[0];
+    }else if(exact.length===1)selected=exact[0];
+    else if(!exact.length&&candidates.length===1)selected=candidates[0];
+    else if(exact.length>1||candidates.length>1){assign(row,distinctKey(row,n),displayEmployee(raw),'','More than one employee matches this name; verify assignment.');continue}
+    if(selected){
+      if(emails.length&&selected.email&&selected.email!==emails[0]){assign(row,distinctKey(row,n),displayEmployee(raw),'','Employee email differs from directory; verify assignment.');continue}
+      assign(row,selected.key,selected.name,selected.location,'',selected.forms.filter(alias=>aliasOwners.get(employeeNameKey(alias))?.size===1));continue
+    }
+    const base=shape.parts.length<2?key:[shape.first,shape.last,shape.suffix].join(' ');
+    if(!unresolved.has(base))unresolved.set(base,[]);
+    unresolved.get(base).push({row,n,key,shape,emails});
+  }
+  // Without a unique directory match, join only normalized exact names or
+  // compatible middle initials with no competing middle names or work emails.
+  for(const [base,items] of unresolved){
+    const emailSet=new Set(items.flatMap(x=>x.emails));
+    const conflicting=items.some(a=>items.some(b=>!middleCompatible(a.shape.middle,b.shape.middle)))||emailSet.size>1;
+    const pool=conflicting?items.map(x=>[x]):[items];
+    for(const candidates of pool){
+      const ordered=[...candidates].sort((a,b)=>b.shape.parts.length-a.shape.parts.length||Number(b.row.person!==b.row.person.toUpperCase())-Number(a.row.person!==a.row.person.toUpperCase()));
+      const chosen=displayEmployee(ordered[0].row.person);
+      for(const item of candidates)assign(item.row,conflicting?distinctKey(item.row,item.n):'observed:'+base,chosen,'',conflicting?'Conflicting names or email addresses; verify assignment.':'');
+    }
+  }
+  for(const [key,group] of groups){
+    const aliases=[...group.aliases,group.name];
+    for(const row of group.rows){row.employeeKey=key;row.employeeName=group.name;row.employeeAliases=aliases;row.employeeLocation=group.location;row.employeeReview=group.review}
+  }
+  return records;
+}
+function employeeSearchMatcher(records,query){
+  const words=employeeWords(query);
+  if(!words.length||!/^[\p{L}\p{M}\s.,’'-]+$/u.test(String(query).trim()))return null;
+  const match=row=>isPersonAssignment(row.person)&&(row.employeeAliases||[row.person]).some(alias=>{
+    const parts=employeeWords(alias);return words.every(word=>parts.includes(word));
+  });
+  return records.some(match)?match:null;
+}
+function assetMatcher(records,query){
+  if(!String(query||'').trim())return ()=>true;
+  const employee=employeeSearchMatcher(records,query);
+  if(employee)return employee;
+  const expanded=records.flatMap(row=>[...new Set([row.person,row.employeeName,...(row.employeeAliases||[])].filter(Boolean))].map(person=>({...row,person})));
+  const match=baseAssetMatcher(expanded.length?expanded:records,query);
+  return row=>match(row)||[...new Set([row.employeeName,...(row.employeeAliases||[])].filter(Boolean))].some(person=>match({...row,person}));
+}
+function filterAssets(records,filters){
+  const matching=assetMatcher(records,filters.query),id=compact(filters.query);
+  const result=baseFilterAssets(records.filter(matching),{...filters,query:''});
+  if(id)result.sort((a,b)=>Number(b.identifiers.includes(id))-Number(a.identifiers.includes(id)));
+  return result;
+}
+let employeeDirectoryCache=null;
+if(typeof window!=='undefined')window.addEventListener('triton-session-ended',()=>{employeeDirectoryCache=null});
+async function readEmployeeDirectory(settings,signal){
+  const owner=settings.userId+':'+fold(settings.account);
+  if(employeeDirectoryCache?.owner===owner&&Date.now()-employeeDirectoryCache.time<300000)return employeeDirectoryCache.rows;
+  const archive=sharePointArchive(signal,settings.userId||settings.account),token=await settings.getToken(false);
+  const month=monthlyExports(await archive.list(token))[0];
+  if(!month?.file)throw Error('No employee directory workbook was found.');
+  const [blob,parser]=await Promise.all([archive.download(month.file,token),import(parserUrl)]);
+  const workbook=parser.read(await blob.arrayBuffer(),{type:'array',raw:true});
+  const sheets=workbook.SheetNames.filter(name=>/^active[ _-]+list/i.test(name)).map(name=>[name,parser.utils.sheet_to_json(workbook.Sheets[name],{header:1,raw:true,blankrows:true})]);
+  const rows=extractRows(sheets,'active').filter(row=>row.name&&String(row.status||'').toLowerCase()!=='terminated').map(row=>({name:displayEmployee(row.name),email:row.email,location:row.location}));
+  if(!rows.length)throw Error('No employee directory names were found.');
+  signal.throwIfAborted();employeeDirectoryCache={owner,time:Date.now(),rows};return rows;
+}
+
 // Business reporting groups stay separate from the inventory's technical fields.
 function describeAsset(r){
   const form=fold(r.type);
@@ -974,21 +1132,13 @@ export async function mountRoster(view, signal, {
     if(!owner||preview||!records.length||!primaryAt||signal.aborted)return;
     lastInventory={owner,time:primaryAt,items:records};
   }
-  const personName=value=>fold(value).replace(/[.,]/g,'').replace(/\s+/g,' ');
+  let employeeDirectory=[],employeeDirectoryState='loading';
   function devicesForPerson(record){
-    const name=personName(record.person);
-    const parts=name.split(' ');
-    if(parts.length<2)return records.filter(asset=>personName(asset.person)===name);
-    const peers=records.filter(asset=>{
-      const words=personName(asset.person).split(' ');
-      return words.length>=2 && words[0]===parts[0] && words.at(-1)===parts.at(-1);
-    });
-    const middles=new Set(peers.map(asset=>personName(asset.person).split(' ').slice(1,-1).map(word=>word[0]).join('')).filter(Boolean));
-    return middles.size>1 ? peers.filter(asset=>personName(asset.person)===name) : peers;
+    return records.filter(asset=>record.employeeKey?asset.employeeKey===record.employeeKey:employeeNameKey(asset.person)===employeeNameKey(record.person));
   }
-  const hasAssignee=record=>valid(record.person)&&!/^(unassigned|available|spare|in stock|open)$/i.test(record.person);
+  const hasAssignee=record=>isPersonAssignment(record.person);
   function openAssignedDevices(record,devices) {
-    go(4,true,{title:record.person+' · Assigned devices',items:new Set(devices.map(rowId)),showAll:true});
+    go(4,true,{title:(record.employeeName||record.person)+' · Assigned devices',items:new Set(devices.map(rowId)),showAll:true,personKey:record.employeeKey});
   }
   const rowId=r=>r.sources[0].sheet+'|'+r.sources[0].row+'|'+(r.serial||r.tag||r.device);
   function rebuild(){
@@ -1000,6 +1150,7 @@ export async function mountRoster(view, signal, {
     prepareControls();
   }
   function prepareControls(){
+    groupEmployeeAssets(records,employeeDirectory);
     records.forEach(record=>{
       describeAsset(record);
       const number = displayPhone(record.phone);
@@ -1433,6 +1584,14 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 .night .asset-choices strong{color:#8ceaff;font-size:19px}
 .night .asset-path button:hover,.night .asset-choices button:hover{background:#315ea1;border-color:#8beaff}
 .night .asset-path button:last-of-type{background:#3260be}
+`;
+  style.textContent+=`
+.night .employee-result-group{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px 17px;margin:14px 0 2px;border:1px solid #5681b4;border-radius:10px;background:#1a3b61;color:#f5faff}
+.night .employee-result-group>div{display:grid;gap:5px;min-width:0}
+.night .employee-result-group strong{font-size:19px;overflow-wrap:anywhere}
+.night .employee-result-group b{white-space:nowrap;color:#9be7ff;font-size:15px}
+.night .employee-result-group small{color:#c4d8f2;font-size:13px}
+.night .employee-review-note{color:#ffd58a!important}
 `;
   ui.append(style);
   const money=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2});
@@ -2096,10 +2255,26 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       return;
     }
     if(!overview.hidden)dashboard();
-    rosterStatus.textContent = sourceNotes.join(' · ');
+    rosterStatus.textContent = sourceNotes.join(' · ')+(employeeDirectoryState==='unavailable'?' · Employee directory unavailable; only conservative name matches applied.':'');
     list.replaceChildren();
+    const groupByEmployee=!!(scope?.personKey&&!searching||searching&&employeeSearchMatcher(records,search.value));
+    const grouped=new Map();
+    if(groupByEmployee)for(const record of page.rows){const key=record.employeeKey||record.person;if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(record)}
+    const displayRows=groupByEmployee?[...grouped.values()].sort((a,b)=>(a[0].employeeName||a[0].person).localeCompare(b[0].employeeName||b[0].person)).flat():page.rows;
+    let lastEmployee=null;
     if (results)
-      for (const record of page.rows) {
+      for (const record of displayRows) {
+        if(groupByEmployee&&(record.employeeKey||record.person)!==lastEmployee){
+          lastEmployee=record.employeeKey||record.person;
+          const group=grouped.get(lastEmployee),all=devicesForPerson(record);
+          const header=node('div','','employee-result-group');
+          const identity=node('div');identity.append(node('strong',record.employeeName||record.person));
+          const locations=record.employeeLocation||[...new Set(all.map(r=>directoryMatch(r.location).branch?.code||r.location).filter(Boolean))].join(' · ');
+          if(locations)identity.append(node('small',locations));
+          if(record.employeeReview)identity.append(node('small',record.employeeReview,'employee-review-note'));
+          header.append(identity,node('b',all.length+' '+(all.length===1?'device':'devices')));
+          list.append(header);
+        }
         const row = node('div', '', 'mdl-result'),
           identity = node('span', '', 'mdl-identity'),
           asset = node('span');
@@ -2111,13 +2286,14 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         identity.append(asset);
         const assignment=node('span');
         if(hasAssignee(record)){
-          const person=node('button',record.person,'mdl-person-link');
+          const person=node('button',record.employeeName||record.person,'mdl-person-link');
           person.type='button';
-          person.setAttribute('aria-label','View devices for '+record.person);
+          person.setAttribute('aria-label','View devices for '+(record.employeeName||record.person));
           const devices=devicesForPerson(record);
           person.onclick=()=>openAssignedDevices(record,devices);
           assignment.append(person);
-          if(devices.length>1)assignment.append(node('small',devices.length+' assigned devices'));
+          if(devices.length>1&&!groupByEmployee)assignment.append(node('small',devices.length+' assigned devices'));
+          if(record.employeeReview&&!groupByEmployee)assignment.append(node('small','Identity needs review','employee-review-note'));
         }else assignment.append(node('strong','Unassigned'));
         assignment.append(node('small',record.location||'Location missing'));
         const ids=node('span');
@@ -2183,30 +2359,11 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 
   let assignmentRoster;
   function loadAssignmentRoster() {
-    if (assignmentRoster) return assignmentRoster;
-    assignmentRoster = (async () => {
-      const archive = sharePointArchive(signal, userId || account);
-      const token = await getToken(false);
-      const month = monthlyExports(await archive.list(token))[0];
-      if (!month?.file) throw Error('No KnowBe4 workbook was found.');
-      const [blob, parser] = await Promise.all([archive.download(month.file, token), import(parserUrl)]);
-      const workbook = parser.read(await blob.arrayBuffer(), {type: 'array', raw: true});
-      const sheets = workbook.SheetNames.filter(name => /^active[ _-]+list/i.test(name))
-        .map(name => [name, parser.utils.sheet_to_json(workbook.Sheets[name], {header: 1, raw: true, blankrows: true})]);
-      if (!sheets.length) throw Error('The latest KnowBe4 workbook has no Active List tab.');
-      const people = new Map();
-      for (const {name} of extractRows(sheets, 'active')) {
-        if (!name) continue;
-        const [last, first, suffix] = name.split(',').map(part => part.trim());
-        const display = first ? [first, last, suffix].filter(Boolean).join(' ') : last;
-        people.set(fold(display), display);
-      }
-      if (!people.size) throw Error('The Active List has no employee names.');
-      return people;
-    })().catch(error => {
-      assignmentRoster = undefined;
-      throw error;
-    });
+    if(assignmentRoster)return assignmentRoster;
+    assignmentRoster=readEmployeeDirectory({getToken,account,userId},signal).then(rows=>{
+      employeeDirectory=rows;employeeDirectoryState='ready';
+      return new Map(rows.map(row=>[fold(row.name),row.name]));
+    }).catch(error=>{assignmentRoster=undefined;employeeDirectoryState='unavailable';throw error});
     return assignmentRoster;
   }
 
@@ -2304,7 +2461,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     fields('Assignment',[['person','Assigned employee'],['location','Location'],['status','Device status']]);
     if(hasAssignee(record)){
       const devices=devicesForPerson(record);
-      const assigned=node('button',`View all devices for ${record.person} (${devices.length})`,'service-plaque');
+      const assigned=node('button',`View all devices for ${record.employeeName||record.person} (${devices.length})`,'service-plaque');
       assigned.type='button';
       assigned.onclick=()=>{dialog.close();openAssignedDevices(record,devices)};
       panes.get('Assignment').append(assigned);
@@ -2774,6 +2931,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(refresh.disabled)return;
     loading=true;ready=false;refresh.disabled=true;
     void syncBranches();
+    const employeeRead=loadAssignmentRoster().catch(()=>null);
     const savedTime=primaryAt;
     let received=false;
     freshness.textContent=records.length?'Checking for updates…':'Connecting to the inventory workbook…';
@@ -2814,7 +2972,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         if(!tabs.some(tab=>fold(tab.name)==='at&t list'))await loadAttSnapshot();
         else await checkSnapshot();
       };
-      await Promise.all([enrich(),loadFactory(),loadDell(token)]);
+      await Promise.all([enrich(),loadFactory(),loadDell(token),employeeRead]);
       await loadDellReference(token);
       signal.throwIfAborted();
       loading=false;
@@ -2959,12 +3117,12 @@ async function readFleet(settings,signal,{fresh=false}={}){
   if(!fresh&&lastInventory?.owner===owner&&Date.now()-lastInventory.time<60000){
     items=lastInventory.items;source='Current inventory view';
   }else if(!fresh&&fleetSearchCache?.owner===owner&&Date.now()-fleetSearchCache.time<60000){
-    items=fleetSearchCache.items;source='Primary inventory workbook';
+    items=fleetSearchCache.items;source=fleetSearchCache.source||'Primary inventory and available carrier records';carrier=fleetSearchCache.carrier;
   }else{
     const warmed=fresh?null:takeWarm(owner);
     const result=await (warmed?warmed.catch(()=>settings.getToken(false).then(token=>workbookClient(signal).readPrimary(token))):settings.getToken(false).then(token=>workbookClient(signal).readPrimary(token)));
     signal.throwIfAborted();
-    const supplemental=fresh?await readCarrierForFleet(result,await settings.getToken(false),signal):{tabs:result.next};
+    const supplemental=await readCarrierForFleet(result,await settings.getToken(false),signal);
     const tabs=supplemental.tabs;carrier=supplemental.carrier;
     items=mergeAssets(tabs.filter(t=>activeSheets.has(fold(t.name))).flatMap(t=>t.records).filter(isAssetSource));
     const admin=fold(settings.account)==='thumphrey@tritonstone.com';
@@ -2991,7 +3149,9 @@ async function readFleet(settings,signal,{fresh=false}={}){
       const number=displayPhone(r.phone);
       if(number)r.search+=' '+number+' '+number.replace(/\D/g,'');
     });
-    if(!fresh)fleetSearchCache={owner,time:Date.now(),items};source=fresh?'Primary inventory and available carrier records':'Primary inventory workbook';
+    const directory=await readEmployeeDirectory(settings,signal).catch(()=>[]);
+    signal.throwIfAborted();groupEmployeeAssets(items,directory);
+    source='Primary inventory and available carrier records';if(!fresh)fleetSearchCache={owner,time:Date.now(),items,source,carrier};
   }
   signal.throwIfAborted();
   return {items,source,carrier};
@@ -2999,7 +3159,7 @@ async function readFleet(settings,signal,{fresh=false}={}){
 export async function searchFleet(settings,query,signal){
   if(!settings.userId||!settings.account||!String(query).trim())return {matches:[],total:0};
   const {items,source}=await readFleet(settings,signal);
-  return fleetSearchResults(findRecords(items,query,'',''),source,query);
+  return fleetSearchResults(findRecords(items,query,'','').map(row=>({...row,person:row.employeeName||row.person})),source,query);
 }
 // Read the same primary workbook and saved assignment overlay as Asset Explorer.
 // The 360 reader deliberately projects only the fields required by its views.
@@ -3011,7 +3171,7 @@ export async function operationsFleet(settings,signal){
     const related=identity(r);
     const emails=[...new Set(related.map(s=>fold(get(s,'work email','work contact: work email','email'))).filter(x=>/^[^ @]+@[^ @]+\.[^ @]+$/.test(x)))];
     const years=r.dueYear||val(r,'planned replacement year','replacement year','replacement due year');
-    return {title:r.title,tag:r.tag,serial:r.serial,imei:r.imei,device:r.device,type:r.type,category:r.category,manufacturer:r.manufacturer,model:r.model,person:r.person,location:r.location,phone:displayPhone(r.phone),status:r.status,email:emails.length===1?emails[0]:'',identityConflict:emails.length>1,conflicts:r.conflicts||[],dueYear:years,warranty:r.warranty||val(r,'warranty end date','warranty expiration date','coverage end date'),price:r.price||val(r,'replacement cost (usd)','replacement cost','replacement estimate'),identifier:r.tag||r.serial||r.imei||r.device};
+    return {title:r.title,tag:r.tag,serial:r.serial,imei:r.imei,device:r.device,type:r.type,category:r.category,manufacturer:r.manufacturer,model:r.model,person:r.employeeName||r.person,location:r.location,phone:displayPhone(r.phone),status:r.status,email:emails.length===1?emails[0]:'',identityConflict:emails.length>1,conflicts:r.conflicts||[],dueYear:years,warranty:r.warranty||val(r,'warranty end date','warranty expiration date','coverage end date'),price:r.price||val(r,'replacement cost (usd)','replacement cost','replacement estimate'),identifier:r.tag||r.serial||r.imei||r.device};
   })};
 }
 
