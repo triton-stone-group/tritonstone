@@ -1,7 +1,7 @@
 import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=audit261223d';
 const fetch=makeAuditedFetch("Asset Management");
 import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,unavailableLifecycle,lifecycleStatuses} from './asset-audit.mjs?v=devicehistory261223a';
-import {mountBranchMap} from './branch-map.mjs?v=locations261222b';
+import {mountBranchMap} from './branch-map.mjs?v=fit-pins261228b';
 import {financials} from './financials.mjs?v=2';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
@@ -1412,7 +1412,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     try{
       const result=await loadBranches(signal);
       if(signal.aborted||id!==requestNumber)return;
-      branches=result;directoryState='ready';
+      branches=result.map(branch=>{const code=canonicalLocationCode(branch.code);return code===branch.code?branch:{...branch,code,values:{...branch.values,Code:code}}});directoryState='ready';
     }catch{
       if(signal.aborted||id!==requestNumber)return;
       directoryState='failed';
@@ -1433,25 +1433,24 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     }
     return options;
   }
-  // Reporting aliases only: never alter the source asset location or assignment.
+  // Canonical reporting codes; source spreadsheet values and asset history remain intact.
+  const canonicalCodes=new Map(Object.entries({'DA (DFW)':'DFW','VA (DFW)':'DFW','HSV':'HV','INDY':'IN'}).map(([label,code])=>[compact(label),code]));
+  function canonicalLocationCode(label){return canonicalCodes.get(compact(label))||label;}
   const aliases=new Map(Object.entries({
-    'ATL':'ATL FSC','BHAM':'BH','DFW':'DA (DFW)','HV':'HSV',
+    'ATL':'ATL FSC','BHAM':'BH',
     'PH / LANSDALE':'PH','NOLA':'NO','NPNS RDC':'NN RDC',
     'NOLA RDC / THE YARD':'NOLA RDC','VARDC INV':'VA RDC',
-    'CORP - ACCTG':'CORP','CORP- MARKETING':'CORP'
-  }).map(([label,code])=>[compact(label),code]));
-  const candidates=new Map(Object.entries({
-    'TOE - JSH':'TOE'
+    'CORP - ACCTG':'CORP','CORP- MARKETING':'CORP',
+    'TOE - JSH':'TOE','TOE - CORP':'TOE'
   }).map(([label,code])=>[compact(label),code]));
   function directoryMatch(label){
     if(!label||label==='Unclassified')return {};
-    const match=code=>branches.filter(b=>compact(b.code)===compact(code));
+    const match=code=>branches.filter(b=>compact(canonicalLocationCode(b.code))===compact(canonicalLocationCode(code)));
     const normalized=compact(label);
-    let results=match(label),possible=false;
+    let results=match(label);
     if(!results.length&&aliases.has(normalized))results=match(aliases.get(normalized));
-    if(!results.length&&candidates.has(normalized)){results=match(candidates.get(normalized));possible=true}
     if(results.length!==1)return {};
-    return {branch:results[0],possible:possible||fold(results[0].values?.Status)==='closed'};
+    return {branch:results[0],possible:fold(results[0].values?.Status)==='closed'};
   }
   function locationGroups(assets){
     const groups=new Map();
@@ -1650,7 +1649,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       if(full){
         input=add(top,'input');input.type='search';input.placeholder='Find branch, city, contact or code';input.value=locationQuery;
         input.setAttribute('aria-label','Filter locations');
-        const state=directoryState==='loading'?'Loading branch details…':directoryState==='failed'?'Directory unavailable. Refresh inventory to retry.':activeBranches.length+' active locations · '+matched.size+' with matched equipment · '+reviewAssetCount+' devices needing location review · '+branches.length+' directory records';
+        const state=directoryState==='loading'?'Loading branch details…':directoryState==='failed'?'Directory unavailable. Refresh inventory to retry.':activeBranches.length+' active locations · '+matched.size+' with matched equipment · '+reviewAssetCount+' devices needing location review';
         add(panel,'small',state+' · '+named(locations)+' original inventory labels');
       }else button(top,'All '+locationSummary,()=>go(2),'chip');
       if(full&&directoryState==='ready'){
@@ -1716,18 +1715,10 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           reviewGrid=add(panel,'div','','sites');
           for(const {key,items,branch,possible,labels} of reviewLocations)card(reviewGrid,key,items,branch,possible,false,labels);
         }
-        const extras=branches.filter(b=>!matched.has(b));
-        let extra,more;
-        if(extras.length){
-          extra=add(panel,'h2','Directory only','extra-heading');
-          more=add(panel,'div','','sites');
-          for(const branch of extras)card(more,'',[],branch,false,true);
-        }
         const empty=add(panel,'p','No matching locations.');
         input.oninput=()=>{
           locationQuery=input.value;const query=compact(locationQuery);
           for(const [block,terms] of blocks)block.hidden=!terms.includes(query);
-          if(extra)extra.hidden=more.hidden=!blocks.some(([b])=>b.parentElement===more&&!b.hidden);
           if(reviewHeading)reviewHeading.hidden=reviewGrid.hidden=!blocks.some(([b])=>b.parentElement===reviewGrid&&!b.hidden);
           empty.hidden=blocks.some(([b])=>!b.hidden);
         };
