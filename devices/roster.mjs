@@ -2,7 +2,7 @@ import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=audit261223d';
 const fetch=makeAuditedFetch("Asset Management");
 import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,unavailableLifecycle,lifecycleStatuses} from './asset-audit.mjs?v=devicehistory261223a';
 import {mountBranchMap} from './branch-map.mjs?v=fit-pins261228b';
-import {financials} from './financials.mjs?v=2';
+import {financials,portfolioMetrics} from './financials.mjs?v=portfolio261228a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
 import {extractRows} from '../knowbe4/report.mjs?v=4';
@@ -1395,6 +1395,12 @@ export async function mountRoster(view, signal, {
 .night .attention{grid-template-columns:repeat(3,1fr)}
 .night .attention button{display:flex;align-items:center;gap:14px;padding:12px 18px;font-weight:550;font-size:14px}
 .night .attention strong{font-size:25px;color:#ffc686}
+.night .attention.portfolio-kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.night .portfolio-kpis button{display:grid;align-content:start;justify-items:start;gap:6px;padding:16px 18px;text-align:left;min-width:0}
+.night .portfolio-kpis button>span{font-weight:650}
+.night .portfolio-kpis button>strong{font-size:clamp(22px,2.4cqw,34px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;color:#8ceaff}
+.night .portfolio-kpis button>small{font-size:12px;color:#c4d8f2;font-weight:400;line-height:1.4}
+
 .night .attention button:nth-child(2) strong{color:#bca5ff}
 .night .attention button:last-child strong{color:var(--sky)}
 .night .site-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
@@ -2057,13 +2063,29 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         const b=button(brandsBox,'',()=>exploreBy('manufacturer',k),'maker');
         add(b,'i').style.background=colors[i%7];add(b,'span',k);add(b,'b',String(n));add(b,'small',(n*100/records.length).toFixed(1)+'%');
       }
-      const alerts=add(root,'div','','attention');
-      for(const [name,items,fn] of [
-        ['Need classification',missing,()=>drill('Classification review',missing)],
-        ['Dell warranties unknown',dell.filter(r=>!coverage(r)),()=>drill('Warranty unknown',dell.filter(r=>!coverage(r)))],
-        ['Planned replacements',scheduled,()=>go(3)]
-      ]){
-        const b=button(alerts,'',fn);add(b,'strong',String(items.length));add(b,'span',name);
+      // Only the Financials-authorized account sees financial portfolio metrics.
+      // Do not show a zero or total for absent or incomplete purchase/forecast data.
+      if(admin&&!demo&&!preview&&!loading&&ready&&records.length){
+        const m=portfolioMetrics(records,purchaseRows||[],estimate);
+        const metrics=[];
+        if(purchaseRows&&m.investment!==null)metrics.push([
+          m.paid.length===m.total?'Total equipment investment':'Verified equipment investment',
+          money(m.investment),m.paid.length+' of '+m.total+' devices · verified purchase cost',()=>go(6)]);
+        if(purchaseRows&&m.age!==null)metrics.push([
+          'Average equipment age',m.age.toFixed(1)+' yrs',
+          m.dated.length+' of '+m.total+' devices · invoice dates',()=>drill('Equipment age · verified invoice dates',m.dated)]);
+        if(m.budget!==null)metrics.push([
+          m.scheduled===m.total?m.year+' replacement budget':m.year+' recorded replacement estimate',
+          money(m.budget),m.planned.length+' planned · '+m.scheduled+' of '+m.total+' devices scheduled',
+          ()=>{lifeStart=m.year;lifeMode='Planned replacements';go(3)}]);
+        if(metrics.length){
+          const portfolio=add(root,'div','','attention portfolio-kpis');
+          for(const [label,value,note,open] of metrics){
+            const b=button(portfolio,'',open);
+            add(b,'span',label);add(b,'strong',value);add(b,'small',note);
+            b.setAttribute('aria-label',label+' '+value+' · '+note);
+          }
+        }
       }
       return;
     }

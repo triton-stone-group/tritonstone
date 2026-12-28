@@ -12,6 +12,35 @@ export function reconcile(records,rows){
   }
   return prices;
 }
+// Portfolio metrics use the same invoice reconciliation as Financials.
+export function portfolioMetrics(records,rows,estimate,asOf=new Date()){
+  const total=records.length,prices=reconcile(records,rows||[]);
+  const now=Date.UTC(asOf.getFullYear(),asOf.getMonth(),asOf.getDate());
+  const year=asOf.getFullYear()+1;
+  const dateValue=value=>{
+    const raw=String(value??'').trim();let y,m,d;
+    const iso=raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/),us=raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if(iso)[y,m,d]=iso.slice(1).map(Number);
+    else if(us)[y,m,d]=[us[3],us[1],us[2]].map(Number);
+    else if(/^\d{5}$/.test(raw)){
+      const date=new Date(Date.UTC(1899,11,30)+Number(raw)*86400000);
+      [y,m,d]=[date.getUTCFullYear(),date.getUTCMonth()+1,date.getUTCDate()];
+    }else return null;
+    const t=Date.UTC(y,m-1,d),date=new Date(t);
+    return y>=1990&&t<=now&&date.getUTCFullYear()===y&&date.getUTCMonth()===m-1&&date.getUTCDate()===d?t:null;
+  };
+  const paid=records.filter(r=>prices.has(r)),dated=paid.map(r=>({r,date:dateValue(prices.get(r).date)})).filter(x=>x.date!==null);
+  const plans=records.map(r=>({r,...estimate(r)}));
+  const scheduled=plans.filter(x=>Number.isInteger(x.due)&&x.due>=1990&&x.due<=2200);
+  const target=scheduled.filter(x=>x.due===year);
+  const priced=target.filter(x=>Number.isFinite(x.cost)&&x.cost>0&&Number.isSafeInteger(Math.round(x.cost*100)));
+  const cents=paid.reduce((a,r)=>a+prices.get(r).cents,0);
+  const budgetCents=priced.reduce((a,x)=>a+Math.round(x.cost*100),0);
+  return {total,year,paid,dated:dated.map(x=>x.r),scheduled:scheduled.length,planned:target.map(x=>x.r),priced:priced.length,
+    investment:paid.length&&Number.isSafeInteger(cents)?cents/100:null,
+    age:dated.length?dated.reduce((sum,x)=>sum+(now-x.date)/86400000,0)/dated.length/365.2425:null,
+    budget:target.length&&priced.length===target.length&&Number.isSafeInteger(budgetCents)?budgetCents/100:null};
+}
 export function parseInvoice(text){
   const flat=text.replace(/\s+/g,' '),header=flat.match(/(\d{2})\/(\d{2})\/(20\d{2})\s+(\d{5,10})\b/);
   if(!header||!/NexusTek/i.test(text))throw Error('Expected a text-based NexusTek invoice with date and number.');
