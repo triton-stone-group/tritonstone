@@ -523,7 +523,7 @@ export async function mountRoster(view, signal, {
   const ui = node('section', '', 'mdl-roster night');
   const header = node('header', '', 'mdl-header');
   const heading = node('div');
-  heading.append(node('h1', 'IT Assets'), node('p', 'Hardware, mobile devices, and cellular assets in one workspace.'));
+  heading.append(node('h1', 'Asset Management'), node('p', 'Hardware, mobile devices, and cellular assets in one workspace.'));
   const actions = node('div', '', 'mdl-actions');
   const source = node('a', 'Open MDL workbook');
   source.target = '_blank';
@@ -592,7 +592,7 @@ export async function mountRoster(view, signal, {
   }
   header.append(heading,demoButton,actions,demoFlag);
   const nav = node('nav', '', 'it-tabs');
-  nav.setAttribute('aria-label', 'IT Assets views');
+  nav.setAttribute('aria-label', 'Asset Management views');
   const controls = node('div', '', 'mdl-controls');
   const search = node('input');
   search.type = 'search';
@@ -600,6 +600,15 @@ export async function mountRoster(view, signal, {
   search.setAttribute('aria-label', search.placeholder);
   const universal=node('label','','mdl-field inventory-search');
   universal.append(search);
+  const availableButton=node('button','','inventory-available');
+  availableButton.type='button';
+  const availableLabel=node('span','Available inventory'),availableCount=node('strong','—');
+  availableButton.append(availableLabel,availableCount);
+  availableButton.onclick=()=>openAvailability('Available inventory',records.filter(available));
+  const quickAccess=node('div','','inventory-quick-access');
+  quickAccess.append(universal,availableButton);
+  const stickyControls=node('div','','asset-sticky-controls');
+  stickyControls.append(nav,quickAccess);
   search.placeholder='Search IT assets…';
   search.setAttribute('aria-label','Search inventory');search.title='Search by employee, tag, serial, IMEI, model or location';
   const selectors = {
@@ -653,7 +662,7 @@ export async function mountRoster(view, signal, {
   const breakdown=node('div','','asset-breakdown');
   const advanced=node('details','','advanced-filter');
   advanced.append(node('summary','Filters and sorting'),controls);
-  ui.append(header,nav,universal,breakdown,advanced,status,manager,overview,explorer,sources);
+  ui.append(header,stickyControls,breakdown,advanced,status,manager,overview,explorer,sources);
   view.append(ui);
   let tabs = [],
     records = [],
@@ -766,13 +775,13 @@ export async function mountRoster(view, signal, {
     demoButton.hidden=sections[i]!=='Lifecycle';
     if(i!==2)locationQuery='';
     section=sections[i];scope=subset;limit=8;
-    search.hidden=section==='Audit log';
+    search.hidden=false;
     if(save){
       const url=new URL(location.href);url.searchParams.set('inventory',routes[i]);url.searchParams.delete('category');startCategory=null;
       history.pushState({...history.state},'',url);
     }
     mode=i===4?'assets':i===5?'sources':'overview';
-    heading.firstChild.textContent=i?'IT Assets · '+section:'IT Assets';
+    heading.firstChild.textContent=i?'Asset Management · '+section:'Asset Management';
     heading.lastChild.textContent=['Equipment, locations and replacement planning','Equipment families and manufacturers','All location labels in the source inventory','Warranty coverage and end-of-life planning','Find equipment by tag, employee or serial number','Inventory workbooks and Dell imports','Acquisition costs and replacement planning','Automation Center · Private GitHub Actions'][i]||'Asset changes, transfers and notes';
     if(section==='Audit log')heading.lastChild.textContent='Administrator view · all equipment activity';
     overview.hidden=mode!=='overview';explorer.hidden=mode!=='assets';sources.hidden=mode!=='sources';
@@ -952,15 +961,14 @@ export async function mountRoster(view, signal, {
   const owner=userId&&account?userId+':'+fold(account):'';
   const freshness=node('div','','inventory-freshness');
   freshness.setAttribute('role','status');
-  universal.append(freshness);
-  const dateText=time=>new Date(time).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+  ui.insertBefore(freshness,breakdown);
   let primaryAt=0,preview=false,version=0;
   function restore(){
     if(!owner||!lastInventory||lastInventory.owner!==owner||Date.now()-lastInventory.time>15*60000)return;
     records=lastInventory.items;primaryAt=lastInventory.time;preview=true;
     sourceNotes=['Previous view from this sign-in'];
     prepareControls();
-    freshness.textContent='Last read · '+dateText(primaryAt)+' · Checking for updates…';
+    freshness.textContent='Checking for updates…';
   }
   function remember(){
     if(!owner||preview||!records.length||!primaryAt||signal.aborted)return;
@@ -1173,7 +1181,7 @@ export async function mountRoster(view, signal, {
   style.textContent+=`@media screen{
 .mdl-roster.night{color-scheme:dark;--mdl-ink:#f4f8ff;--mdl-muted:#afc2df;--mdl-line:#41608b;--mdl-accent:#59dbff;--sky:#61dbff;--muted:#c4d6f0;--line:#41608b;--panel:linear-gradient(130deg,#234370,#19345a);padding:clamp(12px,2vw,25px);background:radial-gradient(ellipse at 12% -20%,#264992,transparent 56%),#132747;border-radius:22px;gap:15px;box-shadow:0 18px 60px #0004;container-type:inline-size;font-family:Inter,"Segoe UI",sans-serif}
 .night .it-overview,.night .directory,.night .it-sources{background:transparent!important;min-width:0;padding:0;border:none;box-shadow:none}
-.night .mdl-header{align-items:center;padding:5px 2px;background:none;border:0;box-shadow:none;gap:12px;overflow:visible;scroll-margin-top:145px}
+.night .mdl-header{align-items:center;padding:5px 2px;background:none;border:0;box-shadow:none;gap:12px;overflow:visible;scroll-margin-top:0}
 .night .mdl-header h1{font-size:clamp(26px,3vw,35px);letter-spacing:-.04em;margin:0}
 .night .mdl-header p{display:none}
 .night .mdl-actions :is(button,a),.night .mdl-actions a:first-child,.night .mdl-controls button,.night .it-sources button,.night .mdl-workspace>button{background:#254674;color:#ecf5ff;border:1px solid #385783;border-radius:10px;min-height:37px;padding:8px 13px}
@@ -1248,11 +1256,37 @@ export async function mountRoster(view, signal, {
 .night .service-plaque small{color:var(--sky)}
 @media(prefers-reduced-motion:no-preference){.night .plot i{animation:riseFleet .46s ease-out both}@keyframes riseFleet{from{transform:scaleY(.05)}}}
 @container(max-width:960px){.night .command{grid-template-columns:1fr 1.5fr}.night .makers{grid-column:1/-1}.night .sites{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@container(max-width:680px){.night .command,.night .attention{grid-template-columns:1fr}.night .sites{grid-template-columns:repeat(2,minmax(0,1fr))}.night .fleet .core{min-height:190px}.night .mdl-header{scroll-margin-top:220px}.night .server{max-width:115px;bottom:10%}.night .fleet .mix{padding:12px 7px}.night .fleet .column{font-size:10px}.night .fleet .site-card{padding:11px}.night .site-name b{font-size:13px}.night .it-tabs button{flex:1 1 30%;font-size:12px;padding:8px 5px}.night .attention button{padding:7px 14px}.night .fleet .chip{font-size:12px}}
+@container(max-width:680px){.night .command,.night .attention{grid-template-columns:1fr}.night .sites{grid-template-columns:repeat(2,minmax(0,1fr))}.night .fleet .core{min-height:190px}.night .mdl-header{scroll-margin-top:0}.night .server{max-width:115px;bottom:10%}.night .fleet .mix{padding:12px 7px}.night .fleet .column{font-size:10px}.night .fleet .site-card{padding:11px}.night .site-name b{font-size:13px}.night .it-tabs button{flex:1 1 30%;font-size:12px;padding:8px 5px}.night .attention button{padding:7px 14px}.night .fleet .chip{font-size:12px}}
 @container(max-width:365px){.night .sites{grid-template-columns:1fr}.night .it-tabs button{flex-basis:43%}.night .columns{gap:1px}}
 }`;
   style.textContent+=`
-.night .inventory-freshness{margin:5px 2px 0;font:500 12px/1.45 system-ui;color:#cee4ff}
+.night .inventory-freshness{margin:0 2px;font:500 12px/1.45 system-ui;color:#cee4ff}
+.night .inventory-freshness:empty{display:none}
+@media screen{
+  .night .asset-sticky-controls{position:sticky;top:var(--portal-bar-height,82px);z-index:14;display:grid;gap:12px;padding:9px 0 11px;background:#162d48;box-shadow:0 8px 10px -8px #07192f85;min-width:0}
+  .night .asset-sticky-controls .it-tabs{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;min-width:0}
+  .night .asset-sticky-controls .it-tabs button{flex:1 0 auto;white-space:nowrap}
+  .night .inventory-quick-access{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch;min-width:0}
+  .night .inventory-quick-access .inventory-search{min-width:0;min-height:49px;margin:0}
+  .night .inventory-quick-access .inventory-search input{width:100%;min-height:49px}
+  .night .inventory-available{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:49px;min-width:0;padding:9px 16px;border:1px solid #496c91;border-radius:11px;background:#183959;color:#e6f2ff;text-align:left}
+  .night .inventory-available span{font-size:14px;font-weight:700}
+  .night .inventory-available strong{font-size:20px;font-variant-numeric:tabular-nums;color:#c6ddf8}
+  .night .inventory-available[data-in-stock=true] strong{color:#83f3be}
+  .night .inventory-available:hover:not(:disabled){background:#254b72;border-color:#75bcf4}
+  .night .inventory-availability-dialog .mdl-detail-body{display:grid;gap:10px}
+  .night .inventory-availability-dialog .branch-info-button{min-height:44px;padding:10px 14px;text-align:left}
+  @media(max-width:690px){
+    .night .asset-sticky-controls{gap:7px;padding:6px 0}
+    .night .inventory-quick-access{gap:6px}
+    .night .inventory-quick-access .inventory-search input{padding-left:36px;font-size:13px}
+    .night .inventory-quick-access .inventory-search:before{left:12px}
+    .night .inventory-quick-access .inventory-search:after{left:24px}
+    .night .inventory-available{padding:7px 9px;gap:5px}
+    .night .inventory-available span{font-size:12px}
+    .night .inventory-available strong{font-size:17px}
+  }
+}
 .night .first-inventory{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px}
 .night .first-inventory div{padding:22px;background:#22416b;border-radius:15px;color:white}
 .night .first-inventory i{display:block;height:12px;margin-top:16px;background:linear-gradient(100deg,#416499,#547db2,#416499);border-radius:9px}
@@ -1629,6 +1663,40 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       save.onclick=()=>persist();
     }catch{notice.textContent='Could not read Dell Sync. Refresh inventory and check SharePoint access.'}
   }
+  const unassigned=asset=>!valid(asset.person) ||
+    /^(unassigned|available|spare|in stock|open)$/i.test(asset.person.trim());
+  const available=asset=>unassigned(asset) && valid(asset.location) &&
+    !unavailableLifecycle(asset);
+  function openAvailability(title,items){
+    if(demo)return;
+    const dialog=node('dialog','','operation-dialog mdl-detail inventory-availability-dialog');
+    const heading=node('div','','mdl-detail-heading');
+    const close=node('button','Close');close.onclick=()=>dialog.close();
+    heading.append(node('h2',title),close);
+    const body=node('div','','mdl-detail-body');
+    body.append(node('p',items.length?items.length+' available · Select a location to view its devices.':'No available equipment at recorded locations.'));
+    const groups=new Map();
+    for(const asset of items){
+      const match=directoryMatch(asset.location);
+      const site=match.branch&&!match.possible?match.branch.code:asset.location||'Unclassified';
+      if(!groups.has(site))groups.set(site,[]);
+      groups.get(site).push(asset);
+    }
+    if(items.length){
+      const all=node('button','View all '+items.length+' available devices','branch-info-button');
+      all.onclick=()=>{dialog.close();go(4,true,{title,items:new Set(items.map(rowId)),showAll:true})};body.append(all);
+    }
+    for(const [site,assets] of [...groups].sort(([left],[right])=>left.localeCompare(right))){
+      const b=node('button',site+' · '+assets.length+' available','branch-info-button');
+      b.onclick=()=>{dialog.close();go(4,true,{title:site+' · '+title,items:new Set(assets.map(rowId))})};
+      body.append(b);
+    }
+    dialog.append(heading,body);
+    dialog.setAttribute('aria-label',title);
+    ui.append(dialog);
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+    dialog.showModal();
+  }
   function dashboard(){
     const root=node('div','','fleet');
     overview.replaceChildren(root);
@@ -1637,34 +1705,6 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const button=(parent,label,fn,cls='')=>{const b=add(parent,'button',label,cls);b.onclick=fn;return b};
     const drill=(title,items)=>{
       go(4,true,{title,items:new Set(items.map(rowId))});
-    };
-    const unassigned=asset=>!valid(asset.person) ||
-      /^(unassigned|available|spare|in stock|open)$/i.test(asset.person.trim());
-    const available=asset=>unassigned(asset) && valid(asset.location) &&
-      !unavailableLifecycle(asset);
-    const openAvailability=(title,items)=>{
-      const dialog=node('dialog','','operation-dialog mdl-detail');
-      const heading=add(dialog,'div','','mdl-detail-heading');
-      add(heading,'h2',title);
-      button(heading,'Close',()=>dialog.close());
-      const body=add(dialog,'div','','mdl-detail-body');
-      if(!items.length)add(body,'p','No available equipment at recorded locations.');
-      const groups=new Map();
-      for(const asset of items){
-        const match=directoryMatch(asset.location);
-        const site=match.branch&&!match.possible?match.branch.code:asset.location||'Unclassified';
-        if(!groups.has(site))groups.set(site,[]);
-        groups.get(site).push(asset);
-      }
-      for(const [site,assets] of [...groups].sort(([left],[right])=>left.localeCompare(right))){
-        button(body,site+' · '+assets.length+' available',()=>{
-          dialog.close();
-          drill(site+' · '+title,assets);
-        },'branch-info-button');
-      }
-      ui.append(dialog);
-      dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-      dialog.showModal();
     };
     const inventory=demo?sampleFleet().filter(r=>fold(search.value).split(/\s+/).every(w=>fold([r.tag,r.type,r.manufacturer,r.location,r.dueYear,r.warranty].join(' ')).includes(w))):records;
     if(demo)inventory.forEach(describeAsset);
@@ -1802,30 +1842,6 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(section==='Locations'){cards.remove();sites(root,true);return}
     if(admin&&!demo&&section==='Financials'){cards.remove();finance(root,{drill,unassigned,upload:uploadPurchase});return}
     if(section==='Dashboard'){
-      const availability=add(root,'div','','directory');
-      const availabilityTop=add(availability,'div','','site-top');
-      add(availabilityTop,'h2','Equipment availability');
-      const allFree=records.filter(available);
-      button(availabilityTop,'Available inventory · '+allFree.length,
-        ()=>openAvailability('Available inventory',allFree),'chip');
-      const availabilityCards=add(availability,'div','','tiles');
-      for(const [category,total] of types){
-        const free=allFree.filter(asset=>asset.category===category);
-        const card=add(availabilityCards,'article','','availability-card');
-        const top=add(card,'div','','site-top');
-        add(top,'h3',category);
-        const count=button(top,free.length+' available',
-          ()=>openAvailability('Available '+category.toLowerCase(),free),'chip availability-stock');
-        count.style.color='#83f3be';
-        const breakdown=button(card,'',()=>exploreBy('category',category),'availability-breakdown');
-        breakdown.setAttribute('aria-label','View all '+total+' '+category+' devices');
-        add(breakdown,'strong',total.toLocaleString()+' total');
-        const bar=add(breakdown,'span','','bar');
-        bar.setAttribute('aria-hidden','true');
-        const percent=100*free.length/total;
-        bar.style.background='linear-gradient(90deg,#48d899 '+percent+'%,#3278d5 '+percent+'%)';
-      }
-      root.prepend(availability);
       cards.remove();
       const row=add(root,'div','','command');
       const hero=button(row,'',()=>go(4),'core');
@@ -1864,7 +1880,6 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       ]){
         const b=button(alerts,'',fn);add(b,'strong',String(items.length));add(b,'span',name);
       }
-      sites(root,false);
       return;
     }
     if(section==='Equipment'){
@@ -2050,6 +2065,11 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     breakdown.append(grid);
   }
   function draw(){
+    const stock=demo?0:records.filter(available).length;
+    availableCount.textContent=demo||loading&&!records.length?'—':String(stock);
+    availableButton.disabled=demo||loading&&!records.length;
+    availableButton.setAttribute('aria-label',demo?'Available inventory disabled in demo':loading&&!records.length?'Available inventory loading':'Available inventory · '+stock+' available devices');
+    availableButton.dataset.inStock=String(stock>0);
     breakdown.hidden=advanced.hidden=mode!=='assets'||demo;
     if(demo){overview.hidden=false;explorer.hidden=controls.hidden=manager.hidden=sources.hidden=true;status.textContent='';dashboard();return}
     const searching=!!search.value.trim(),results=searching||mode==='assets';
@@ -2756,7 +2776,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     void syncBranches();
     const savedTime=primaryAt;
     let received=false;
-    freshness.textContent=records.length?'Last read · '+dateText(primaryAt)+' · Checking for updates…':'Connecting to the inventory workbook…';
+    freshness.textContent=records.length?'Checking for updates…':'Connecting to the inventory workbook…';
     try {
       const warm=!savedTime&&!interactive&&takeWarm(owner);
       const tokenRead=Promise.resolve().then(()=>getToken(interactive));
@@ -2780,7 +2800,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       received=true;
       rebuild();
       if(!savedTime)remember();
-      freshness.textContent='Inventory · '+dateText(primaryAt)+' · Updating supplemental records…';
+      freshness.textContent='Updating supplemental records…';
       const enrich=async()=>{
         try {
           attSource = await findAtt(token) || attSource;
@@ -2801,7 +2821,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       rebuild();
       remember();
       sourceStatus.textContent=sourceNotes.join(' · ');
-      freshness.textContent='Inventory updated · '+dateText(primaryAt)+(sourceNotes.some(x=>/multiple|needed|unavailable|failed/i.test(x))?' · Check Sources & specifications':'');
+      freshness.textContent=sourceNotes.some(x=>/multiple|needed|unavailable|failed/i.test(x))?'Some inventory records need attention. Check Sources & specifications.':'';
     } catch(error){
       if(signal.aborted)return;
       if(!received&&/\b(401|403)\b/.test(error.message)){
@@ -2810,7 +2830,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         list.replaceChildren();
         ui.querySelectorAll('dialog').forEach(d=>d.close());
       }
-      freshness.textContent=records.length?'Refresh incomplete · Showing inventory from '+dateText(primaryAt||savedTime):'Inventory unavailable';
+      freshness.textContent=records.length?'Refresh incomplete · Showing previously loaded inventory.':'Inventory unavailable';
       status.textContent='Unable to complete this request. Please try again.';
     } finally {
       loading=false;refresh.disabled=false;
