@@ -1433,15 +1433,39 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     }
     return options;
   }
-  const aliases=new Map([['ATL','ATL FSC'],['BHAM','BH'],['DFW','DA (DFW)'],['PH / LANSDALE','PH']]);
-  const candidates=new Map([['NOLA','NO'],['NPNS RDC','NN RDC'],['NOLA RDC / THE YARD','NOLA RDC'],['TOE - JSH','TOE']]);
+  // Reporting aliases only: never alter the source asset location or assignment.
+  const aliases=new Map(Object.entries({
+    'ATL':'ATL FSC','BHAM':'BH','DFW':'DA (DFW)','HV':'HSV',
+    'PH / LANSDALE':'PH','NOLA':'NO','NPNS RDC':'NN RDC',
+    'NOLA RDC / THE YARD':'NOLA RDC','VARDC INV':'VA RDC',
+    'CORP - ACCTG':'CORP','CORP- MARKETING':'CORP'
+  }).map(([label,code])=>[compact(label),code]));
+  const candidates=new Map(Object.entries({
+    'TOE - JSH':'TOE'
+  }).map(([label,code])=>[compact(label),code]));
   function directoryMatch(label){
     if(!label||label==='Unclassified')return {};
     const match=code=>branches.filter(b=>compact(b.code)===compact(code));
+    const normalized=compact(label);
     let results=match(label),possible=false;
-    if(!results.length&&aliases.has(label))results=match(aliases.get(label));
-    if(!results.length&&candidates.has(label)){results=match(candidates.get(label));possible=true}
-    return results.length===1?{branch:results[0],possible}:{};
+    if(!results.length&&aliases.has(normalized))results=match(aliases.get(normalized));
+    if(!results.length&&candidates.has(normalized)){results=match(candidates.get(normalized));possible=true}
+    if(results.length!==1)return {};
+    return {branch:results[0],possible:possible||fold(results[0].values?.Status)==='closed'};
+  }
+  function locationGroups(assets){
+    const groups=new Map();
+    for(const asset of assets){
+      const raw=asset.location||'Unclassified';
+      const {branch,possible}=directoryMatch(raw);
+      const confirmed=!!branch&&!possible;
+      const key=confirmed?branch.code:raw;
+      const id=(confirmed?'branch:':'raw:')+key;
+      if(!groups.has(id))groups.set(id,{key,items:[],branch,possible,confirmed,labels:new Set()});
+      const group=groups.get(id);
+      group.items.push(asset);group.labels.add(raw);
+    }
+    return [...groups.values()].sort((a,b)=>b.items.length-a.items.length||a.key.localeCompare(b.key));
   }
   function branchDetails(branch,group,items,possible,inspect){
     const modal=node('dialog','','operation-dialog mdl-detail location-detail');
@@ -1579,7 +1603,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       if(!items.length)add(body,'p','No available equipment at recorded locations.');
       const groups=new Map();
       for(const asset of items){
-        const site=asset.location;
+        const match=directoryMatch(asset.location);
+        const site=match.branch&&!match.possible?match.branch.code:asset.location||'Unclassified';
         if(!groups.has(site))groups.set(site,[]);
         groups.get(site).push(asset);
       }
@@ -1597,6 +1622,13 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(demo)inventory.forEach(describeAsset);
     const types=counts(inventory,'category'),locations=counts(records,'location'),brands=counts(records,'manufacturer');
     const named=values=>values.filter(([k])=>k!=='Unclassified'&&k!=='Requires Review').length;
+    const directoryReady=directoryState==='ready';
+    const activeBranches=branches.filter(b=>fold(b.values?.Status)!=='closed');
+    const groupedLocations=locationGroups(records);
+    const confirmedLocations=groupedLocations.filter(g=>g.confirmed);
+    const reviewLocations=groupedLocations.filter(g=>!g.confirmed);
+    const reviewAssetCount=reviewLocations.reduce((sum,g)=>sum+g.items.length,0);
+    const locationSummary=directoryReady?activeBranches.length+' active locations':named(locations)+' inventory location labels';
     const missing=records.filter(r=>[r.type,r.manufacturer].includes('Unclassified'));
     const data=inventory.map(r=>({r,...estimate(r),w:coverage(r)})),scheduled=data.filter(x=>x.due);
     const dell=records.filter(r=>r.manufacturer==='Dell');
@@ -1613,28 +1645,25 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const panel=add(parent,'div','','directory');
       const top=add(panel,'div','','site-top');
       add(top,'h2',full?'Locations & branch directory':'Largest locations');
-      const matched=new Set(),suggested=new Set(),blocks=[];
-      for(const [key] of locations){
-        const {branch,possible}=directoryMatch(key);
-        if(branch)(possible?suggested:matched).add(branch);
-      }
+      const matched=new Set(confirmedLocations.map(g=>g.branch)),blocks=[];
       let input;
       if(full){
         input=add(top,'input');input.type='search';input.placeholder='Find branch, city, contact or code';input.value=locationQuery;
         input.setAttribute('aria-label','Filter locations');
-        const state=directoryState==='loading'?'Loading branch details…':directoryState==='failed'?'Directory unavailable. Refresh inventory to retry.':branches.length+' directory records · '+matched.size+' matched branches · '+locations.filter(([key])=>directoryMatch(key).possible).length+' possible links';
-        add(panel,'small',named(locations)+' inventory labels · '+state);
-      }else button(top,'All '+named(locations)+' locations',()=>go(2),'chip');
+        const state=directoryState==='loading'?'Loading branch details…':directoryState==='failed'?'Directory unavailable. Refresh inventory to retry.':activeBranches.length+' active locations · '+matched.size+' with matched equipment · '+reviewAssetCount+' devices needing location review · '+branches.length+' directory records';
+        add(panel,'small',state+' · '+named(locations)+' original inventory labels');
+      }else button(top,'All '+locationSummary,()=>go(2),'chip');
       if(full&&directoryState==='ready'){
-        const entries=branches.map(branch=>{
-          const items=records.filter(r=>{const match=directoryMatch(r.location);return match.branch===branch&&!match.possible});
+        const entries=activeBranches.map(branch=>{
+          const items=confirmedLocations.find(g=>g.branch===branch)?.items||[];
           return {branch,items,count:items.length};
         });
         mountBranchMap(panel,entries,{node,onSelect:({branch,items})=>branchDetails(branch,branch.code||branch.branchName,items,false,()=>drill(branch.code||branch.branchName,items))});
       }
       const grid=add(panel,'div','','sites');
-      const selected=full?[...locations].sort(([a],[b])=>a.localeCompare(b)):locations.filter(([k])=>k!=='Unclassified').slice(0,4);
-      function card(host,key,items,branch,possible,only=false){
+      const displayGroups=directoryReady?confirmedLocations:groupedLocations;
+      const selected=full?[...displayGroups].sort((a,b)=>a.key.localeCompare(b.key)):displayGroups.slice(0,4);
+      function card(host,key,items,branch,possible,only=false,labels=new Set()){
         const name=only?branch.code||branch.branchName:key==='Unclassified'?'Missing location':key;
         const mix=counts(items,'category'),n=items.length;
         const freeItems=items.filter(available);
@@ -1657,6 +1686,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
             if(data.Phone)add(description,'small',data.Phone);
           }
         }else if(full&&directoryState==='ready')add(wrapper,'small',key==='Unclassified'?'No location on the equipment record':'No confirmed directory match','location-info');
+        if(!only&&[...labels].some(label=>label!==key))add(wrapper,'small','Source labels: '+[...labels].sort().join(', '),'location-info');
         if(only)add(wrapper,'small','No matched inventory group','location-info');
         else{
           const b=button(wrapper,'',inspect,'site-card');
@@ -1675,15 +1705,18 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           free.setAttribute('aria-label',`View ${freeItems.length} available devices at ${name}`);
         }
         if(branch)button(wrapper,possible?'Review possible match':'Branch details',info,'branch-info-button').setAttribute('aria-label','Branch details for '+name);
-        blocks.push([wrapper,compact([name,branch?.branchName,...Object.values(data)].join(' '))]);
+        blocks.push([wrapper,compact([name,branch?.branchName,...labels,...Object.values(data)].join(' '))]);
       }
-      for(const [key] of selected){
-        const items=records.filter(r=>(r.location||'Unclassified')===key);
-        const {branch,possible}=directoryMatch(key);
-        card(grid,key,items,branch,possible);
-      }
+      for(const {key,items,branch,possible,labels} of selected)card(grid,key,items,branch,possible,false,labels);
+      if(!full&&directoryReady&&reviewAssetCount)button(panel,reviewAssetCount+' devices need location review',()=>go(2),'chip');
       if(full){
-        const extras=branches.filter(b=>!matched.has(b)&&!suggested.has(b));
+        let reviewHeading,reviewGrid;
+        if(directoryReady&&reviewLocations.length){
+          reviewHeading=add(panel,'h2','Location review · '+reviewAssetCount+' devices','extra-heading');
+          reviewGrid=add(panel,'div','','sites');
+          for(const {key,items,branch,possible,labels} of reviewLocations)card(reviewGrid,key,items,branch,possible,false,labels);
+        }
+        const extras=branches.filter(b=>!matched.has(b));
         let extra,more;
         if(extras.length){
           extra=add(panel,'h2','Directory only','extra-heading');
@@ -1695,6 +1728,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           locationQuery=input.value;const query=compact(locationQuery);
           for(const [block,terms] of blocks)block.hidden=!terms.includes(query);
           if(extra)extra.hidden=more.hidden=!blocks.some(([b])=>b.parentElement===more&&!b.hidden);
+          if(reviewHeading)reviewHeading.hidden=reviewGrid.hidden=!blocks.some(([b])=>b.parentElement===reviewGrid&&!b.hidden);
           empty.hidden=blocks.some(([b])=>!b.hidden);
         };
         input.oninput();
@@ -1733,7 +1767,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const hero=button(row,'',()=>go(4),'core');
       add(hero,'span','Total equipment','eyebrow');
       add(hero,'strong',records.length.toLocaleString());
-      add(hero,'span',named(locations)+' locations','caption');
+      add(hero,'span',locationSummary,'caption');
       const tower=add(hero,'span','','server');
       tower.setAttribute('aria-hidden','true');
       for(let i=0;i<4;i++)add(tower,'i').style.bottom=(i*17)+'px';
