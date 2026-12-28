@@ -1395,11 +1395,32 @@ export async function mountRoster(view, signal, {
 .night .attention{grid-template-columns:repeat(3,1fr)}
 .night .attention button{display:flex;align-items:center;gap:14px;padding:12px 18px;font-weight:550;font-size:14px}
 .night .attention strong{font-size:25px;color:#ffc686}
-.night .attention.portfolio-kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
-.night .portfolio-kpis button{display:grid;align-content:start;justify-items:start;gap:6px;padding:16px 18px;text-align:left;min-width:0}
-.night .portfolio-kpis button>span{font-weight:650}
-.night .portfolio-kpis button>strong{font-size:clamp(22px,2.4cqw,34px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;color:#8ceaff}
-.night .portfolio-kpis button>small{font-size:12px;color:#c4d8f2;font-weight:400;line-height:1.4}
+.night .fleet .tech-command{gap:14px}
+.night .fleet .tech-command>article,.night .fleet .tech-command>.core,.night .fleet .tech-kpis>.tech-kpi{position:relative;isolation:isolate;overflow:hidden;border:1px solid #37577b;border-radius:16px;box-shadow:inset 0 1px 0 #a3dfff14,0 9px 22px #06132644;background:radial-gradient(ellipse at 100% 0%,#21517a52,transparent 55%),linear-gradient(142deg,#172e4c,#10243b)}
+.night .fleet .tech-command>article::before,.night .fleet .tech-command>.core::after,.night .fleet .tech-kpis>.tech-kpi::before{content:'';position:absolute;top:0;left:18px;right:18px;height:2px;border-radius:0 0 5px 5px;background:linear-gradient(90deg,transparent,var(--kpi-accent,#61dfff),transparent);opacity:.88;pointer-events:none}
+.night .fleet .tech-command>.core{background:radial-gradient(ellipse at 90% 58%,#076ef1a3,transparent 56%),linear-gradient(138deg,#224e91,#112c50 78%);border-color:#437cb9}
+.night .fleet .tech-command>.core strong{color:#f3fbff;text-shadow:0 0 28px #62c8ff44;font-variant-numeric:tabular-nums}
+.night .fleet .tech-command>.core .server{filter:drop-shadow(0 0 20px #38c8ffb0);right:5%}
+.night .fleet .tech-command .mix,.night .fleet .tech-command .makers{padding:20px}
+.night .fleet .tech-command h2{font-size:17px;font-weight:700;color:#f1f7ff}
+.night .fleet .tech-command .columns{background:repeating-linear-gradient(0deg,#97bbeb19 0 1px,transparent 1px 36px) 0 0/100% 180px no-repeat}
+.night .fleet .tech-command .plot i{border-radius:6px 6px 2px 2px;box-shadow:inset 0 2px 0 #ffffff65,0 0 14px color-mix(in srgb,var(--tone) 35%,transparent)}
+.night .fleet .tech-command .plot b,.night .fleet .tech-command .maker b{font-variant-numeric:tabular-nums}
+.night .fleet .tech-command .maker{border-bottom:1px solid #87b4e212;border-radius:0;padding:6px 0;gap:9px}
+.night .fleet .tech-command .maker:last-child{border-bottom:0}
+.night .fleet .tech-command .spectrum{height:9px;box-shadow:0 0 14px #56bbff30}
+.night .attention.portfolio-kpis.tech-kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.night .fleet .tech-kpis>.tech-kpi{display:grid;gap:7px;align-content:start;justify-items:stretch;text-align:left;padding:19px 20px 16px;min-width:0;background:radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--kpi-accent) 12%,transparent),transparent 65%),linear-gradient(145deg,#192f4a,#10243b)}
+.night .fleet .tech-kpis>.tech-kpi:hover,.night .fleet .tech-command>.core:hover{border-color:var(--kpi-accent,#61dfff);box-shadow:0 0 20px color-mix(in srgb,var(--kpi-accent,#61dfff) 14%,transparent)}
+.night .fleet .tech-kpi>.tech-kpi-label{font-size:13px;font-weight:680;line-height:1.35;color:#e3effd;min-height:18px}
+.night .fleet .tech-kpi>.tech-kpi-value{font-size:clamp(20px,2.7cqw,35px);font-variant-numeric:tabular-nums;font-weight:800;letter-spacing:-.035em;line-height:1.15;color:var(--kpi-accent);overflow-wrap:anywhere;text-shadow:0 0 17px color-mix(in srgb,var(--kpi-accent) 20%,transparent)}
+.night .fleet .tech-kpi>.tech-kpi-detail{font-size:12px;color:#b8cbe2;font-weight:400;margin-bottom:9px;min-height:16px}
+.night .fleet .tech-kpi>.tech-coverage-label{display:flex;justify-content:space-between;align-items:center;gap:7px;font-size:11px;color:#a9c2db;font-weight:500}
+.night .fleet .tech-kpi .tech-coverage-label b{color:var(--kpi-accent);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.night .fleet .tech-kpi>.tech-coverage-track{display:block;height:5px;border-radius:5px;background:#304863;overflow:hidden}
+.night .fleet .tech-coverage-track i{display:block;height:100%;border-radius:5px;background:var(--kpi-accent);box-shadow:0 0 9px var(--kpi-accent)}
+@container(max-width:850px){.night .attention.portfolio-kpis.tech-kpis{grid-template-columns:1fr}.night .fleet .tech-kpi>.tech-kpi-value{font-size:29px}}
+@container(max-width:680px){.night .fleet .tech-command .mix,.night .fleet .tech-command .makers{padding:14px}.night .fleet .tech-kpis>.tech-kpi{padding:15px}}
 
 .night .attention button:nth-child(2) strong{color:#bca5ff}
 .night .attention button:last-child strong{color:var(--sky)}
@@ -2034,7 +2055,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(admin&&!demo&&section==='Financials'){cards.remove();finance(root,{drill,unassigned,upload:uploadPurchase});return}
     if(section==='Dashboard'){
       cards.remove();
-      const row=add(root,'div','','command');
+      const row=add(root,'div','','command tech-command');
       const hero=button(row,'',()=>go(4),'core');
       add(hero,'span','Total equipment','eyebrow');
       add(hero,'strong',records.length.toLocaleString());
@@ -2067,24 +2088,34 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       // Do not show a zero or total for absent or incomplete purchase/forecast data.
       if(admin&&!demo&&!preview&&!loading&&ready&&records.length){
         const m=portfolioMetrics(records,purchaseRows||[],estimate);
-        const metrics=[];
-        if(purchaseRows&&m.investment!==null)metrics.push([
-          m.paid.length===m.total?'Total equipment investment':'Verified equipment investment',
-          money(m.investment),m.paid.length+' of '+m.total+' devices · verified purchase cost',()=>go(6)]);
-        if(purchaseRows&&m.age!==null)metrics.push([
-          'Average equipment age',m.age.toFixed(1)+' yrs',
-          m.dated.length+' of '+m.total+' devices · invoice dates',()=>drill('Equipment age · verified invoice dates',m.dated)]);
-        if(m.budget!==null)metrics.push([
-          m.scheduled===m.total?m.year+' replacement budget':m.year+' recorded replacement estimate',
-          money(m.budget),m.planned.length+' planned · '+m.scheduled+' of '+m.total+' devices scheduled',
-          ()=>{lifeStart=m.year;lifeMode='Planned replacements';go(3)}]);
-        if(metrics.length){
-          const portfolio=add(root,'div','','attention portfolio-kpis');
-          for(const [label,value,note,open] of metrics){
-            const b=button(portfolio,'',open);
-            add(b,'span',label);add(b,'strong',value);add(b,'small',note);
-            b.setAttribute('aria-label',label+' '+value+' · '+note);
-          }
+        const age=m.age===null?'Unavailable':m.age<1?(m.age*12).toFixed(1)+' mo':m.age.toFixed(1)+' yrs';
+        const metrics=[
+          {label:m.paid.length===m.total?'Total equipment investment':'Verified equipment investment',
+            value:m.investment===null?'Unavailable':money(m.investment),note:m.paid.length+' of '+m.total+' devices priced',
+            coverage:m.paid.length,detail:'Original invoice cost',accent:'#54d8ff',open:()=>go(6)},
+          {label:'Average age · verified purchases',value:age,note:m.dated.length+' of '+m.total+' devices dated',
+            coverage:m.dated.length,detail:'Age measured from invoice dates',accent:'#b7a8ff',
+            open:()=>m.dated.length?drill('Equipment age · verified invoice dates',m.dated):go(6)},
+          {label:m.year+' replacement '+(m.budget!==null&&m.scheduled!==m.total?'estimate':'budget'),
+            value:m.budget===null?'Not established':money(m.budget),
+            note:m.scheduled+' of '+m.total+' devices scheduled',
+            coverage:m.scheduled,detail:m.budget===null?(m.planned.length?'Replacement pricing incomplete':'No recorded replacement plan'):m.planned.length+' planned devices · all priced',
+            accent:'#68e3bb',open:()=>{lifeStart=m.year;lifeMode='Planned replacements';go(3)}}
+        ];
+        const portfolio=add(root,'div','','attention portfolio-kpis tech-kpis');
+        for(const {label,value,note,coverage,detail,accent,open} of metrics){
+          const b=button(portfolio,'',open,'tech-kpi');
+          const percent=100*coverage/m.total;
+          b.style.setProperty('--kpi-accent',accent);
+          add(b,'span',label,'tech-kpi-label');
+          add(b,'strong',value,'tech-kpi-value');
+          add(b,'small',detail,'tech-kpi-detail');
+          const coverageRow=add(b,'span','','tech-coverage-label');
+          add(coverageRow,'span',note);add(coverageRow,'b',percent.toFixed(1)+'%');
+          const track=add(b,'span','','tech-coverage-track');
+          const fill=add(track,'i');fill.style.width=percent+'%';
+          track.setAttribute('aria-hidden','true');
+          b.setAttribute('aria-label',label+' '+value+' · '+detail+' · '+note+' ('+percent.toFixed(1)+'%)');
         }
       }
       return;
