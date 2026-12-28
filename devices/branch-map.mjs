@@ -5,7 +5,7 @@ const cities={
  'austin tx':[30.267,-97.743],'baton rouge la':[30.451,-91.187],'birmingham al':[33.519,-86.81],
  'charlotte nc':[35.227,-80.843],'charleston sc':[32.777,-79.931],'north charleston sc':[32.854,-79.974],
  'chesapeake va':[36.768,-76.287],'newport news va':[37.087,-76.473],'norfolk va':[36.851,-76.286],
- 'cincinnati oh':[39.103,-84.512],'dallas tx':[32.777,-96.797],'fort worth tx':[32.755,-97.33],
+ 'cincinnati oh':[39.103,-84.512],'columbus oh':[39.9612,-82.9988],'dallas tx':[32.777,-96.797],'fort worth tx':[32.755,-97.33],
  'irving tx':[32.814,-96.95],'houston tx':[29.76,-95.37],'indianapolis in':[39.768,-86.158],
  'little rock ar':[34.746,-92.29],'north little rock ar':[34.77,-92.267],
  'memphis tn':[35.149,-90.049],'mobile al':[30.695,-88.04],'omaha ne':[41.257,-95.995],
