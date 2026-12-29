@@ -7,7 +7,7 @@ import {financials,portfolioMetrics} from './financials.mjs?v=portfolio261228a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
 import {extractRows} from '../knowbe4/report.mjs?v=4';
-import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=blue261229c';
+import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=photos261229d';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
 import {
@@ -219,6 +219,7 @@ const productPhotos = new Map([
   ["dell:latitude 5440", {"name":"Dell Latitude 5440","image":"https://www.firstshop.co.za/cdn/shop/files/210-bfzy-3400006579663-5-windows-laptops-1167856369.jpg?v=1747644902&width=1000","source":"https://www.firstshop.co.za/products/dell-latitude-5440-14-inch-fhd-laptop-intel-core-i5-1345u-512gb-ssd-8gb-ram-win-11-pro-326548"}]
 ]);
 const applePhotos = [
+  {"image":"https://cdsassets.apple.com/live/7WUAS350/images/ipad/ipad-mini/ipad-mini-2026-colors.png","models":["A3595","A3596","A3597"],"source":"https://support.apple.com/en-gb/108043","name":"iPad mini (A20 Pro)"},
   {
     "image": "https://cdsassets.apple.com/live/7WUAS350/images/iphone/iphone-18-pro-colors.png",
     "models": [
@@ -468,11 +469,11 @@ function equipmentProduct(record) {
   const model=fold(record.model).replace(/\s+/g,' ');
   if(fold(record.manufacturer)==='apple'){
     const number=/\b(a\d{4})\b/.exec(model)?.[1];
-    const name=model.replace(/\s*\(?a\d{4}\)?\s*$/,'').trim();
+    const name=model.split(/\s*\(?a\d{4}\)?\b/)[0].trim();
     const byName=applePhotosByName.get(appleModelAliases.get(name)||name);
     const byNumber=number&&applePhotosByNumber.get(number);
     if(number){
-      if(byNumber&&(byName===byNumber||!name||/^(iphone|ipad|ipad air)$/.test(name)))return byNumber;
+      if(byNumber&&(byName===byNumber||!name||/^(iphone|ipad|ipad air|ipad mini|ipad pro)$/.test(name)))return byNumber;
       return null; // Do not label conflicting model identifiers as another product.
     }
     return byName||null;
@@ -798,8 +799,18 @@ const equipmentReferencePhotos=new Map([
   ]
 ]
 );
+const recoveredProductPhotos=new Map(Object.entries({"dell:optiplex 7020":{"name":"Dell OptiPlex 7020 · tower","image":"https://tienda.ietres.com/media/catalog/product/cache/81c729132649484cb6d742515cd80d6c/d/e/dell-optiplex-7020-torre_01_1200x1200_1.jpg","source":"https://tienda.ietres.com/dell-sobremesa-optiplex-7020-torre-02w5d","reference":true,"cacheKey":"dell:optiplex 7020"},"dell:precision 3540":{"name":"Dell Precision 3540","image":"https://media.ldlc.com/r1600/ld/products/00/05/56/65/LD0005566522_2.jpg","source":"https://www.ldlc.com/fiche/PB00287122.html","reference":true,"cacheKey":"dell:precision 3540","alternates":["https://cdn11.bigcommerce.com/s-7469yraruq/images/stencil/original/products/18193/117625/71_dJHN3iHL._AC_SL1500___57951.1742242401.1280.1280__25304.1744652697.jpg"]},"microsoft:surface pro 7+":{"name":"Microsoft Surface Pro 7+","image":"https://files.refurbed.com/ii/microsoft-surface-pro-7-plus-i7-1670504838.jpg","source":"https://www.refurbed.nl/p/microsoft-surface-pro-7-plus-i7/","reference":true,"cacheKey":"microsoft:surface pro 7+","alternates":["https://nz.renewd.com.au/cdn/shop/files/Untitleddesign-2024-05-15T110210.420_c00b9b3a-0179-4292-a212-b826df34c726_1024x1024.png?v=1715735304"]},"dell:optiplex 5400 aio":{"name":"Dell OptiPlex 5400 All-in-One","image":"https://i.dell.com/is/image/DellContent/content/dam/ss2/products/desktops-and-all-in-ones/optiplex/5400-aio/spi/ng/desktop-aio-optiplex-24-5400-relsize-500-ng.psd?fmt=png-alpha&hei=385&wid=500","source":"https://www.dell.com/support/product-details/en-us/product/optiplex-5400-aio/drivers","reference":true,"cacheKey":"dell:optiplex 5400 aio","alternates":["https://cdn.cs.1worldsync.com/e8/c0/e8c058b5-6026-4527-b2e5-a1ede6d87200.jpg"]},"dell:optiplex 7010":{"name":"Dell OptiPlex 7010 · tower","image":"https://altex.com/cdn/shop/files/dell-v1gd6-optiplex-7010-desktop-tower-computer-intel-core-i7-13700-16gb-memory-512gb-ssd-black-662262.jpg?v=1733276113&width=2048","source":"https://altex.com/products/dell-v1gd6-optiplex-7010-desktop-tower-computer-intel-core-i7-13700-16gb-512gb-ssd-black","reference":true,"cacheKey":"dell:optiplex 7010"},"hp:hp chromebook (lte)":{"name":"HP Chromebook · family reference","image":"https://i5.walmartimages.com/seo/HP-Chromebook-14-G7-14-Chromebook-HD-1366-x-768-Intel-Celeron-N4500-Dual-core-2-Core-4-GB-RAM-32-GB-Flash-Memory-Black_fe543c35-db9f-4d69-80d0-e26ba0908baa.e39e2775b11c44d019e09d036538699f.jpeg","source":"https://business.walmart.com/ip/HP-Chromebook-14-G7-14-Chromebook-HD-1366-x-768-Intel-Celeron-N4500-Dual-core-2-Core-4-GB-RAM-32-GB-Flash-Memory-Black/17817124801","reference":true,"cacheKey":"hp:hp chromebook (lte)","family":true},"apple:ipad pro 2nd gen":{"name":"iPad Pro · family reference","image":"https://devicehd.com/img_dir/tablets/apple-ipad-pro-12dtt9-inch-2nd-generation-2017-1.png","source":"https://devicehd.com/tablets/cn/product/63e961ac53a85104648ec2e4/","reference":true,"cacheKey":"apple:ipad pro 2nd gen","family":true}}));
+for(const [key,product] of recoveredProductPhotos)equipmentReferencePhotos.set(key,product);
+for(const [key,example] of Object.entries({"dell:optiplex micro":"dell:optiplex micro 7010","dell:optiplex aio":"dell:optiplex 5400 aio","dell:optiplex aio +":"dell:optiplex 5400 aio","microsoft:surface pro":"microsoft:surface pro 7+","microsoft:surface pro go":"microsoft:surface pro 7+","apple:macbook":"apple:macbook air 13.6-inch (a2681)"})){
+ const product=equipmentReferencePhotos.get(example);
+ if(product)equipmentReferencePhotos.set(key,{...product,family:true,reference:true,name:product.name+' · family example'});
+}
+async function imageCacheFallback(product){
+ if(!product?.cacheKey)return '';
+ try{return (await import('./product-photo-cache.mjs?v=photos261229')).cachedProductPhotos.get(product.cacheKey)||'';}catch{return '';}
+}
 function equipmentPhotoReference(record){
-  if(equipmentModelConflict(record))return null;
+  if(equipmentModelConflict(record)){const id=/\b(a\d{4})\b/i.exec(record.model)?.[1];const p=id&&applePhotosByNumber.get(id.toLowerCase());return p?{...p,reference:true,identifierReference:true}:null;}
   const maker=fold(record.manufacturer),raw=fold(record.modelGroup||record.model);
   const direct=equipmentReferencePhotos.get(maker+':'+raw)||equipmentReferencePhotos.get(maker+':'+fold(record.model));if(direct)return direct;
   const key=value=>fold(value).replace(/^dell\s+/,'').replace(/\b(optiplex)\s+(\d+)\s+micro\b/,'$1 micro $2').replace(/\b2n1\b|\b2-in-1\b/g,'2 in 1').replace(/[^a-z0-9]/g,'');
@@ -809,7 +820,7 @@ function equipmentPhotoReference(record){
 function equipmentModelConflict(record){
   if(fold(record.manufacturer)!=='apple')return false;
   const model=fold(record.model),number=/\b(a\d{4})\b/.exec(model)?.[1];
-  const name=model.replace(/\s*\(?a\d{4}\)?\s*$/,'').trim();
+  const name=model.split(/\s*\(?a\d{4}\)?\b/)[0].trim();
   const byName=applePhotosByName.get(appleModelAliases.get(name)||name),byNumber=number&&applePhotosByNumber.get(number);
   return Boolean(byName&&byNumber&&byName!==byNumber);
 }
@@ -3018,19 +3029,20 @@ body:has(.life-report) .life-report .life-scale i{display:none}
             b.type='button';
             b.setAttribute('aria-label',group.name+' · '+group.items.length+' devices; view assigned devices');
             const stage=add(b,'div','','equipment-model-image');
-            const fallback=add(stage,'span',group.modelConflict?'Model identification needs review':'Product image unavailable','equipment-photo-fallback');
+            const fallback=add(stage,'span',group.name==='Model not recorded'?'Model not recorded':group.modelConflict?'Model identification needs review':'Product image unavailable','equipment-photo-fallback');
             if(group.product){
               const img=add(stage,'img');img.alt=group.product.name;img.title=group.product.reference?'Reference product photo · configuration may vary':group.product.name;img.loading='lazy';img.referrerPolicy='no-referrer';
               const alternates=[...(group.product.alternates||[])];
               fallback.hidden=true;
-              img.onerror=()=>{if(alternates.length){img.src=alternates.shift();return}img.remove();fallback.hidden=false};
+              let cacheTried=false;img.onerror=async()=>{if(alternates.length){img.src=alternates.shift();return}if(!cacheTried){cacheTried=true;const cached=await imageCacheFallback(group.product);if(cached&&img.isConnected){img.src=cached;return}}img.remove();fallback.hidden=false};
               img.src=group.product.image;
             }
             const text=add(b,'div','','equipment-model-info');
             add(text,'small',group.manufacturer);
             add(text,'h4',group.name);
-            if(group.modelConflict)add(text,'small','Name and model identifier disagree','equipment-photo-note');
-            else if(group.product?.reference)add(text,'small','Reference photo · configuration may vary','equipment-photo-note');
+            if(group.modelConflict)add(text,'small',group.product?.identifierReference?'Photo follows model number; entered name differs':'Name and model identifier disagree','equipment-photo-note');
+            else if(group.product?.family)add(text,'small','Family example · exact model not recorded','equipment-photo-note');
+            else if(group.product?.reference)add(text,'small','Model reference · configuration may vary','equipment-photo-note');
             const count=add(text,'div','','equipment-model-total');add(count,'strong',group.items.length.toLocaleString());add(count,'span','devices');
             const w=equipmentWarranty(group.items,coverage,new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
             const coverageRow=add(text,'div','','equipment-model-warranty');
