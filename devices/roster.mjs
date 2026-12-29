@@ -1,6 +1,7 @@
 import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=audit261223d';
 const fetch=makeAuditedFetch("Asset Management");
 import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,unavailableLifecycle,lifecycleStatuses} from './asset-audit.mjs?v=devicehistory261223a';
+import {mountStockReturn,canReturnToStock,verifyStockReturnRows} from './return-to-stock.mjs?v=stock261229a';
 import {mountBranchMap} from './branch-map.mjs?v=fit-pins261228b';
 import {financials,portfolioMetrics} from './financials.mjs?v=portfolio261228a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
@@ -1483,7 +1484,7 @@ export async function mountRoster(view, signal, {
       r.search=fold([...hardware,...assignment].map(k=>r[k]).join(' '));
     });
   }
-  async function persist(r,changes,reason){
+  async function persist(r,changes,reason,{verifyReturn=false}={}){
     if(Object.hasOwn(changes,'status')&&changes.status!==''&&!lifecycleStatuses.includes(changes.status))throw Error('Choose a recorded device status.');
     if(Object.hasOwn(changes,'location')&&!assignmentLocations().has(changes.location)){
       throw Error('Select a current location from the Branch Directory.');
@@ -1493,8 +1494,18 @@ export async function mountRoster(view, signal, {
     const latest=await client.readPrimary(await getToken(false));
     const rows=latest.next.find(t=>t.name===portalSheet)?.changes||[];
     if(latest.itemId!==workbookId||assetRowsSignature(rows,r.key)!==assetRowsSignature(auditRows,r.key))throw Error('This asset changed on another device. Refresh inventory before saving.');
-    const row=[r.key,JSON.stringify(changes),event.at];
-    await appendWorkbookRows([row],{...event,key:r.key});
+    const row=verifyReturn?assetRow(r.key,changes,event):[r.key,JSON.stringify(changes),event.at];
+    try{
+      await appendWorkbookRows([row],{...event,key:r.key});
+      if(verifyReturn){
+        const after=await client.readPrimary(await getToken(false));
+        const confirmed=after.next.find(t=>t.name===portalSheet)?.changes||[];
+        if(after.itemId!==workbookId||!verifyStockReturnRows(confirmed,r.key,event,changes))throw Error('The saved return could not be confirmed from the shared workbook.');
+      }
+    }catch(error){
+      if(!verifyReturn)throw error;
+      ready=false;preview=true;const uncertain=Error((error.message||'Save not confirmed')+' Refresh inventory before retrying; do not create another return.');uncertain.requiresRefresh=true;throw uncertain;
+    }
     auditRows.push(row);assetEvents.unshift({...event,key:r.key});
     edits[r.key]={...edits[r.key],...changes};
   }
@@ -3406,6 +3417,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     edit.type='button';save.type='submit';save.hidden=true;body.append(form);
     const inputs=new Map(),panes=new Map();
     const eligibleEmployees = new Set();
+    let stockPanel=null;
     const labels=['Equipment','Audit history','Assignment','Warranty & lifecycle',...(admin&&!demo?['Financials']:[]),...(record.manufacturer==='Dell'?['Dell configuration']:[])];
     const buttons=labels.map((name,i)=>{
       const tab=node('button',name),panel=node('div','','asset-pane');
@@ -3459,6 +3471,34 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       }
     }
     fields('Assignment',[['person','Assigned employee'],['location','Location'],['status','Device status']]);
+    if(admin&&!demo&&canReturnToStock(record)){
+      const returned=node('button','Return to Stock','primary');
+      returned.type='button';
+      returned.disabled=preview||loading||!ready;
+      returned.onclick=()=>{
+        if(preview||loading||!ready||openedVersion!==version){message.textContent='Refresh inventory before returning this asset.';return;}
+        if(edit.hidden){message.textContent='Finish or close the current edit before returning this asset.';return;}
+        if(stockPanel){stockPanel.scrollIntoView({block:'nearest'});return;}
+        select('Assignment');
+        const assignmentPane=panes.get('Assignment');
+        returned.hidden=true;edit.disabled=true;
+        stockPanel=mountStockReturn({node,record,locations:assignmentLocations(),
+          onCancel:()=>{stockPanel?.remove();stockPanel=null;returned.hidden=false;edit.disabled=preview||loading||!ready;},
+          onSave:async ({changes,reason})=>{
+            if(signal.aborted||!dialog.open||openedVersion!==version||loading||preview||!ready||!admin){
+              const error=Error('Inventory changed. Reopen the asset to review the latest values.');error.requiresRefresh=true;throw error;
+            }
+            await persist(record,changes,reason,{verifyReturn:true});
+            dialog.close();rebuild();remember();
+            status.textContent=changes.status==='In inventory'?'Return to Stock verified in shared inventory.':'Return recorded as unavailable pending verification.';
+            const updated=records.find(asset=>asset.key===record.key);
+            if(updated)void showDetails(updated,'Audit history');
+          }
+        });
+        assignmentPane.append(stockPanel);stockPanel.scrollIntoView({block:'nearest'});
+      };
+      identity.append(returned);
+    }
     if(hasAssignee(record)){
       const devices=devicesForPerson(record);
       const assigned=node('button',`View all devices for ${record.employeeName||record.person} (${devices.length})`,'service-plaque');
