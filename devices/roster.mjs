@@ -475,9 +475,339 @@ function equipmentProduct(record) {
   }
   return exactProductPhoto(record)||null;
 }
+const equipmentReferencePhotos=new Map([
+  [
+    "dell:dell pro micro desktop",
+    {
+      "name": "Dell Pro Micro Desktop",
+      "image": "https://i.dell.com/assetlink/img/global/dell-pro-qcm1255-micro-desktop-c-00015lf000-bk-dl16ek8-large.png?size=300%2C300",
+      "source": "https://www.dell.com/en-us/shopping/windows-desktops",
+      "reference": true
+    }
+  ],
+  [
+    "dell:pro 16",
+    {
+      "name": "Dell Pro 16",
+      "image": "https://www.pc-canada.com/dd2/img/item/A-1500x1500/8749179-6.jpg",
+      "source": "https://www.pc-canada.com/item/dell-pro-16-pc16250-16-notebook/c8g51",
+      "reference": true
+    }
+  ],
+  [
+    "dell:optiplex 7020",
+    {
+      "name": "Dell OptiPlex 7020 (tower reference)",
+      "image": "https://tienda.ietres.com/media/catalog/product/cache/81c729132649484cb6d742515cd80d6c/d/e/dell-optiplex-7020-torre_01_1200x1200_1.jpg",
+      "source": "https://tienda.ietres.com/dell-sobremesa-optiplex-7020-torre-02w5d",
+      "reference": true
+    }
+  ],
+  [
+    "dell:pro 14",
+    {
+      "name": "Dell Pro 14",
+      "image": "https://cdn.comparez-malin.fr/img/dell/2025/41129/dell-pro-14-pc14250-2.jpg",
+      "source": "https://www.comparez-malin.fr/informatique/pc-portable/dell-pro-14-pc14250-core-5-16-go-512-go-w11-pro-bts013-pc14250-fr.html",
+      "reference": true
+    }
+  ],
+  [
+    "dell:dell pro 24 aio plus desktop",
+    {
+      "name": "Dell Pro 24 All-in-One Plus",
+      "image": "https://i.dell.com/is/image/DellContent/content/dam/ss2/product-images/dell-client-products/desktops/dell-pro/qb24250/media-gallery/desktop-aio-dell-pro-qb24250-gy-gallery-1.psd?chrss=full&fmt=png-alpha&hei=480&pscan=auto&qlt=100%2C1&resMode=sharp2&scl=1&size=472%2C480&wid=472",
+      "source": "https://www.dell.com/es-es/shop/sobremesas-y-estaciones-de-trabajo/sobremesa-dell-pro-24-all-in-one-plus/spd/dell-pro-qb24250-aio",
+      "reference": true
+    }
+  ],
+  [
+    "dell:latitude 3340",
+    {
+      "name": "Dell Latitude 3340",
+      "image": "https://cdn.cs.1worldsync.com/a1/00/a100580b-8c89-4572-b946-9f786b85f784.jpg",
+      "source": "https://www.shi.ca/product/48215332/Dell-Latitude-3340-%28Version-2024%29",
+      "reference": true
+    }
+  ],
+  [
+    "dell:latitude 3540",
+    {
+      "name": "Dell Latitude 3540",
+      "image": "https://spacenet.tn/146832-large_default/pc-portable-dell-latitude-3540-i5-13gen-8-go-256go-ssd-noir.jpg",
+      "source": "https://spacenet.tn/pc-portable-tunisie/57708-pc-portable-dell-latitude-3540-i5-13gen-8-go-256go-ssd-noir.html",
+      "reference": true
+    }
+  ],
+  [
+    "dell:latitude 5550",
+    {
+      "name": "Dell Latitude 5550",
+      "image": "https://i5.walmartimages.com/seo/Dell-Latitude-5000-5550-15-6-Full-HD-Intel-Core-Ultra-5-125U-4-3-GHz-12-Core-16GB-Ram-512-GB-SSD-Intel-Graphics-Windows-11-Pro-Gray-Notebook_93fcc153-f24a-4f34-bc8a-d434edabf278.23e7ce6da8b14324803c0b92738b5557.jpeg?odnBg=FFFFFF&odnHeight=768&odnWidth=768",
+      "source": "https://www.walmart.com/ip/Dell-Latitude-5000-5550-15-6-Full-HD-Intel-Core-Ultra-5-125U-4-3-GHz-12-Core-16GB-Ram-512-GB-SSD-Intel-Graphics-Windows-11-Pro-Gray-Notebook/5517412087",
+      "reference": true
+    }
+  ],
+  [
+    "dell:latitude 5350",
+    {
+      "name": "Dell Latitude 5350",
+      "image": "https://cdn2.electronicscrazy.sg/Productimage/2025-05-1403-29-2612.webp",
+      "source": "https://www.electronicscrazy.sg/dell-latitude-5350-laptop-13-3-inches-full-hd-display-intel-core-u5-125u-16gb-ram-512gb-ssd-windows-11-pro-convertible-2-in-1-notebook/",
+      "reference": true
+    }
+  ],
+  [
+    "dell:latitude 5450",
+    {
+      "name": "Dell Latitude 5450",
+      "image": "https://imagecdn.jw.com.au/media/catalog/product/3/d/3d912516aff444f13f71decb8559dd2cfe70889b.jpg?height=514&image-type=image&store=default&width=514",
+      "source": "https://www.jw.com.au/product/dell-latitude-5450-14-fhd-u5-125u-16gb-512-w11p",
+      "reference": true
+    }
+  ],
+  [
+    "dell:latitude 3520",
+    {
+      "name": "Dell Latitude 3520",
+      "image": "https://www.firstshop.co.za/cdn/shop/products/n063l352015emea-ref-traditional-laptops-34799785443492.png?v=1662729245",
+      "source": "https://www.firstshop.co.za/products/dell-latitude-3520-15-6-inch-fhd-laptop-intel-core-i5-1135g7-512gb-ssd-8gb-ram-win11-pro-n063l352015emea_ref-154621",
+      "reference": true
+    }
+  ],
+  [
+    "dell:latitude 5520",
+    {
+      "name": "Dell Latitude 5520",
+      "image": "https://www.ibocare.nl/image/cache/catalog/producten/dell-latitude-5520-4-1200x1200.jpg",
+      "source": "https://www.ibocare.nl/dell-latitude-5520",
+      "reference": true
+    }
+  ],
+  [
+    "dell:latitude 7450",
+    {
+      "name": "Dell Latitude 7450",
+      "image": "https://www.firstshop.co.za/cdn/shop/files/n032l745014emea-windows-laptops-59695209611631.jpg?v=1738285295&width=1200",
+      "source": "https://www.firstshop.co.za/products/dell-latitude-7450-14-inch-fhd-laptop-intel-core-ultra-7-155u-1tb-ssd-16gb-ram-win-11-pro-317080",
+      "reference": true
+    }
+  ],
+  [
+    "dell:latitude 3330",
+    {
+      "name": "Dell Latitude 3330",
+      "image": "https://uploads-ssl.webflow.com/6330840fd726c770a6cfdd2e/634fa057806ba5cd43b01dbf_Dell%20Latitude%203330.png",
+      "source": "https://www.comprint.co.in/product/dell-latitude-3330",
+      "reference": true
+    }
+  ],
+  [
+    "dell:latitude 3350",
+    {
+      "name": "Dell Latitude 3350",
+      "image": "https://i.ebayimg.com/images/g/xzkAAOSwlhBgmMRP/s-l640.jpg",
+      "source": "https://www.ebay.com/p/1166277947",
+      "reference": true
+    }
+  ],
+  [
+    "dell:latitude 3590",
+    {
+      "name": "Dell Latitude 3590",
+      "image": "https://www.untech.com.au/cdn/shop/files/dell-inc-latitude-3590-156-fhd-i5-8250u-16gb-ram-256-gb-ssd-w11-305260_1600x.png?v=1748354814",
+      "source": "https://www.untech.com.au/products/dell-latitude-3590-15-6-fhd-i5-8250u",
+      "reference": true
+    }
+  ],
+  [
+    "dell:latitude e5450",
+    {
+      "name": "Dell Latitude E5450",
+      "image": "https://c1.neweggimages.com/productimage/nb1280/A6YCD2109151BRHSN.jpg",
+      "source": "https://www.newegg.com/dell-latitude-14-0-non-touch-screen-intel-core-i7-5600u-intel-hd-graphics-5500-16gb-memory-500-gb-ssd-black-silver/p/1TS-000A-0JBT3",
+      "reference": true
+    }
+  ],
+  [
+    "apple:macbook air 13.6-inch (a2681)",
+    {
+      "name": "MacBook Air 13.6-inch (A2681)",
+      "image": "https://i.ebayimg.com/images/g/H~cAAeSweIJo5bA8/s-l1200.jpg",
+      "source": "https://www.ebay.com/itm/365908684240",
+      "reference": true
+    }
+  ],
+  [
+    "dell:dell pro 24 all-in-one qc24250",
+    {
+      "name": "Dell Pro 24 All-in-One QC24250",
+      "image": "https://forcecom.kz/upload/iblock/049/1i3y5nj6gkbtgqzlsxno3gwp0oqk00lz.jpg",
+      "source": "https://forcecom.kz/catalog/monobloki/model/600503/",
+      "reference": true
+    }
+  ],
+  [
+    "apple:macbook pro 14\"",
+    {
+      "name": "MacBook Pro 14-inch (reference generation)",
+      "image": "https://sotohit.ru/d/macbook_pro_14_2023_serebristyi.png",
+      "source": "https://sotohit.ru/internet-magazin2/product/noutbuk-apple-macbook-pro-14-2024-silver-mx2e3",
+      "reference": true
+    }
+  ],
+  [
+    "dell:optiplex 3080",
+    {
+      "name": "Dell OptiPlex 3080 (tower reference)",
+      "image": "https://www.promoinfo.com.br/img/anuncios/271398.jpg",
+      "source": "https://www.promoinfo.com.br/anuncios/MostraProduto/271398/computador-desktop-dell-i5-/-8gb-ram-/-1tb-hd",
+      "reference": true
+    }
+  ],
+  [
+    "hp:hp notebook 15-dy1043dx (192l0ua)",
+    {
+      "name": "HP Notebook 15-dy1043dx",
+      "image": "https://markcomp.az/uploads/posts/2021-02/1613907494_81dhoou8ol._ac_sl1500_.jpg",
+      "source": "https://markcomp.az/noutbuklar/1088-hp-laptop-15-dy1043dx-intel-core-i5-1035g1-156-hd-touch-screen-ram-12-gb-intel-uhd-graphics-ssd-256-gb-nvme-156-hd-touch-screen-windows-10-license.html",
+      "reference": true
+    }
+  ],
+  [
+    "dell:optiplex micro 3000",
+    {
+      "name": "Dell OptiPlex 3000 Micro",
+      "image": "https://img.bobshop.co.za/image/upload/f_auto%2Cq_auto%3Aeco%2Cd_notfound.png/user_images/149/992149/240426085608_2.jpg",
+      "source": "https://www.bobshop.co.za/dell-optiplex-3000-micro-i5-12500t-16gb-256gb-wifi-windows-pro-warranty/p/668536613",
+      "reference": true
+    }
+  ],
+  [
+    "microsoft:surface pro 7+",
+    {
+      "name": "Microsoft Surface Pro 7+",
+      "image": "https://e-katalog.pl/jpg_zoom1/2107116.jpg",
+      "source": "https://e-katalog.pl/MICROSOFT-SURFACE-PRO-7-PLUS-128GB.htm",
+      "reference": true
+    }
+  ],
+  [
+    "dell:optiplex 3280 aio",
+    {
+      "name": "Dell OptiPlex 3280 All-in-One",
+      "image": "https://cdn.cs.1worldsync.com/bc/bb/bcbbb5c4-62a6-43a3-a944-f0ad7097aeb2.jpg",
+      "source": "https://www.publicsector.shidirect.com/product/44257066/Dell-OptiPlex-3280-All-In-One",
+      "reference": true
+    }
+  ],
+  [
+    "dell:optiplex 3020",
+    {
+      "name": "Dell OptiPlex 3020 (reference configuration)",
+      "image": "https://i5.walmartimages.com/asr/c6f8c1fe-10bb-4dae-8da1-55d0972643e1.8759f4b2970f1f9d1aebc377e9a93f37.jpeg?odnBg=FFFFFF&odnHeight=640&odnWidth=640",
+      "source": "https://www.walmart.ca/en/ip/Refurbished-Dell-Optiplex-Desktop-Intel-i3-4130-3020/6000200351309?athbdg=L1600&classType=REGULAR",
+      "reference": true
+    }
+  ],
+  [
+    "cradlepoint:lm960a18",
+    {
+      "name": "LM960A18 modem module",
+      "image": "https://portal.powertec.com.au/sites/default/files/styles/scale_square_650/public/2024-05/telit-lm960-lte-category-18-modem-module.png.webp?itok=PJhdWKwI",
+      "source": "https://portal.powertec.com.au/equipment/it-networking/network-devices/wireless-modules/telit-lm960a18",
+      "reference": true
+    }
+  ],
+  [
+    "dell:optiplex 5400 aio",
+    {
+      "name": "Dell OptiPlex 5400 All-in-One",
+      "image": "https://www.anhoch.com/storage/media/aiodo5400-16gb.jpg",
+      "source": "https://www.anhoch.com/products/all-in-one-pc-dell-optiplex-5400-i512500-16gb256gb24-fullhdpro-kb-plus-mouse-7821",
+      "reference": true
+    }
+  ],
+  [
+    "dell:precision 3540",
+    {
+      "name": "Dell Precision 3540",
+      "image": "https://www.usanotebook.hu/termekek/Dell-Precision-3540-68693B.jpg",
+      "source": "https://www.usanotebook.hu/laptop/dell-precision-3540-n021p3540emea/P68693",
+      "reference": true
+    }
+  ],
+  [
+    "dell:optiplex 9020",
+    {
+      "name": "Dell OptiPlex 9020 (small-form-factor reference)",
+      "image": "https://www.dell.com/community/assets/community/687062f5-603c-4f5f-ab9d-31aa7cacb376/71uP5UtVUKS-780466da-6944-4fea-8e7d-26780bf32cf8-209013145.jpg",
+      "source": "https://www.dell.com/community/en/conversations/optiplex-desktops/my-optiplex-9020/688953fb77e0591bad93d84c",
+      "reference": true
+    }
+  ],
+  [
+    "cisco:nim-4g-lte-na",
+    {
+      "name": "Cisco NIM-4G-LTE-NA",
+      "image": "https://serverorbit.com/images/detailed/225/NIM-4G-LTE-NA-Cisco-Ethernet-Interface-Module.jpg",
+      "source": "https://serverorbit.com/buy-cisco-nim-4g-lte-na-wireless-network-interface-module/",
+      "reference": true
+    }
+  ],
+  [
+    "dell:optiplex micro 7010",
+    {
+      "name": "Dell OptiPlex 7010 Micro",
+      "image": "https://img.bobshop.co.za/f_auto%2Cc_fit%2Cw_900%2Ch_900%2Cd_notfound.png/user/5046419/7010_B_VGriThRqW.jpg",
+      "source": "https://www.bobshop.co.za/dell-optiplex7010-micro-core-i5-13th-gen-16gb-ram-512gb-ssd-windows-11-pro/p/676532965",
+      "reference": true
+    }
+  ],
+  [
+    "cradlepoint:w1850-5gb",
+    {
+      "name": "Cradlepoint W1850 5G Adapter",
+      "image": "https://cmo-online.com/cdn/shop/files/1.jpg?v=1722255589",
+      "source": "https://cmo-online.com/products/cradlepoint-w1850-adapter-5gb-modem-1-yr-netcloud-branch-5g-adapter-essentials",
+      "reference": true
+    }
+  ],
+  [
+    "dell:dell optiplex micro 7010",
+    {
+      "name": "Dell OptiPlex 7010 Micro",
+      "image": "https://img.bobshop.co.za/f_auto%2Cc_fit%2Cw_900%2Ch_900%2Cd_notfound.png/user/5046419/7010_B_VGriThRqW.jpg",
+      "source": "https://www.bobshop.co.za/dell-optiplex7010-micro-core-i5-13th-gen-16gb-ram-512gb-ssd-windows-11-pro/p/676532965",
+      "reference": true
+    }
+  ],
+  [
+    "dell:dell pro plus 24 aio desktop",
+    {
+      "name": "Dell Pro 24 All-in-One Plus",
+      "image": "https://i.dell.com/is/image/DellContent/content/dam/ss2/product-images/dell-client-products/desktops/dell-pro/qb24250/media-gallery/desktop-aio-dell-pro-qb24250-gy-gallery-1.psd?chrss=full&fmt=png-alpha&hei=480&pscan=auto&qlt=100%2C1&resMode=sharp2&scl=1&size=472%2C480&wid=472",
+      "source": "https://www.dell.com/es-es/shop/sobremesas-y-estaciones-de-trabajo/sobremesa-dell-pro-24-all-in-one-plus/spd/dell-pro-qb24250-aio",
+      "reference": true
+    }
+  ]
+]
+);
+function equipmentPhotoReference(record){
+  return equipmentReferencePhotos.get(fold(record.manufacturer)+':'+fold(record.modelGroup||record.model));
+}
+function equipmentModelConflict(record){
+  if(fold(record.manufacturer)!=='apple')return false;
+  const model=fold(record.model),number=/\b(a\d{4})\b/.exec(model)?.[1];
+  const name=model.replace(/\s*\(?a\d{4}\)?\s*$/,'').trim();
+  const byName=applePhotosByName.get(appleModelAliases.get(name)||name),byNumber=number&&applePhotosByNumber.get(number);
+  return Boolean(byName&&byNumber&&byName!==byNumber);
+}
 function equipmentModel(record){
   const product=equipmentProduct(record);
-  return product?.name||record.modelGroup||'Model not recorded';
+  const raw=record.modelGroup||'Model not recorded';
+  if(fold(record.manufacturer)==='dell'&&/^dell optiplex micro 7010$/i.test(raw))return 'OptiPlex Micro 7010';
+  return product?.name||raw;
 }
 function equipmentModelKey(record){
   return JSON.stringify([record.manufacturer||'Unclassified',fold(equipmentModel(record))]);
@@ -503,10 +833,11 @@ function equipmentGroups(items){
   const grouped=new Map();
   for(const record of items){
     const key=equipmentModelKey(record);
-    if(!grouped.has(key))grouped.set(key,{key,name:equipmentModel(record),manufacturer:record.manufacturer||'Unclassified',items:[],product:null});
+    if(!grouped.has(key))grouped.set(key,{key,name:equipmentModel(record),manufacturer:record.manufacturer||'Unclassified',items:[],product:null,modelConflict:false});
     const group=grouped.get(key);
     group.items.push(record);
-    group.product ||= equipmentProduct(record);
+    group.product ||= equipmentProduct(record)||equipmentPhotoReference(record);
+    group.modelConflict ||= equipmentModelConflict(record);
   }
   return [...grouped.values()].sort(equipmentModelOrder);
 }
@@ -1827,6 +2158,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 .fleet button.equipment-model-card{display:flex;flex-direction:column;gap:0;padding:0;overflow:hidden;border-radius:14px;border:1px solid #486b8d;background:#1c3957;color:#f2f7ff;min-width:0;box-shadow:0 6px 18px #08172733}
 .fleet .equipment-model-image{height:145px;width:100%;box-sizing:border-box;display:grid;place-items:center;background:linear-gradient(145deg,#e8f0f7,#bbd1e7);padding:12px}
 .fleet .equipment-model-image img{width:100%;height:100%;min-height:0;object-fit:contain}
+.fleet .equipment-photo-note{font-size:11px;color:#d5e5f2}
 .fleet .equipment-photo-fallback{color:#39536e;font-size:13px;text-align:center;font-weight:650}
 .fleet .equipment-model-info{display:flex;flex:1;flex-direction:column;gap:8px;padding:14px;width:100%;box-sizing:border-box;min-width:0}
 .fleet .equipment-model-info h4{font-size:16px;line-height:1.25;overflow-wrap:anywhere}
@@ -2525,15 +2857,17 @@ body:has(.life-report) .life-report .life-scale i{display:none}
             b.type='button';
             b.setAttribute('aria-label',group.name+' · '+group.items.length+' devices; view assigned devices');
             const stage=add(b,'div','','equipment-model-image');
-            const fallback=add(stage,'span','Photo not verified','equipment-photo-fallback');
+            const fallback=add(stage,'span',group.modelConflict?'Model ID conflicts — review needed':'Photo not verified','equipment-photo-fallback');
             if(group.product){
-              const img=add(stage,'img');img.alt=group.product.name;img.loading='lazy';img.referrerPolicy='no-referrer';img.src=group.product.image;
+              const img=add(stage,'img');img.alt=group.product.name;img.title=group.product.reference?'Reference product photo · configuration may vary':group.product.name;img.loading='lazy';img.referrerPolicy='no-referrer';img.src=group.product.image;
               fallback.hidden=true;
               img.onerror=()=>{img.remove();fallback.hidden=false};
             }
             const text=add(b,'div','','equipment-model-info');
             add(text,'small',group.manufacturer);
             add(text,'h4',group.name);
+            if(group.modelConflict)add(text,'small','Name and model identifier disagree','equipment-photo-note');
+            else if(group.product?.reference)add(text,'small','Reference photo · configuration may vary','equipment-photo-note');
             const count=add(text,'div','','equipment-model-total');add(count,'strong',group.items.length.toLocaleString());add(count,'span','devices');
             const w=equipmentWarranty(group.items,coverage,new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
             const coverageRow=add(text,'div','','equipment-model-warranty');
