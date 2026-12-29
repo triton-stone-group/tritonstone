@@ -2313,7 +2313,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 .night .fleet .location-sites .branch-contact strong{font-size:15px;margin:0;line-height:1.25}
 .night .fleet .location-sites .branch-contact .branch-manager-line{margin:0;font-size:13px}
 .night .fleet .location-sites .branch-contact :is(.branch-address-line,.branch-phone-line){font-size:12px}
-.night .fleet .location-sites .site-card{margin:0;align-self:stretch;align-content:start;padding:8px 12px}
+.night .fleet .location-sites .directory-card button.site-card{margin:0;align-self:stretch;align-content:start;padding:8px 12px}
 .night .fleet .location-sites .location-footer{min-height:34px;padding:0 12px}
 .night .fleet .location-sites .location-footer button.branch-info-button{min-height:34px;padding:5px 0}
 @supports(grid-template-rows:subgrid){
