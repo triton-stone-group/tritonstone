@@ -8,6 +8,8 @@ export function deviceType(value, model = '') {
   const type = fold(value),
     modelName = fold(model),
     text = type + ' ' + modelName;
+  // Model family outranks a contradictory spreadsheet form factor.
+  if (/\boptiplex\b/.test(modelName)) return /\b(?:aio|all[- ]in[- ]one)\b/.test(modelName)?'All-in-one':/\b(?:micro|mff)\b/.test(modelName)?'Micro desktop':'Desktop / tower';
   if (/\bsurface\s+laptop\b/.test(modelName)) return 'Laptop';
   if (/\bsurface\s+book\b/.test(modelName)) return 'Laptop / 2-in-1';
   if (/\bsurface\s+(pro|go)\b/.test(modelName)) return 'Tablet';
