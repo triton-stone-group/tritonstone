@@ -7,7 +7,8 @@ import {financials,portfolioMetrics} from './financials.mjs?v=portfolio261228a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
 import {extractRows} from '../knowbe4/report.mjs?v=4';
-import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=photos261229d';
+import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=photos261229f';
+import {showProductPhoto} from './product-photo-render.mjs?v=1';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
 import {
@@ -804,6 +805,17 @@ for(const [key,product] of recoveredProductPhotos)equipmentReferencePhotos.set(k
 for(const [key,example] of Object.entries({"dell:optiplex micro":"dell:optiplex micro 7010","dell:optiplex aio":"dell:optiplex 5400 aio","dell:optiplex aio +":"dell:optiplex 5400 aio","microsoft:surface pro":"microsoft:surface pro 7+","microsoft:surface pro go":"microsoft:surface pro 7+","apple:macbook":"apple:macbook air 13.6-inch (a2681)"})){
  const product=equipmentReferencePhotos.get(example);
  if(product)equipmentReferencePhotos.set(key,{...product,family:true,reference:true,name:product.name+' · family example'});
+}
+// Reviewed against model-specific product listings; cached images work even when third-party hosts fail.
+const reviewedPhotoSources=[{"key":"dell:latitude 5520","url":"https://wisetekstore.com/cdn/shop/files/LATITUDE5520_11662acf-1929-4f79-81e1-c71d4e367e9f.png?v=1771499687&width=1500","source":"https://wisetekstore.com/products/dell-latitude-5520-i5-1145g7-2-60-ghz-15-6-english-keyboard"},{"key":"microsoft:surface laptop 4","url":"https://media-cdn.bnn.in.th/112526/Microsoft-Laptop4-Platinum--1-square_medium.jpg","source":"https://www.bnn.in.th/th/p/notebook/thin-light-notebook/microsoft-surface/microsoft-laptop4-13in-r5se16gb256-platinum-thailand-7ip-00022-889842742961_dxl8k0"},{"key":"microsoft:surface laptop go 3","url":"https://media.ldlc.com/r1600/ld/products/00/06/08/97/LD0006089786_0006100942.jpg","source":"https://www.ldlc.com/en/product/PB00589685.html"},{"key":"microsoft:surface laptop go 2","url":"https://smadshop.md/image/cache/product/kompyuternaya-tehnika/noutbuki/microsoft/noutbuk-microsoft-surface-laptop-go-2-intel-core-i5-1135g7-8gb-lpddr4x-128gb-platinum-750x750.jpg","source":"https://smadshop.md/kompyuternaya-tehnika/microsoft-surface-laptop-go-2-intel-core-i5-1135g-8gb-lpddr4x-128gb-plati-noutbuk-surface-laptop-go-.html"},{"key":"microsoft:surface laptop go","url":"https://www.mobileciti.com.au/media/catalog/product/m/i/microsoft-surface-laptop-go-12-5-platinum-main_2_1.jpg?height=265&image-type=image&store=mobileciti&width=265","source":"https://www.mobileciti.com.au/microsoft-surface-laptop-go-12-4-i5-256gb-8gb-21m-00016-platinum"},{"key":"microsoft:surface go 2","url":"https://cdn11.bigcommerce.com/s-je364a6h/images/stencil/1280x1280/products/238532/192125/79644152_5706373626__26729.1662749712.jpg?c=2&imbypass=on","source":"https://computerdealsdirect.com/microsoft-surface-go-2-tablet-intel-pentium-4gb-ram-64gb-ssd-10-5-touch-windows-10-pro-stz-00001/?srsltid=AfmBOooLLrtIC-weYsmFi0mWVMov0046Cl9vVzgj1K228DdjbGgaErlv"},{"key":"microsoft:surface go 3","url":"https://i5.walmartimages.com/seo/Microsoft-Surface-Go-3-10-5-Pixel-Sense-Display-10-Point-Multi-touch-Intel-Pentium-Gold-6500Y-4GB-RAM-64GB-eMMC-Platinum-Windows-11-8V6-00001_03c34a6a-6033-4619-86ac-3acca4aa3757.6639fd3f3c76aaf050af589a4728e310.jpeg","source":"https://www.ubuy.kr/en/product/416Y2BHZ6-microsoft-surface-go-3-10-5-pixel-sense-display-10-point-multi-touch-intelpentium-gold-6500y-4gb-ram-64gb-emmc-platinum-windows-11-8v6-00001"}];
+for(const {key,url,source} of reviewedPhotoSources){
+  const catalog=key.startsWith('microsoft:')?productPhotos:equipmentReferencePhotos;
+  const prior=catalog.get(key);
+  if(prior)catalog.set(key,{...prior,image:url,source:prior.source||source,photoSource:source,auditKey:key,alternates:[prior.image,...(prior.alternates||[])]});
+}
+equipmentReferencePhotos.delete('microsoft:surface pro go'); // Conflicting family names: do not guess a model.
+for(const key of ['dell:optiplex 7020','dell:optiplex 7010','dell:optiplex 3080','dell:optiplex 3020','dell:optiplex 9020']){
+  const p=equipmentReferencePhotos.get(key);if(p)equipmentReferencePhotos.set(key,{...p,chassis:true,reference:true});
 }
 async function imageCacheFallback(product){
  if(!product?.cacheKey)return '';
@@ -1718,7 +1730,8 @@ export async function mountRoster(view, signal, {
 .mdl-roster .asset-detail-summary{display:flex;align-items:flex-start;gap:14px;min-width:0}
 .mdl-roster .asset-detail-summary>div{min-width:0}
 .mdl-roster .asset-photo-source{display:block;flex:0 0 auto;background:#acc8ec;border-radius:8px;overflow:hidden;isolation:isolate}
-.mdl-roster .asset-reference-photo{display:block;width:clamp(78px,17vw,136px);aspect-ratio:4/3;object-fit:contain;mix-blend-mode:multiply}
+.mdl-roster .asset-reference-photo{display:block;width:clamp(78px,17vw,136px);aspect-ratio:4/3;object-fit:contain;mix-blend-mode:multiply;filter:brightness(1.28)}
+.mdl-roster .asset-reference-photo.photo-cutout{mix-blend-mode:normal;filter:none}
 .mdl-roster .mdl-identity{display:flex;align-items:flex-start;gap:8px}
 .mdl-roster .mdl-identity .asset-reference-photo{width:clamp(40px,6vw,62px)}
 .mdl-roster .asset-model-lookup{display:inline-block;margin-block-start:6px}
@@ -2276,7 +2289,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 .fleet .equipment-model-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(235px,100%),1fr));gap:14px}
 .fleet button.equipment-model-card{display:flex;flex-direction:column;gap:0;padding:0;overflow:hidden;border-radius:14px;border:1px solid #486b8d;background:#1c3957;color:#f2f7ff;min-width:0;box-shadow:0 6px 18px #08172733}
 .fleet .equipment-model-image{height:160px;width:100%;box-sizing:border-box;display:grid;place-items:center;background:#315b83;padding:3px;overflow:hidden;isolation:isolate}
-.fleet .equipment-model-image img{width:100%;height:100%;min-height:0;object-fit:contain;mix-blend-mode:multiply}
+.fleet .equipment-model-image img{width:100%;height:100%;min-height:0;object-fit:contain;mix-blend-mode:multiply;filter:brightness(1.28)}
+.fleet .equipment-model-image img.photo-cutout{mix-blend-mode:normal;filter:none}
+.fleet .equipment-model-image [hidden]{display:none!important}
 .fleet .equipment-photo-note{font-size:11px;color:#d5e5f2}
 .fleet .equipment-photo-fallback{color:#d6e8f9;font-size:13px;text-align:center;font-weight:650;padding:12px}
 .fleet .equipment-model-info{display:flex;flex:1;flex-direction:column;gap:8px;padding:14px;width:100%;box-sizing:border-box;min-width:0}
@@ -3029,18 +3044,17 @@ body:has(.life-report) .life-report .life-scale i{display:none}
             b.type='button';
             b.setAttribute('aria-label',group.name+' · '+group.items.length+' devices; view assigned devices');
             const stage=add(b,'div','','equipment-model-image');
-            const fallback=add(stage,'span',group.name==='Model not recorded'?'Model not recorded':group.modelConflict?'Model identification needs review':'Product image unavailable','equipment-photo-fallback');
+            const fallback=add(stage,'span',group.name==='Model not recorded'?'Model not recorded':group.modelConflict||/surface pro go/i.test(group.name)?'Exact model needed':'Product image unavailable','equipment-photo-fallback');
             if(group.product){
               const img=add(stage,'img');img.alt=group.product.name;img.title=group.product.reference?'Reference product photo · configuration may vary':group.product.name;img.loading='lazy';img.referrerPolicy='no-referrer';
-              const alternates=[...(group.product.alternates||[])];
               fallback.hidden=true;
-              let cacheTried=false;img.onerror=async()=>{if(alternates.length){img.src=alternates.shift();return}if(!cacheTried){cacheTried=true;const cached=await imageCacheFallback(group.product);if(cached&&img.isConnected){img.src=cached;return}}img.remove();fallback.hidden=false};
-              img.src=group.product.image;
+              showProductPhoto(img,group.product,()=>{img.hidden=true;fallback.hidden=false;});
             }
             const text=add(b,'div','','equipment-model-info');
             add(text,'small',group.manufacturer);
             add(text,'h4',group.name);
             if(group.modelConflict)add(text,'small',group.product?.identifierReference?'Photo follows model number; entered name differs':'Name and model identifier disagree','equipment-photo-note');
+            else if(group.product?.chassis)add(text,'small','Chassis example · exact form factor not recorded','equipment-photo-note');
             else if(group.product?.family)add(text,'small','Family example · exact model not recorded','equipment-photo-note');
             else if(group.product?.reference)add(text,'small','Model reference · configuration may vary','equipment-photo-note');
             const count=add(text,'div','','equipment-model-total');add(count,'strong',group.items.length.toLocaleString());add(count,'span','devices');
@@ -3391,8 +3405,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const photo = node('img','','asset-reference-photo');
     photo.alt = product.name;
     photo.loading = 'lazy';
-    photo.addEventListener('error',()=>link.remove(),{once:true});
-    photo.src = product.image;
+    showProductPhoto(photo,product,()=>link.remove());
     link.append(photo);
     return link;
   }
