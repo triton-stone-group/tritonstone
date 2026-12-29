@@ -1689,19 +1689,38 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 .night .fleet .fleet-dashboard-grid .tech-kpi-detail{font-size:12px;margin:0 0 18px;line-height:1.4}
 .night .fleet .fleet-dashboard-grid .tech-coverage-label{font-size:12px;margin-top:auto;gap:8px}
 .night .fleet .fleet-dashboard-grid .tech-coverage-track{height:7px;margin-top:8px}
-.night .fleet .fleet-dashboard-grid .metric-art{position:absolute;top:60px;right:22px;width:95px;height:70px;display:grid;place-items:center;color:var(--kpi-accent);pointer-events:none;filter:drop-shadow(0 0 12px color-mix(in srgb,var(--kpi-accent) 38%,transparent))}
-.night .fleet .fleet-dashboard-grid .metric-emblem{position:relative;display:grid;place-items:center;width:64px;height:64px;border:2px solid currentColor;border-radius:50%;background:linear-gradient(145deg,color-mix(in srgb,var(--kpi-accent) 30%,#1b3456),#173454);box-shadow:inset 0 0 0 5px #ffffff0e,0 6px 0 #102841}
-.night .fleet .fleet-dashboard-grid .metric-art-investment .metric-emblem{transform:rotate(-9deg)}
-.night .fleet .fleet-dashboard-grid .metric-art-investment .metric-emblem span{font-size:37px;font-weight:900;line-height:1}
-.night .fleet .fleet-dashboard-grid .metric-art-age .metric-emblem::before{content:'';position:absolute;inset:6px;border:1px dashed currentColor;border-radius:50%;opacity:.75}
-.night .fleet .fleet-dashboard-grid .metric-art-age .metric-emblem i{position:absolute;left:calc(50% - 1.5px);bottom:50%;width:3px;height:19px;background:currentColor;border-radius:3px;transform-origin:50% 100%}
-.night .fleet .fleet-dashboard-grid .metric-art-age .clock-minute{transform:rotate(55deg);height:23px}
-.night .fleet .fleet-dashboard-grid .metric-art-age .clock-hour{transform:rotate(-55deg);height:15px}
-.night .fleet .fleet-dashboard-grid .metric-art-documents .metric-emblem{border-radius:10px;width:49px;height:62px;transform:rotate(8deg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;box-shadow:-7px 5px 0 #19395a,-8px 6px 0 currentColor}
-.night .fleet .fleet-dashboard-grid .metric-art-documents .metric-emblem i{width:24px;height:2px;background:currentColor;border-radius:2px}
+/* Layered, high-contrast decorative art. No dashboard values or layout behavior are changed. */
+.night .fleet .fleet-dashboard-grid .metric-art{position:absolute;top:44px;right:16px;width:150px;height:82px;display:grid;place-items:center;color:var(--kpi-accent);pointer-events:none;isolation:isolate;filter:drop-shadow(0 0 10px color-mix(in srgb,var(--kpi-accent) 24%,transparent))}
+.night .fleet .fleet-dashboard-grid .metric-art::before{content:'';position:absolute;inset:6px 0 3px;border-radius:50%;background:radial-gradient(ellipse,color-mix(in srgb,var(--kpi-accent) 25%,transparent),transparent 70%);z-index:-2}
+.night .fleet .fleet-dashboard-grid .metric-orbit{position:absolute;inset:12px 4px 7px;border:1px solid color-mix(in srgb,var(--kpi-accent) 70%,transparent);border-radius:50%;transform:rotate(-16deg);box-shadow:0 0 8px color-mix(in srgb,var(--kpi-accent) 30%,transparent),inset 0 0 12px color-mix(in srgb,var(--kpi-accent) 8%,transparent);z-index:-1}
+.night .fleet .fleet-dashboard-grid .metric-orbit::before,.night .fleet .fleet-dashboard-grid .metric-orbit::after{content:'';position:absolute;width:5px;height:5px;border-radius:50%;background:#e9ffff;box-shadow:0 0 9px 2px var(--kpi-accent)}
+.night .fleet .fleet-dashboard-grid .metric-orbit::before{top:7px;right:22px}
+.night .fleet .fleet-dashboard-grid .metric-orbit::after{bottom:2px;left:30px}
+.night .fleet .fleet-dashboard-grid .metric-platform{position:absolute;bottom:1px;right:12px;width:118px;height:23px;border-radius:50%;background:radial-gradient(ellipse,color-mix(in srgb,var(--kpi-accent) 36%,#162c4a),#102c4a 62%);border:1.5px solid var(--kpi-accent);box-shadow:0 4px 0 #112b48,0 6px 0 color-mix(in srgb,var(--kpi-accent) 55%,#102843),0 0 13px color-mix(in srgb,var(--kpi-accent) 28%,transparent);z-index:-1}
+.night .fleet .fleet-dashboard-grid .metric-emblem{position:relative;display:grid;place-items:center;box-sizing:border-box;width:70px;height:70px;border:2px solid currentColor;border-radius:50%;background:linear-gradient(145deg,color-mix(in srgb,var(--kpi-accent) 63%,#1e3e69) 0%,#254b86 40%,#132b52 85%);box-shadow:inset 0 0 0 4px #e1f7ff20,inset 0 -9px 18px #071e3e7a,3px 5px 0 #12334f,4px 6px 0 currentColor,0 0 18px color-mix(in srgb,var(--kpi-accent) 44%,transparent);z-index:1}
+.night .fleet .fleet-dashboard-grid .metric-art-investment .metric-emblem{justify-self:end;margin-right:28px;transform:rotate(-13deg) scaleX(.92);border-color:#7ceaff}
+.night .fleet .fleet-dashboard-grid .metric-art-investment .metric-emblem::before{content:'';position:absolute;inset:5px;border:1px dashed #c1f8ff;border-radius:50%;opacity:.75}
+.night .fleet .fleet-dashboard-grid .metric-art-investment .metric-emblem span{font-size:41px;font-weight:950;line-height:1;color:#b5f7ff;text-shadow:1px 2px #0b4881,0 0 12px #45e8ff}
+.night .fleet .fleet-dashboard-grid .metric-art-investment .metric-stack{position:absolute;bottom:15px;left:13px;width:53px;height:36px;transform:rotate(-6deg);z-index:0}
+.night .fleet .fleet-dashboard-grid .metric-art-investment .metric-stack i{position:absolute;left:0;width:53px;height:21px;border-radius:50%;border:1.5px solid #6ee7ff;background:linear-gradient(145deg,#57deff,#2364c9 67%,#1d4387);box-shadow:0 4px 0 #1b4e87,0 5px 0 #6ee7ff}
+.night .fleet .fleet-dashboard-grid .metric-art-investment .metric-stack i:nth-child(1){bottom:0}
+.night .fleet .fleet-dashboard-grid .metric-art-investment .metric-stack i:nth-child(2){bottom:8px}
+.night .fleet .fleet-dashboard-grid .metric-art-investment .metric-stack i:nth-child(3){bottom:16px}
+.night .fleet .fleet-dashboard-grid .metric-art-age .metric-emblem{width:74px;height:74px;transform:rotate(-10deg) scaleX(.96);background:radial-gradient(circle at 42% 30%,#a29aff55,#1b305e 48%,#12264b 68%);border-color:#dccaff}
+.night .fleet .fleet-dashboard-grid .metric-art-age .metric-emblem::before{content:'';position:absolute;inset:5px;border-radius:50%;background:repeating-conic-gradient(from 0deg,#d8cbff 0deg 2deg,transparent 2deg 30deg);mask-image:radial-gradient(circle,transparent 60%,#000 62%)}
+.night .fleet .fleet-dashboard-grid .metric-art-age .metric-emblem::after{content:'';position:absolute;width:7px;height:7px;border-radius:50%;background:#e6ddff;box-shadow:0 0 8px #c5afff}
+.night .fleet .fleet-dashboard-grid .metric-art-age .metric-emblem i{position:absolute;left:calc(50% - 2px);bottom:50%;width:4px;background:#e4d6ff;border-radius:3px;transform-origin:50% 100%;box-shadow:0 0 7px #b59bff}
+.night .fleet .fleet-dashboard-grid .metric-art-age .clock-minute{transform:rotate(63deg);height:25px}
+.night .fleet .fleet-dashboard-grid .metric-art-age .clock-hour{transform:rotate(-48deg);height:17px}
+.night .fleet .fleet-dashboard-grid .metric-art-age .metric-orbit{transform:rotate(18deg);inset:7px 2px 8px}
+.night .fleet .fleet-dashboard-grid .metric-art-documents .metric-emblem{border-radius:9px;width:57px;height:69px;transform:rotate(11deg);display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;padding:8px;background:linear-gradient(155deg,#ce985755,#614c46 45%,#253c58 90%);border-color:#ffe2aa;box-shadow:-6px 3px 0 #a67445,-7px 4px 0 #ffe0a0,-12px 6px 0 #735a4c,-13px 7px 0 #e6b96c,inset 0 0 12px #ffbd6352,0 0 17px #ffc87955}
+.night .fleet .fleet-dashboard-grid .metric-art-documents .metric-emblem::before{content:'';position:absolute;right:-1px;top:-1px;width:15px;height:15px;background:linear-gradient(225deg,#172f4c 49%,#ffdc98 50%,#a97945 65%);border-radius:0 8px 0 3px}
+.night .fleet .fleet-dashboard-grid .metric-art-documents .metric-emblem i{width:28px;height:3px;background:#ffe0a0;border-radius:2px;box-shadow:0 0 5px #ffc879}
+.night .fleet .fleet-dashboard-grid .metric-alert{position:absolute;right:21px;bottom:10px;width:29px;height:29px;display:grid;place-items:center;font-size:19px;font-weight:950;line-height:1;border-radius:8px;transform:rotate(-9deg);color:#172a46;background:linear-gradient(150deg,#fff0bc,#ffb95e);border:1px solid #fff2d0;box-shadow:2px 3px 0 #b57540,0 0 13px #ffc879;z-index:2}
+@media(prefers-reduced-motion:no-preference){.night .fleet .fleet-dashboard-grid .metric-art:hover{filter:drop-shadow(0 0 15px var(--kpi-accent))}}
 @container(max-width:960px){.night .fleet .fleet-dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.night .fleet .fleet-dashboard-grid>.makers{grid-column:auto}.night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:clamp(28px,4.4cqw,43px)}}
 @container(max-width:680px){.night .fleet .fleet-dashboard-grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(296px,1fr)}.night .fleet .fleet-dashboard-grid>.core,.night .fleet .fleet-dashboard-grid>article,.night .fleet .fleet-dashboard-grid>.tech-kpi{padding:18px}.night .fleet .fleet-dashboard-grid .column{font-size:11px}.night .fleet .fleet-dashboard-grid .manufacturer-body{grid-template-columns:minmax(76px,.8fr) minmax(0,1.5fr)}.night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:36px}}
-@container(max-width:350px){.night .fleet .fleet-dashboard-grid .manufacturer-body{gap:8px;grid-template-columns:minmax(60px,.6fr) minmax(0,1.6fr)}.night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:30px}.night .fleet .fleet-dashboard-grid .metric-art{right:12px;top:72px}}
+@container(max-width:350px){.night .fleet .fleet-dashboard-grid .manufacturer-body{gap:8px;grid-template-columns:minmax(60px,.6fr) minmax(0,1.6fr)}.night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:30px}.night .fleet .fleet-dashboard-grid .metric-art{right:8px;top:44px;width:132px;transform:scale(.86);transform-origin:right top}}
 `;
   const base=2027;
   let lifeStart=base,lifeMode='Planned replacements',lifeGroup='category',lifeExpanded=false;
@@ -2170,10 +2189,19 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           add(b,'span',label,'dash-title tech-kpi-label');
           const graphic=add(b,'span','','metric-art metric-art-'+icon);
           graphic.setAttribute('aria-hidden','true');
+          add(graphic,'span','','metric-orbit');
+          add(graphic,'span','','metric-platform');
+          if(icon==='investment'){
+            const stack=add(graphic,'span','','metric-stack');
+            for(let i=0;i<3;i++)add(stack,'i');
+          }
           const emblem=add(graphic,'span','','metric-emblem');
           if(icon==='investment')add(emblem,'span','$');
           else if(icon==='age'){add(emblem,'i','','clock-hour');add(emblem,'i','','clock-minute');}
-          else{add(emblem,'i');add(emblem,'i');add(emblem,'i');}
+          else{
+            add(emblem,'i');add(emblem,'i');add(emblem,'i');
+            add(graphic,'span','!','metric-alert');
+          }
           add(b,'strong',value,'tech-kpi-value');
           add(b,'small',detail,'tech-kpi-detail');
           const coverageRow=add(b,'span','','tech-coverage-label');
