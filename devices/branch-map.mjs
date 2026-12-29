@@ -84,8 +84,8 @@ export function mountBranchMap(host,entries,{node,onSelect,tileUrl='https://tile
   chooser.append(new Option('Select a location',''),...mapped.map((e,i)=>new Option(e.branch.branchName+' ('+(e.branch.code||'location')+') · '+e.count+' assets',String(i))));
   header.append(node('h3','United States locations'),chooser,minus,plus,reset);
   viewport.tabIndex=0;viewport.setAttribute('aria-label','Interactive location map. Arrow keys pan; plus and minus zoom.');
-  const layer=node('div','','branch-map-layer'),pins=node('div','','branch-map-pins');
-  viewport.append(layer,pins);
+  const layer=node('div','','branch-map-layer'),pins=node('div','','branch-map-pins'),tip=node('div','','branch-map-tooltip');
+  tip.hidden=true;tip.setAttribute('role','tooltip');viewport.append(layer,pins,tip);
   const credit=node('a','© OpenStreetMap contributors','branch-map-credit');credit.href='https://www.openstreetmap.org/copyright';credit.target='_blank';credit.rel='noopener';viewport.append(credit);
   const report=node('a','Report map issue');report.href='https://www.openstreetmap.org/fixthemap';report.target='_blank';report.rel='noopener';status.append(node('span',mapped.length+' mapped · '+(entries.length-mapped.length)+' without coordinates · Nearby labels may be offset for readability; lines show their map position. City-center pins are approximate. '),report);
   section.append(header,viewport,info,status);host.append(section);
@@ -95,7 +95,7 @@ export function mountBranchMap(host,entries,{node,onSelect,tileUrl='https://tile
     const w=viewport.clientWidth,h=viewport.clientHeight;if(!w||!h)return;
     const n=2**z,size=n*256;center[0]=Math.max(0,Math.min(size,center[0]));center[1]=Math.max(0,Math.min(size,center[1]));
     const left=center[0]-w/2,top=center[1]-h/2;
-    layer.replaceChildren();pins.replaceChildren();
+    tip.hidden=true;layer.replaceChildren();pins.replaceChildren();
     for(let ix=Math.floor(left/256);ix<=Math.floor((left+w)/256);ix++)for(let iy=Math.floor(top/256);iy<=Math.floor((top+h)/256);iy++){
       if(ix<0||ix>=n||iy<0||iy>=n)continue;
       const img=node('img');img.alt='';img.draggable=false;img.referrerPolicy='origin';img.src=tileUrl.replace('{z}',z).replace('{x}',ix).replace('{y}',iy);
@@ -115,17 +115,21 @@ export function mountBranchMap(host,entries,{node,onSelect,tileUrl='https://tile
     for(const {x,y,i,e,label} of arranged){
       const b=node('button',label,'branch-map-pin');b.type='button';
       b.style.left=x+'px';b.style.top=y+'px';
-      b.title=e.branch.branchName+' ('+e.count+' assets)';
-      b.setAttribute('aria-label',b.title+' · '+label);b.onclick=()=>select(i);pins.append(b);
+      const description=e.branch.branchName+' · '+e.count+' '+(e.count===1?'asset':'assets');
+      b.title=description;b.setAttribute('aria-label',description+(e.branch.branchName===label?'':' · '+label));b.setAttribute('aria-pressed',String(selected===i));
+      const show=()=>{tip.textContent=description;tip.hidden=false;const half=tip.offsetWidth/2+6;tip.style.left=Math.max(half,Math.min(w-half,x))+'px';tip.style.top=(y<60?y+21:y-21)+'px';tip.classList.toggle('below',y<60);};
+      const hide=()=>{tip.hidden=true;};b.addEventListener('pointerenter',show);b.addEventListener('pointerleave',hide);b.addEventListener('focus',show);b.addEventListener('blur',hide);
+      b.onclick=()=>select(i);pins.append(b);
     }
     plus.disabled=z>=15;minus.disabled=z<=2;
   }
   function zoom(next){overview=false;const value=Math.max(2,Math.min(15,next)),scale=2**(value-z);center=center.map(v=>v*scale);z=value;draw();}
   function select(i){
     const e=mapped[i];if(!e)return;selected=i;chooser.value=String(i);
-    overview=false;z=e.point.approx?10:13;center=project(e.point.lat,e.point.lon,z);draw();
-    const b=node('button','Branch details & equipment');b.type='button';b.onclick=()=>onSelect(e);
-    info.replaceChildren(node('strong',e.branch.branchName+' · '+e.count+' assets'),node('span',[e.branch.values.City,e.branch.values.State].filter(Boolean).join(', ')+(e.point.approx?' · Approximate city-center pin':'')),b);
+    tip.hidden=true;draw();
+    const b=node('button','Go to location card');b.type='button';b.onclick=()=>onSelect(e);
+    info.replaceChildren(node('strong',e.branch.branchName+' · '+e.count+' '+(e.count===1?'asset':'assets')),node('span','Choose View equipment or Details on the highlighted card.'),b);
+    onSelect(e);
   }
   plus.onclick=()=>zoom(z+1);minus.onclick=()=>zoom(z-1);
   reset.onclick=()=>{fit();chooser.value='';selected=null;info.replaceChildren();draw()};
