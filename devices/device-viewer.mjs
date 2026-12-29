@@ -19,9 +19,9 @@ export function deviceViewer(product, model, documentation) {
   let current=0, start;
   function show(index){
     current=(index+angles.length)%angles.length;
-    const [label,url]=angles[current];
-    const sources=[url,...(index===0?(product.alternates||[]):[])];photo.hidden=false;fallback.hidden=true;
-    photo.onerror=()=>{sources.shift();if(sources.length)photo.src=sources[0];else {photo.hidden=true;fallback.hidden=false;}};
+    const angleIndex=current,[label,url]=angles[current];
+    const sources=[url,...(angleIndex===0?(product.alternates||[]):[])];photo.hidden=false;fallback.hidden=true;
+    let cacheTried=false;photo.onerror=async()=>{if(current!==angleIndex)return;sources.shift();if(sources.length){photo.src=sources[0];return}if(!cacheTried&&angleIndex===0&&product.cacheKey){cacheTried=true;try{const cached=(await import('./product-photo-cache.mjs?v=photos261229')).cachedProductPhotos.get(product.cacheKey);if(cached&&current===angleIndex){photo.src=cached;return}}catch{}}if(current===angleIndex){photo.hidden=true;fallback.hidden=false;}};
     photo.alt=model+' · '+label;photo.src=sources[0];
   }
   if(angles.length>1){
@@ -63,7 +63,7 @@ export function deviceViewer(product, model, documentation) {
   specs.rel='noopener noreferrer';
   specs.textContent='Product specs & support';
   viewer.append(specs);
-  if(product.reference||/colors\./i.test(product.image)){const note=document.createElement('small');note.textContent='Model reference photo · actual unit may vary';viewer.append(note);}
+  if(product.reference||/colors\./i.test(product.image)){const note=document.createElement('small');note.textContent=product.identifierReference?'Photo follows recorded model number; entered name differs':product.family?'Family example · exact model not recorded':'Model reference photo · actual unit may vary';viewer.append(note);}
   show(0);
   return viewer;
 }
