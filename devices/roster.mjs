@@ -2075,6 +2075,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 .night .fleet .fleet-dashboard-grid .maker small{font-size:10px;white-space:nowrap}
 .night .fleet .fleet-dashboard-grid>.tech-kpi{display:flex;flex-direction:column;align-items:stretch;text-align:left;background:radial-gradient(ellipse at 88% 25%,color-mix(in srgb,var(--kpi-accent) 17%,transparent),transparent 60%),linear-gradient(145deg,#233f61,#172f4c);gap:0}
 .night .fleet .fleet-dashboard-grid>.tech-kpi::before{content:'';position:absolute;inset:0 18px auto;height:2px;background:linear-gradient(90deg,transparent,var(--kpi-accent),transparent);opacity:.75;pointer-events:none}
+.night .fleet .fleet-dashboard-grid .dashboard-chart-loading{display:grid;place-items:center;min-height:190px;border:1px dashed #577595;border-radius:12px;color:#c6dcf1;font-size:14px;text-align:center}
+.night .fleet .fleet-dashboard-grid button[aria-busy="true"]:disabled,.night .fleet .fleet-dashboard-grid button.tech-kpi:disabled,.night .fleet .fleet-dashboard-grid button.core:disabled{opacity:1;cursor:default;transform:none}
+.night .fleet .fleet-dashboard-grid .tech-kpi[aria-busy="true"] .tech-kpi-value{font-size:clamp(24px,2.5cqw,34px);color:#c6dcf1}
 .night .fleet .fleet-dashboard-grid>.tech-kpi:hover{border-color:var(--kpi-accent);box-shadow:0 0 20px color-mix(in srgb,var(--kpi-accent) 20%,transparent)}
 .night .fleet .fleet-dashboard-grid .tech-kpi-label{min-height:0;font-size:17px}
 .night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:clamp(28px,3.15cqw,43px);font-weight:850;line-height:1.1;margin:72px 0 8px;position:relative;z-index:1;overflow-wrap:normal;word-break:normal}
@@ -2741,17 +2744,25 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(section==='Dashboard'){
       cards.remove();
       const row=add(root,'div','','command tech-command fleet-dashboard-grid');
+      const inventoryVisible=records.length>0;
+      const waiting=loading||preview;
+      const inventoryMessage=waiting?'Loading inventory…':'Inventory unavailable';
       const hero=button(row,'',()=>go(4),'core');
+      hero.disabled=!inventoryVisible;
+      hero.setAttribute('aria-busy',String(waiting));
       add(hero,'span','Total Equipment','dash-title');
-      add(hero,'strong',records.length.toLocaleString());
-      add(hero,'span',locationSummary,'caption');
+      add(hero,'strong',inventoryVisible?records.length.toLocaleString():'—');
+      add(hero,'span',inventoryVisible?locationSummary:inventoryMessage,'caption');
       const tower=add(hero,'span','','server');
       tower.setAttribute('aria-hidden','true');
       for(let i=0;i<4;i++)add(tower,'i').style.bottom=(i*17)+'px';
       add(hero,'span','Browse assets','pill');
       const mix=add(row,'article','','mix');
       add(mix,'h2','Asset Classification','dash-title');
+      mix.setAttribute('aria-busy',String(waiting));
+      if(!inventoryVisible)add(mix,'div',inventoryMessage,'dashboard-chart-loading');
       const columns=add(mix,'div','','columns');
+      columns.hidden=!inventoryVisible;
       const peak=types[0]?.[1]||1;
       for(const [k,n] of types){
         const b=button(columns,'',()=>exploreBy('category',k),'column');
@@ -2764,29 +2775,36 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       }
       const brandsBox=add(row,'article','','makers');
       add(brandsBox,'h2','Manufacturers','dash-title');
-      renderDistributionPie(brandsBox,'manufacturer',brands);
-      // Only the Financials-authorized account sees verified purchase metrics.
-      if(admin&&!demo&&!preview&&!loading&&ready&&records.length){
-        const m=portfolioMetrics(records,purchaseRows||[],estimate);
-        const sourceReady=purchaseRows!==null;
-        const age=m.age===null?'Unavailable':m.age.toFixed(1)+' yrs';
+      brandsBox.setAttribute('aria-busy',String(waiting));
+      if(inventoryVisible)renderDistributionPie(brandsBox,'manufacturer',brands);
+      else add(brandsBox,'div',inventoryMessage,'dashboard-chart-loading');
+      // Only the Financials-authorized account sees these cards; retain the
+      // layout through refreshes without displaying incomplete purchase totals.
+      if(admin&&!demo){
+        const sourceReady=!preview&&!loading&&ready&&inventoryVisible&&purchaseRows!==null;
+        const purchaseMessage=waiting?'Loading purchase records…':'Purchase records unavailable';
+        const placeholder=waiting?'Loading…':'Unavailable';
+        const m=sourceReady?portfolioMetrics(records,purchaseRows,estimate):{total:0,paid:[],dated:[],investment:null,age:null};
+        const age=sourceReady?(m.age===null?'Unavailable':m.age.toFixed(1)+' yrs'):placeholder;
         // Valid invoice dates are a subset of reconciled invoice prices; the remainder needs review.
-        const dated=new Set(m.dated),gaps=records.filter(r=>!dated.has(r));
+        const dated=new Set(m.dated),gaps=sourceReady?records.filter(r=>!dated.has(r)):[];
         const metrics=[
-          {label:m.paid.length===m.total?'Total Equipment Investment':'Verified Equipment Investment',
-            value:m.investment===null?'Unavailable':money(m.investment),note:m.paid.length+' of '+m.total+' devices priced',
+          {label:sourceReady&&m.paid.length===m.total?'Total Equipment Investment':'Verified Equipment Investment',
+            value:sourceReady?(m.investment===null?'Unavailable':money(m.investment)):placeholder,note:m.paid.length+' of '+m.total+' devices priced',
             coverage:m.paid.length,detail:'Reconciled original invoice cost',accent:'#54d8ff',icon:'investment',open:()=>go(6)},
           {label:'Average Equipment Age',value:age,note:m.dated.length+' of '+m.total+' devices dated',
             coverage:m.dated.length,detail:'Age measured from verified invoice dates',accent:'#b7a8ff',icon:'age',
             open:()=>m.dated.length?drill('Equipment age · verified invoice dates',m.dated):go(6)},
-          {label:'Purchase Documentation Gaps',value:sourceReady?gaps.length.toLocaleString():'Unavailable',
+          {label:'Purchase Documentation Gaps',value:sourceReady?gaps.length.toLocaleString():placeholder,
             note:sourceReady?gaps.length+' of '+m.total+' devices need review':'Purchase records unavailable',
             coverage:sourceReady?gaps.length:null,detail:'Missing verified invoice cost or valid date',accent:sourceReady&&!gaps.length?'#68e3bb':'#ffc879',icon:'documents',
             open:()=>sourceReady?drill('Purchase documentation gaps',gaps):go(6)}
         ];
         for(const {label,value,note,coverage,detail,accent,icon,open} of metrics){
           const b=button(row,'',open,'tech-kpi');
-          const percent=sourceReady&&coverage!==null?100*coverage/m.total:null;
+          b.disabled=!sourceReady;
+          b.setAttribute('aria-busy',String(waiting));
+          const percent=sourceReady&&coverage!==null&&m.total?100*coverage/m.total:null;
           b.style.setProperty('--kpi-accent',accent);
           add(b,'span',label,'dash-title tech-kpi-label');
           const graphic=add(b,'span','','metric-art metric-art-'+icon);
@@ -2807,11 +2825,11 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           add(b,'strong',value,'tech-kpi-value');
           add(b,'small',detail,'tech-kpi-detail');
           const coverageRow=add(b,'span','','tech-coverage-label');
-          add(coverageRow,'span',sourceReady?note:'Purchase records unavailable');add(coverageRow,'b',percent===null?'—':percent.toFixed(1)+'%');
+          add(coverageRow,'span',sourceReady?note:purchaseMessage);add(coverageRow,'b',percent===null?'—':percent.toFixed(1)+'%');
           const track=add(b,'span','','tech-coverage-track');
           const fill=add(track,'i');fill.style.width=(percent??0)+'%';
           track.setAttribute('aria-hidden','true');
-          b.setAttribute('aria-label',label+' '+value+' · '+detail+' · '+(sourceReady?note:'Purchase records unavailable')+(percent===null?'':' ('+percent.toFixed(1)+'%)'));
+          b.setAttribute('aria-label',label+' '+value+' · '+detail+' · '+(sourceReady?note:purchaseMessage)+(percent===null?'':' ('+percent.toFixed(1)+'%)'));
         }
       }
       return;
@@ -3103,6 +3121,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     status.textContent=results?(scope&&!searching?scope.title+' · ':'')+visible.length+' matching assets':'';
     if(loading&&!records.length){
       status.textContent=searching?'Search ready. Matches will appear as inventory arrives.':'';
+      if(section==='Dashboard'&&!overview.hidden){dashboard();return}
       const welcome=node('div','','first-inventory');
       for(const name of ['Equipment','Manufacturers','Locations']){
         const block=node('div');block.append(node('strong',name),node('i'),node('i'),node('i'));welcome.append(block);
@@ -3808,6 +3827,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const savedTime=primaryAt;
     let received=false;
     freshness.textContent=records.length?'Checking for updates…':'Connecting to the inventory workbook…';
+    if(section==='Dashboard'&&mode==='overview'&&!search.value.trim())draw();
     try {
       const warm=!savedTime&&!interactive&&takeWarm(owner);
       const tokenRead=Promise.resolve().then(()=>getToken(interactive));
@@ -3865,7 +3885,11 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       status.textContent='Unable to complete this request. Please try again.';
     } finally {
       loading=false;refresh.disabled=false;
-      if(!demo&&!records.length)overview.replaceChildren(node('p','Check Sources & specifications or refresh inventory.'));
+      if(!signal.aborted&&section==='Dashboard'&&mode==='overview'&&!search.value.trim()){
+        const message=status.textContent;
+        draw();
+        if(message)status.textContent=message;
+      }else if(!demo&&!records.length)overview.replaceChildren(node('p','Check Sources & specifications or refresh inventory.'));
     }
   }
   refresh.onclick = () => load();
