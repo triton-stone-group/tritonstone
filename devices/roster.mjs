@@ -489,8 +489,9 @@ const equipmentReferencePhotos=new Map([
     "dell:pro 16",
     {
       "name": "Dell Pro 16",
-      "image": "https://www.pc-canada.com/dd2/img/item/A-1500x1500/8749179-6.jpg",
-      "source": "https://www.pc-canada.com/item/dell-pro-16-pc16250-16-notebook/c8g51",
+      "image": "https://static-media.laptopoutlet.co.uk/catalog/product/7/6/7685174e2097d61852be82bda9314c74.jpg?height=650",
+      "source": "https://www.laptopoutlet.co.uk/dell-pro-pc16250-laptop-intel-jy4fk.html",
+      "alternates": ["https://ardes.bg/uploads/original/dell-pro-16-pc16250-636758.jpg","https://images.tcdn.com.br/img/img_prod/740836/notebook_dell_pro_16_pc16250_i7_150u_16gb_ssd_512gb_tela_16_windows_11_pro_25029_2_db6eb4b968a57d32c0853e59e6908ef1.jpg"],
       "reference": true
     }
   ],
@@ -2859,9 +2860,11 @@ body:has(.life-report) .life-report .life-scale i{display:none}
             const stage=add(b,'div','','equipment-model-image');
             const fallback=add(stage,'span',group.modelConflict?'Model ID conflicts — review needed':'Photo not verified','equipment-photo-fallback');
             if(group.product){
-              const img=add(stage,'img');img.alt=group.product.name;img.title=group.product.reference?'Reference product photo · configuration may vary':group.product.name;img.loading='lazy';img.referrerPolicy='no-referrer';img.src=group.product.image;
+              const img=add(stage,'img');img.alt=group.product.name;img.title=group.product.reference?'Reference product photo · configuration may vary':group.product.name;img.loading='lazy';img.referrerPolicy='no-referrer';
+              const alternates=[...(group.product.alternates||[])];
               fallback.hidden=true;
-              img.onerror=()=>{img.remove();fallback.hidden=false};
+              img.onerror=()=>{if(alternates.length){img.src=alternates.shift();return}img.remove();fallback.hidden=false};
+              img.src=group.product.image;
             }
             const text=add(b,'div','','equipment-model-info');
             add(text,'small',group.manufacturer);
