@@ -1726,7 +1726,20 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 .fleet .fleet-distribution-card,.fleet .fleet-dashboard-grid>.makers{display:flex;flex-direction:column;min-width:0}
 .fleet .fleet-distribution{position:relative;display:grid;place-items:center;flex:1;min-height:0;min-width:0}
 .fleet .fleet-pie-svg{display:block;width:min(100%,320px);height:auto;aspect-ratio:1;overflow:visible;filter:drop-shadow(0 7px 13px #06172c55)}
-.fleet .fleet-dashboard-grid .fleet-pie-svg{width:min(100%,232px);max-height:100%}
+.fleet .fleet-dashboard-grid .fleet-pie-svg{width:min(100%,300px);max-height:none}
+.night .fleet .fleet-dashboard-grid>.makers{min-height:365px}
+.fleet .fleet-pie-svg{width:min(100%,410px)}
+.fleet .fleet-distribution-card,.fleet .fleet-dashboard-grid>.makers{container-type:inline-size}
+.fleet .fleet-distribution.has-magnifier{min-height:min-content;grid-template-columns:minmax(0,1fr) minmax(90px,116px);gap:10px;align-items:center}
+.fleet .fleet-pie-detail{display:grid;align-content:center;gap:4px;width:100%;min-width:0}
+.fleet .fleet-pie-detail-label{font-size:10px;font-weight:750;color:inherit;opacity:.75;text-align:center;line-height:1.2}
+.fleet .fleet-pie-detail button.fleet-pie-detail-item{display:grid;grid-template-columns:19px minmax(0,1fr) auto;align-items:center;gap:4px;width:100%;min-width:0;min-height:35px;padding:5px 5px;border:1px solid color-mix(in srgb,var(--slice-color) 48%,transparent);border-radius:7px;background:color-mix(in srgb,var(--slice-color) 12%,#142b45);color:#f4f8ff;box-shadow:none;text-align:left;font-size:10px;line-height:1.15;overflow-wrap:anywhere}
+.fleet .fleet-pie-detail button.fleet-pie-detail-item:is(:hover,:focus-visible){border-color:var(--slice-color);background:color-mix(in srgb,var(--slice-color) 25%,#142b45);transform:none}
+.fleet .fleet-pie-detail-item .fleet-pie-mini-icon{width:19px;height:19px;color:var(--slice-color)}
+.fleet .fleet-pie-detail-item b{font-size:15px;line-height:1;color:var(--slice-color);font-variant-numeric:tabular-nums}
+.fleet .fleet-pie-icon{color:#0a2037;pointer-events:none}
+@container(max-width:365px){.fleet .fleet-distribution.has-magnifier{grid-template-columns:minmax(0,1fr);gap:6px}.fleet .fleet-pie-detail{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}.fleet .fleet-pie-detail-label{grid-column:1/-1}.fleet .fleet-pie-detail button.fleet-pie-detail-item{min-height:42px;font-size:11px}.fleet .fleet-dashboard-grid .fleet-pie-svg{width:min(100%,300px)}}
+
 .fleet .fleet-pie-slice{cursor:pointer;stroke:#183451;stroke-width:.65;stroke-linejoin:round;outline:none}
 .fleet .fleet-pie-slice:is(:hover,:focus-visible,.is-pie-active){filter:brightness(1.12);stroke:#eefaff;stroke-width:1.4}
 .fleet .fleet-pie-percent{fill:#091c33;font:850 19px system-ui;text-anchor:middle;dominant-baseline:central;pointer-events:none;user-select:none}
@@ -2044,6 +2057,48 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const tipName=add(tooltip,'span');
       const tipPercent=add(tooltip,'small');
       const brandColors=[...colors,'#29a9b9','#e1d26e','#ef777c','#8bc5fb','#ad8ad8'];
+      // Compact device pictograms, not model-specific photos or an implied device count.
+      const deviceIconKind=label=>{
+        const name=String(label).toLowerCase();
+        if(/apple|ipad|iphone/.test(name))return 'mobile';
+        if(/phone|samsung/.test(name))return 'phone';
+        if(/tablet|microsoft/.test(name))return 'tablet';
+        if(/desktop|kiosk|monitor/.test(name))return 'desktop';
+        if(/mifi|cisco|cradlepoint|router|network/.test(name))return 'network';
+        if(/laptop|dell|hp|notebook/.test(name))return 'laptop';
+        return 'device';
+      };
+      const deviceIcon=(label,x,y,size,cls='fleet-pie-icon')=>{
+        const g=svgNode('svg',{x:x-size/2,y:y-size/2,width:size,height:size,viewBox:'0 0 32 32',class:cls,'aria-hidden':'true',fill:'none',stroke:'currentColor','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round'});
+        const rect=(x,y,width,height,rx=2)=>g.append(svgNode('rect',{x,y,width,height,rx}));
+        const path=d=>g.append(svgNode('path',{d}));
+        const kind=deviceIconKind(label);
+        if(kind==='mobile'){rect(3,4,17,24);rect(17,10,12,19);path('M 8 25 H 14 M 21 26 H 25');}
+        else if(kind==='phone'){rect(9,3,14,26,3);path('M 13 6 H 19 M 14 26 H 18');}
+        else if(kind==='tablet'){rect(5,3,22,26,3);path('M 13 26 H 19');}
+        else if(kind==='desktop'){rect(3,4,26,18);path('M 16 22 V 27 M 10 28 H 22');}
+        else if(kind==='laptop'){rect(5,5,22,17);path('M 5 22 L 2 27 H 30 L 27 22 M 13 25 H 19');}
+        else if(kind==='network'){rect(4,16,24,11);path('M 7 16 V 7 M 25 16 V 7 M 9 22 H 11 M 15 22 H 17 M 21 22 H 23');}
+        else{rect(5,5,22,22,3);path('M 10 12 H 22 M 10 17 H 22 M 10 22 H 16');}
+        return g;
+      };
+      const minor=entries.map(([label,n],i)=>({label,n,percent:100*n/total,fill:key==='category'?tint(label):brandColors[i%brandColors.length]})).filter(e=>e.percent<12);
+      const detailMap=new Map();
+      if(minor.length){
+        chart.classList.add('has-magnifier');
+        const detailPanel=add(chart,'div','','fleet-pie-detail');
+        add(detailPanel,'span','Smaller slices','fleet-pie-detail-label');
+        for(const item of minor){
+          const b=add(detailPanel,'button','','fleet-pie-detail-item');
+          b.type='button';b.style.setProperty('--slice-color',item.fill);
+          b.setAttribute('aria-label',item.label+' · '+item.n.toLocaleString()+' devices · '+item.percent.toFixed(1)+'%; view equipment');
+          b.title=item.label+' · '+item.n.toLocaleString()+' devices · '+item.percent.toFixed(1)+'%';
+          b.append(deviceIcon(item.label,11,11,22,'fleet-pie-mini-icon'));
+          add(b,'span',item.label);add(b,'b',item.n.toLocaleString());
+          b.onclick=()=>exploreBy(key,item.label);
+          detailMap.set(item.label,b);
+        }
+      }
       const center=120,radius=116;
       const point=(angle,r=radius)=>[center+r*Math.cos(angle),center+r*Math.sin(angle)];
       let angle=-Math.PI/2,active=null,touchSelection=null;
@@ -2084,12 +2139,24 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           if(event.key==='Enter'||event.key===' '){event.preventDefault();exploreBy(key,label);}
         });
         svg.append(slice);
-        // Tiny sectors retain their exact area and accessible details instead of overlapping labels.
+        // Keep true wedge angles. Device pictograms and labels are placed within sufficiently large sectors.
         if(percent>=5.5){
-          const [x,y]=fraction>=1?[center,center]:point(angle+(end-angle)/2,radius*(percent<12?.76:.60));
+          const mid=angle+(end-angle)/2;
+          const [x,y]=fraction>=1?[center,center]:point(mid,radius*(percent<12?.76:percent>=20?.57:.52));
           const labelNode=svgNode('text',{x,y,class:'fleet-pie-percent'+(percent<12?' is-small':''),'aria-hidden':'true'});
           labelNode.textContent=Math.round(percent)+'%';
+          if(percent>=12){
+            const [ix,iy]=fraction>=1?[center,center-27]:point(mid,radius*.83);
+            labels.push(deviceIcon(label,ix,iy,percent>=20?26:21));
+          }
           labels.push(labelNode);
+        }
+        const detailButton=detailMap.get(label);
+        if(detailButton){
+          detailButton.addEventListener('pointerenter',event=>{if(event.pointerType!=='touch')display();});
+          detailButton.addEventListener('pointerleave',()=>{if(active===slice)hide();});
+          detailButton.addEventListener('focus',display);
+          detailButton.addEventListener('blur',()=>{if(active===slice)hide();});
         }
         angle=end;
       }
