@@ -1,6 +1,6 @@
 import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=audit261223d';
 const fetch=makeAuditedFetch("Asset Management");
-import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,unavailableLifecycle,lifecycleStatuses} from './asset-audit.mjs?v=devicehistory261223a';
+import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,unavailableLifecycle,lifecycleStatuses} from './asset-audit.mjs?v=eid261229a';
 import {mountBranchMap} from './branch-map.mjs?v=fit-pins261228b';
 import {financials,portfolioMetrics} from './financials.mjs?v=portfolio261228a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
@@ -13,8 +13,9 @@ import {
   mergeAssets,
   filterAssets as baseFilterAssets, assetMatcher as baseAssetMatcher, assetResultWindow, fleetSearchResults,
   normalize,
+  validEid,
   valid
-} from './inventory-model.mjs?v=all-assets261222b';
+} from './inventory-model.mjs?v=eid261229a';
 // Employee identity is a display/search layer only. Device IDs, raw assignments,
 // branch codes, audit keys and workbook rows remain unchanged.
 const employeeWords=value=>{
@@ -901,13 +902,13 @@ export function readRoster(workbook, utils) {
     });
     let headerRow = range.s.r;
     for (let row = range.s.r; row <= Math.min(range.e.r, range.s.r + 30); row++) {
-      if (readRow(row).filter(value => knownHeader.test(value) || /^(employee name|asset tag #|serial number|device make|imei|cell number|service tag)$/i.test(value)).length >= 2) {
+      if (readRow(row).filter(value => knownHeader.test(value) || /^(employee name|asset tag #|serial number|device make|imei|eid|eid number|cell number|service tag)$/i.test(value)).length >= 2) {
         headerRow = row;
         break;
       }
     }
     const first = readRow(headerRow);
-    const hasHeader = first.filter(value => knownHeader.test(value) || /^(employee name|asset tag #|serial number|device make|imei|cell number|service tag)$/i.test(value)).length >= 2;
+    const hasHeader = first.filter(value => knownHeader.test(value) || /^(employee name|asset tag #|serial number|device make|imei|eid|eid number|cell number|service tag)$/i.test(value)).length >= 2;
     const columns = first.map((value, i) => hasHeader && value ? value : columnLabel(i));
     const records = [];
     for (let row = headerRow + Number(hasHeader); row <= range.e.r; row++) {
@@ -1155,7 +1156,7 @@ export async function mountRoster(view, signal, {
     demoFlag.hidden=!demo;freshness.hidden=demo;
     search.placeholder=demo?'Search demo assets…':'Search IT assets…';
     search.setAttribute('aria-label',demo?'Search demo assets':'Search inventory');
-    search.title=demo?'Search sample tags, years, manufacturers, locations and equipment types':'Search by employee, tag, serial, IMEI, model or location';
+    search.title=demo?'Search sample tags, years, manufacturers, locations and equipment types':'Search by employee, tag, serial, IMEI, EID, model or location';
     actions.hidden=demo;
   }
   demoButton.onclick=()=>{setDemo(!demo);draw()};
@@ -1183,7 +1184,7 @@ export async function mountRoster(view, signal, {
   const controls = node('div', '', 'mdl-controls');
   const search = node('input');
   search.type = 'search';
-  search.placeholder = 'Search tag, serial, IMEI, device, or employee';
+  search.placeholder = 'Search tag, serial, IMEI, EID, device, or employee';
   search.setAttribute('aria-label', search.placeholder);
   const universal=node('label','','mdl-field inventory-search');
   universal.append(search);
@@ -1197,7 +1198,7 @@ export async function mountRoster(view, signal, {
   const stickyControls=node('div','','asset-sticky-controls');
   stickyControls.append(nav,quickAccess);
   search.placeholder='Search IT assets…';
-  search.setAttribute('aria-label','Search inventory');search.title='Search by employee, tag, serial, IMEI, model or location';
+  search.setAttribute('aria-label','Search inventory');search.title='Search by employee, tag, serial, IMEI, EID, model or location';
   const selectors = {
     source: node('select'),
     location: node('select'),
@@ -1376,7 +1377,7 @@ export async function mountRoster(view, signal, {
     search.value='';for(const [key,input] of Object.entries(selectors))input.value=key==='sort'?'title':'';
     draw();if(save)header.scrollIntoView({block:'start'});
   }
-  const hardware=['tag','serial','imei','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status'];
+  const hardware=['tag','serial','imei','eid','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status'];
   const assignment=['person','location'];
   const allowed=admin?[...assignment,...hardware]:assignment;
   const uniqueKey=r=>['serial','imei','tag','device'].filter(k=>valid(r[k])&&!/contact|guest|warehouse|reception/i.test(r[k])).map(k=>k+'='+compact(r[k])).join('|');
@@ -1479,7 +1480,7 @@ export async function mountRoster(view, signal, {
       if(!r.key||!edits[r.key])return;
       for(const k of [...assignment,...hardware])if(typeof edits[r.key][k]==='string')r[k]=edits[r.key][k];
       r.title=r.device||r.model||r.type;
-      r.identifiers=[r.tag,r.serial,r.imei,r.device].filter(valid).map(compact);
+      r.identifiers=[r.tag,r.serial,r.imei,r.eid,r.device].filter(valid).map(compact);
       r.search=fold([...hardware,...assignment].map(k=>r[k]).join(' '));
     });
   }
@@ -1668,6 +1669,8 @@ export async function mountRoster(view, signal, {
 .fleet .years{margin:14px 0}.fleet .years button:disabled{opacity:1;color:#596779;cursor:default}
 .asset-fields label{font-size:13px;font-weight:600;color:#405166}
 .asset-fields select{min-height:44px;font-size:16px}
+ .asset-fields .asset-eid-field{grid-column:1/-1}
+ .asset-fields .asset-eid-field input{font-family:ui-monospace,monospace;font-size:clamp(12px,2.7vw,15px)}
 .asset-fields :is(input,select){width:100%;box-sizing:border-box;color:#202a33;border:1px solid #d1dae1;border-radius:7px;background:white;padding:10px;margin-top:5px}
 .asset-fields :is(input,select):disabled{background:#edf0f3;color:#505a66;opacity:1}
 .asset-edit button,.mdl-roster .service-plaque{margin-top:14px;background:#232930;color:white;border:0;padding:12px 20px;border-radius:8px;cursor:pointer}
@@ -3449,6 +3452,11 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         }else{
           input.placeholder='Not recorded';
           input.maxLength=150;
+          if(k==='eid'){
+            field.classList.add('asset-eid-field');
+            input.inputMode='numeric';input.maxLength=32;input.pattern='[0-9]{32}';
+            input.title='32-digit eSIM identifier (EID)';
+          }
         }
         input.value=current;
         input.setAttribute('aria-label',label);
@@ -3475,7 +3483,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       panes.get('Equipment').append(deviceViewer(exactProductPhoto(record), model, documentation));
     }
     panes.get('Equipment').append(node('h3','Asset category · '+record.category));
-    fields('Equipment',[['device','Device name'],['tag','Asset tag'],['manufacturer','Manufacturer'],['type','Form factor'],['model','Model'],['serial','Serial / service tag'],['touch','Touchscreen'],['os','Operating system'],['imei','IMEI']]);
+    fields('Equipment',[['device','Device name'],['tag','Asset tag'],['manufacturer','Manufacturer'],['type','Form factor'],['model','Model'],['serial','Serial / service tag'],['touch','Touchscreen'],['os','Operating system'],['imei','IMEI'],['eid','EID']]);
     if(record.category==='Phones' || displayPhone(record.phone)){
       const phoneGrid=panes.get('Equipment').querySelector('.asset-fields');
       const phoneField=node('label','Phone number');
@@ -3560,7 +3568,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           if(input.disabled||!allowed.includes(k)||input.value.trim()===(valid(record[k])?record[k]:''))continue;
           let v=input.value.trim();
           if(k==='person'&&!eligibleEmployees.has(v))throw Error('Choose an employee from the Active List or select Unassigned.');
-          if(['tag','serial','imei'].includes(k)&&v&&records.some(r=>r!==record&&compact(r[k])===compact(v)))throw Error('That identifier belongs to another asset.');
+          if(k==='eid'&&v&&!validEid(v))throw Error('EID must contain exactly 32 digits.');
+          if(['tag','serial','imei','eid'].includes(k)&&v&&records.some(r=>r!==record&&compact(r[k])===compact(v)))throw Error('That identifier belongs to another asset.');
           if(k==='manufacturer'&&fold(v)==='dell')v='Dell';
           changes[k]=v||(['type','manufacturer'].includes(k)?'Unclassified':'');
         }
@@ -4090,7 +4099,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     search.value=initialQuery;draw();
     if(['Equipment','Audit history','Assignment'].includes(initialDetail)){
       const value=fold(initialQuery);
-      const exact=records.filter(r=>(exactTag?[r.tag]:[r.tag,r.serial,r.imei,r.device]).some(x=>valid(x)&&fold(x)===value));
+      const exact=records.filter(r=>(exactTag?[r.tag]:[r.tag,r.serial,r.imei,r.eid,r.device]).some(x=>valid(x)&&fold(x)===value));
       if(exact.length===1&&!loading&&!preview)showDetails(exact[0],initialDetail);
       else if(exactTag)status.textContent='No single exact asset tag matched. Review the results; no device was opened.';
     }
@@ -4188,7 +4197,7 @@ async function readFleet(settings,signal,{fresh=false}={}){
     const tabs=supplemental.tabs;carrier=supplemental.carrier;
     items=mergeAssets(tabs.filter(t=>activeSheets.has(fold(t.name))).flatMap(t=>t.records).filter(isAssetSource));
     const admin=fold(settings.account)==='thumphrey@tritonstone.com';
-    const hardware=['tag','serial','imei','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status'],assignment=['person','location'];
+    const hardware=['tag','serial','imei','eid','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status'],assignment=['person','location'];
     const allowed=admin?[...assignment,...hardware]:assignment;
     const edits=Object.create(null);
     for(const [asset,fields] of (tabs.find(t=>t.name===portalSheet)?.changes||[]).slice(1)){
@@ -4204,7 +4213,7 @@ async function readFleet(settings,signal,{fresh=false}={}){
       if(key&&edits[key]){
         for(const k of [...assignment,...hardware])if(typeof edits[key][k]==='string')r[k]=edits[key][k];
         r.title=r.device||r.model||r.type;
-        r.identifiers=[r.tag,r.serial,r.imei,r.device].filter(valid).map(compact);
+        r.identifiers=[r.tag,r.serial,r.imei,r.eid,r.device].filter(valid).map(compact);
         r.search=fold([...hardware,...assignment].map(k=>r[k]).join(' '));
       }
       describeAsset(r);
