@@ -11,7 +11,8 @@ export function deviceViewer(product, model, documentation) {
   const stage=document.createElement('div'), photo=document.createElement('img');
   stage.className='device-stage';
   photo.draggable=false;
-  stage.append(photo);
+  const fallback=document.createElement('span');fallback.className='device-photo-fallback';fallback.textContent='Product image unavailable';fallback.hidden=true;
+  stage.append(photo,fallback);
   viewer.append(stage);
   const angles=[['Front',product.image]];
   if(ports[product.name])angles.push(['Ports','https://support.microsoft.com/en-us/surface/media/'+ports[product.name]]);
@@ -19,8 +20,9 @@ export function deviceViewer(product, model, documentation) {
   function show(index){
     current=(index+angles.length)%angles.length;
     const [label,url]=angles[current];
-    photo.src=url;
-    photo.alt=model+' · '+label;
+    const sources=[url,...(index===0?(product.alternates||[]):[])];photo.hidden=false;fallback.hidden=true;
+    photo.onerror=()=>{sources.shift();if(sources.length)photo.src=sources[0];else {photo.hidden=true;fallback.hidden=false;}};
+    photo.alt=model+' · '+label;photo.src=sources[0];
   }
   if(angles.length>1){
     stage.tabIndex=0;
@@ -61,13 +63,16 @@ export function deviceViewer(product, model, documentation) {
   specs.rel='noopener noreferrer';
   specs.textContent='Product specs & support';
   viewer.append(specs);
+  if(product.reference||/colors\./i.test(product.image)){const note=document.createElement('small');note.textContent='Model reference photo · actual unit may vary';viewer.append(note);}
   show(0);
   return viewer;
 }
 
 export const deviceViewerStyles=`
-.device-viewer{padding:12px;margin-bottom:16px}
-.device-stage{max-width:400px;height:clamp(160px,32vw,250px);background:#acc8ec;border-radius:10px;overflow:hidden;isolation:isolate}
+ .device-viewer{padding:6px 0;margin-bottom:12px;display:grid;gap:6px}
+.device-stage{max-width:540px;height:clamp(180px,38vw,310px);background:#315b83;border-radius:10px;overflow:hidden;isolation:isolate;display:grid;place-items:center;padding:4px;box-sizing:border-box}
+.device-photo-fallback{color:#d6e8f9;font-size:13px;text-align:center}
+.device-stage [hidden]{display:none!important}
 .device-stage img{width:100%;height:100%;object-fit:contain;mix-blend-mode:multiply;user-select:none;pointer-events:none}
 .device-stage.rotatable{cursor:grab;touch-action:pan-y}
 .device-stage.rotatable:active{cursor:grabbing}
