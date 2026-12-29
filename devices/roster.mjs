@@ -1660,6 +1660,49 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 .mdl-roster .purchase-bars button,.mdl-roster .purchase-bars progress{display:block;width:100%;accent-color:#1673bc}
 .mdl-roster .purchase-panel a{color:#0559a3}
 `;
+  style.textContent+=`
+/* Dashboard: a single equal-height grid, shared title rhythm, live manufacturer pie. */
+.night .fleet .fleet-dashboard-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) minmax(0,1.2fr);grid-auto-rows:minmax(296px,1fr);align-items:stretch;gap:14px}
+.night .fleet .fleet-dashboard-grid>.core,.night .fleet .fleet-dashboard-grid>article,.night .fleet .fleet-dashboard-grid>.tech-kpi{min-height:296px;padding:20px;position:relative;isolation:isolate;overflow:hidden;border-radius:16px;border:1px solid #466b91;box-shadow:inset 0 1px 0 #a3dfff18,0 8px 22px #06132635}
+.night .fleet .fleet-dashboard-grid .dash-title{display:block;margin:0 0 12px;color:#f4f8ff;font-size:17px;font-weight:850;letter-spacing:-.025em;line-height:1.3;text-align:left}
+.night .fleet .fleet-dashboard-grid>.core{align-items:start;justify-content:flex-start}
+.night .fleet .fleet-dashboard-grid>.core strong{margin:34px 0 5px;font-size:clamp(48px,5.7cqw,76px);font-weight:850;line-height:1}
+.night .fleet .fleet-dashboard-grid>.core .server{bottom:25%;right:5%;width:38%}
+.night .fleet .fleet-dashboard-grid>.core .pill{margin-top:auto}
+.night .fleet .fleet-dashboard-grid .columns{margin-top:12px;gap:6px}
+.night .fleet .fleet-dashboard-grid .column{font-weight:700;font-size:12px}
+.night .fleet .fleet-dashboard-grid .plot b{font-weight:850;font-size:15px}
+.night .fleet .fleet-dashboard-grid .manufacturer-body{display:grid;grid-template-columns:minmax(72px,.8fr) minmax(0,1.45fr);gap:12px;align-items:center;min-height:214px}
+.night .fleet .fleet-dashboard-grid .manufacturer-pie{position:relative;display:grid;place-items:center;align-self:center;aspect-ratio:1;width:100%;max-width:148px;border-radius:50%;background:#385371;box-shadow:0 4px 18px #06182c8c,inset 0 0 0 1px #d7f1ff55}
+.night .fleet .fleet-dashboard-grid .manufacturer-pie-caption{display:grid;place-content:center;width:52%;aspect-ratio:1;border-radius:50%;background:#1a3554;box-shadow:0 0 0 1px #e4f5ff22,0 3px 12px #071c32aa;text-align:center;line-height:1.12}
+.night .fleet .fleet-dashboard-grid .manufacturer-pie-caption b{font-size:clamp(16px,2.2cqw,27px);font-weight:850;color:#f4f8ff}
+.night .fleet .fleet-dashboard-grid .manufacturer-pie-caption small{font-size:10px}
+.night .fleet .fleet-dashboard-grid .manufacturer-legend{min-width:0;max-height:224px;overflow:auto;scrollbar-width:thin}
+.night .fleet .fleet-dashboard-grid .maker{grid-template-columns:8px minmax(0,1fr) auto auto;gap:5px;font-size:11px;line-height:1.25;padding:5px 0;min-height:0;align-items:center}
+.night .fleet .fleet-dashboard-grid .maker span{overflow-wrap:anywhere}
+.night .fleet .fleet-dashboard-grid .maker small{font-size:10px;white-space:nowrap}
+.night .fleet .fleet-dashboard-grid>.tech-kpi{display:flex;flex-direction:column;align-items:stretch;text-align:left;background:radial-gradient(ellipse at 88% 25%,color-mix(in srgb,var(--kpi-accent) 17%,transparent),transparent 60%),linear-gradient(145deg,#233f61,#172f4c);gap:0}
+.night .fleet .fleet-dashboard-grid>.tech-kpi::before{content:'';position:absolute;inset:0 18px auto;height:2px;background:linear-gradient(90deg,transparent,var(--kpi-accent),transparent);opacity:.75;pointer-events:none}
+.night .fleet .fleet-dashboard-grid>.tech-kpi:hover{border-color:var(--kpi-accent);box-shadow:0 0 20px color-mix(in srgb,var(--kpi-accent) 20%,transparent)}
+.night .fleet .fleet-dashboard-grid .tech-kpi-label{min-height:0;font-size:17px}
+.night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:clamp(28px,3.15cqw,43px);font-weight:850;line-height:1.1;margin:72px 0 8px;position:relative;z-index:1;overflow-wrap:normal;word-break:normal}
+.night .fleet .fleet-dashboard-grid .tech-kpi-detail{font-size:12px;margin:0 0 18px;line-height:1.4}
+.night .fleet .fleet-dashboard-grid .tech-coverage-label{font-size:12px;margin-top:auto;gap:8px}
+.night .fleet .fleet-dashboard-grid .tech-coverage-track{height:7px;margin-top:8px}
+.night .fleet .fleet-dashboard-grid .metric-art{position:absolute;top:60px;right:22px;width:95px;height:70px;display:grid;place-items:center;color:var(--kpi-accent);pointer-events:none;filter:drop-shadow(0 0 12px color-mix(in srgb,var(--kpi-accent) 38%,transparent))}
+.night .fleet .fleet-dashboard-grid .metric-emblem{position:relative;display:grid;place-items:center;width:64px;height:64px;border:2px solid currentColor;border-radius:50%;background:linear-gradient(145deg,color-mix(in srgb,var(--kpi-accent) 30%,#1b3456),#173454);box-shadow:inset 0 0 0 5px #ffffff0e,0 6px 0 #102841}
+.night .fleet .fleet-dashboard-grid .metric-art-investment .metric-emblem{transform:rotate(-9deg)}
+.night .fleet .fleet-dashboard-grid .metric-art-investment .metric-emblem span{font-size:37px;font-weight:900;line-height:1}
+.night .fleet .fleet-dashboard-grid .metric-art-age .metric-emblem::before{content:'';position:absolute;inset:6px;border:1px dashed currentColor;border-radius:50%;opacity:.75}
+.night .fleet .fleet-dashboard-grid .metric-art-age .metric-emblem i{position:absolute;left:calc(50% - 1.5px);bottom:50%;width:3px;height:19px;background:currentColor;border-radius:3px;transform-origin:50% 100%}
+.night .fleet .fleet-dashboard-grid .metric-art-age .clock-minute{transform:rotate(55deg);height:23px}
+.night .fleet .fleet-dashboard-grid .metric-art-age .clock-hour{transform:rotate(-55deg);height:15px}
+.night .fleet .fleet-dashboard-grid .metric-art-documents .metric-emblem{border-radius:10px;width:49px;height:62px;transform:rotate(8deg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;box-shadow:-7px 5px 0 #19395a,-8px 6px 0 currentColor}
+.night .fleet .fleet-dashboard-grid .metric-art-documents .metric-emblem i{width:24px;height:2px;background:currentColor;border-radius:2px}
+@container(max-width:960px){.night .fleet .fleet-dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.night .fleet .fleet-dashboard-grid>.makers{grid-column:auto}.night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:clamp(28px,4.4cqw,43px)}}
+@container(max-width:680px){.night .fleet .fleet-dashboard-grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(296px,1fr)}.night .fleet .fleet-dashboard-grid>.core,.night .fleet .fleet-dashboard-grid>article,.night .fleet .fleet-dashboard-grid>.tech-kpi{padding:18px}.night .fleet .fleet-dashboard-grid .column{font-size:11px}.night .fleet .fleet-dashboard-grid .manufacturer-body{grid-template-columns:minmax(76px,.8fr) minmax(0,1.5fr)}.night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:36px}}
+@container(max-width:350px){.night .fleet .fleet-dashboard-grid .manufacturer-body{gap:8px;grid-template-columns:minmax(60px,.6fr) minmax(0,1.6fr)}.night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:30px}.night .fleet .fleet-dashboard-grid .metric-art{right:12px;top:72px}}
+`;
   const base=2027;
   let lifeStart=base,lifeMode='Planned replacements',lifeGroup='category',lifeExpanded=false;
   const today=new Date().toLocaleDateString('sv-SE');
@@ -2055,9 +2098,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(admin&&!demo&&section==='Financials'){cards.remove();finance(root,{drill,unassigned,upload:uploadPurchase});return}
     if(section==='Dashboard'){
       cards.remove();
-      const row=add(root,'div','','command tech-command');
+      const row=add(root,'div','','command tech-command fleet-dashboard-grid');
       const hero=button(row,'',()=>go(4),'core');
-      add(hero,'span','Total equipment','eyebrow');
+      add(hero,'span','Total Equipment','dash-title');
       add(hero,'strong',records.length.toLocaleString());
       add(hero,'span',locationSummary,'caption');
       const tower=add(hero,'span','','server');
@@ -2065,12 +2108,12 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       for(let i=0;i<4;i++)add(tower,'i').style.bottom=(i*17)+'px';
       add(hero,'span','Browse assets','pill');
       const mix=add(row,'article','','mix');
-      add(mix,'h2','Asset Classification');
+      add(mix,'h2','Asset Classification','dash-title');
       const columns=add(mix,'div','','columns');
       const peak=types[0]?.[1]||1;
       for(const [k,n] of types){
         const b=button(columns,'',()=>exploreBy('category',k),'column');
-        b.title=k+' · '+n+' devices · '+(100*n/records.length).toFixed(1)+'%';
+        b.title=k+' · '+n+' devices · '+(100*n/(inventory.length||1)).toFixed(1)+'%';
         b.setAttribute('aria-label',b.title);
         const plot=add(b,'span','','plot');
         add(plot,'b',String(n));
@@ -2078,44 +2121,67 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         add(b,'span',({'Laptop / 2-in-1':'2-in-1','Micro desktop':'Micro','All-in-one':'AIO','Desktop / tower':'Tower','Unclassified':'Other'})[k]||k);
       }
       const brandsBox=add(row,'article','','makers');
-      add(brandsBox,'h2','Manufacturers · '+named(brands));
-      stack(brandsBox,brands.map(([k,v],i)=>[k,v,colors[i%7]]));
+      add(brandsBox,'h2','Manufacturers','dash-title');
+      const makersBody=add(brandsBox,'div','','manufacturer-body');
+      const pie=add(makersBody,'div','','manufacturer-pie');
+      const legend=add(makersBody,'div','','manufacturer-legend');
+      const brandColors=[...colors,'#29a9b9','#e1d26e','#ef777c','#8bc5fb','#ad8ad8'];
+      const brandTotal=brands.reduce((sum,[,n])=>sum+n,0);
+      let cumulative=0;
+      const segments=brands.map(([,n],i)=>{
+        const from=cumulative; cumulative+=n/(brandTotal||1)*100;
+        return brandColors[i%brandColors.length]+' '+from+'% '+Math.min(100,cumulative)+'%';
+      });
+      if(segments.length)pie.style.background='conic-gradient('+segments.join(',')+')';
+      pie.setAttribute('role','img');
+      pie.setAttribute('aria-label',brandTotal?'Manufacturer breakdown: '+brands.map(([k,n])=>k+' '+(100*n/brandTotal).toFixed(1)+'%').join(', '):'No manufacturer data');
+      const pieCaption=add(pie,'span','','manufacturer-pie-caption');
+      add(pieCaption,'b',String(named(brands)));
+      add(pieCaption,'small','brands');
       for(const [i,[k,n]] of brands.entries()){
-        const b=button(brandsBox,'',()=>exploreBy('manufacturer',k),'maker');
-        add(b,'i').style.background=colors[i%7];add(b,'span',k);add(b,'b',String(n));add(b,'small',(n*100/records.length).toFixed(1)+'%');
+        const b=button(legend,'',()=>exploreBy('manufacturer',k),'maker');
+        b.title=k+' · '+n+' devices · '+(n*100/(brandTotal||1)).toFixed(1)+'%';
+        b.setAttribute('aria-label',b.title);
+        add(b,'i').style.background=brandColors[i%brandColors.length];add(b,'span',k);add(b,'b',String(n));add(b,'small',(n*100/(brandTotal||1)).toFixed(1)+'%');
       }
-      // Only the Financials-authorized account sees financial portfolio metrics.
-      // Do not show a zero or total for absent or incomplete purchase/forecast data.
+      // Only the Financials-authorized account sees verified purchase metrics.
       if(admin&&!demo&&!preview&&!loading&&ready&&records.length){
         const m=portfolioMetrics(records,purchaseRows||[],estimate);
-        const age=m.age===null?'Unavailable':m.age<1?(m.age*12).toFixed(1)+' mo':m.age.toFixed(1)+' yrs';
+        const sourceReady=purchaseRows!==null;
+        const age=m.age===null?'Unavailable':m.age.toFixed(1)+' yrs';
+        // Valid invoice dates are a subset of reconciled invoice prices; the remainder needs review.
+        const dated=new Set(m.dated),gaps=records.filter(r=>!dated.has(r));
         const metrics=[
-          {label:m.paid.length===m.total?'Total equipment investment':'Verified equipment investment',
+          {label:m.paid.length===m.total?'Total Equipment Investment':'Verified Equipment Investment',
             value:m.investment===null?'Unavailable':money(m.investment),note:m.paid.length+' of '+m.total+' devices priced',
-            coverage:m.paid.length,detail:'Original invoice cost',accent:'#54d8ff',open:()=>go(6)},
-          {label:'Average age · verified purchases',value:age,note:m.dated.length+' of '+m.total+' devices dated',
-            coverage:m.dated.length,detail:'Age measured from invoice dates',accent:'#b7a8ff',
+            coverage:m.paid.length,detail:'Reconciled original invoice cost',accent:'#54d8ff',icon:'investment',open:()=>go(6)},
+          {label:'Average Equipment Age',value:age,note:m.dated.length+' of '+m.total+' devices dated',
+            coverage:m.dated.length,detail:'Age measured from verified invoice dates',accent:'#b7a8ff',icon:'age',
             open:()=>m.dated.length?drill('Equipment age · verified invoice dates',m.dated):go(6)},
-          {label:m.year+' replacement '+(m.budget!==null&&m.scheduled!==m.total?'estimate':'budget'),
-            value:m.budget===null?'Not established':money(m.budget),
-            note:m.scheduled+' of '+m.total+' devices scheduled',
-            coverage:m.scheduled,detail:m.budget===null?(m.planned.length?'Replacement pricing incomplete':'No recorded replacement plan'):m.planned.length+' planned devices · all priced',
-            accent:'#68e3bb',open:()=>{lifeStart=m.year;lifeMode='Planned replacements';go(3)}}
+          {label:'Purchase Documentation Gaps',value:sourceReady?gaps.length.toLocaleString():'Unavailable',
+            note:sourceReady?gaps.length+' of '+m.total+' devices need review':'Purchase records unavailable',
+            coverage:sourceReady?gaps.length:null,detail:'Missing verified invoice cost or valid date',accent:sourceReady&&!gaps.length?'#68e3bb':'#ffc879',icon:'documents',
+            open:()=>sourceReady?drill('Purchase documentation gaps',gaps):go(6)}
         ];
-        const portfolio=add(root,'div','','attention portfolio-kpis tech-kpis');
-        for(const {label,value,note,coverage,detail,accent,open} of metrics){
-          const b=button(portfolio,'',open,'tech-kpi');
-          const percent=100*coverage/m.total;
+        for(const {label,value,note,coverage,detail,accent,icon,open} of metrics){
+          const b=button(row,'',open,'tech-kpi');
+          const percent=sourceReady&&coverage!==null?100*coverage/m.total:null;
           b.style.setProperty('--kpi-accent',accent);
-          add(b,'span',label,'tech-kpi-label');
+          add(b,'span',label,'dash-title tech-kpi-label');
+          const graphic=add(b,'span','','metric-art metric-art-'+icon);
+          graphic.setAttribute('aria-hidden','true');
+          const emblem=add(graphic,'span','','metric-emblem');
+          if(icon==='investment')add(emblem,'span','$');
+          else if(icon==='age'){add(emblem,'i','','clock-hour');add(emblem,'i','','clock-minute');}
+          else{add(emblem,'i');add(emblem,'i');add(emblem,'i');}
           add(b,'strong',value,'tech-kpi-value');
           add(b,'small',detail,'tech-kpi-detail');
           const coverageRow=add(b,'span','','tech-coverage-label');
-          add(coverageRow,'span',note);add(coverageRow,'b',percent.toFixed(1)+'%');
+          add(coverageRow,'span',sourceReady?note:'Purchase records unavailable');add(coverageRow,'b',percent===null?'—':percent.toFixed(1)+'%');
           const track=add(b,'span','','tech-coverage-track');
-          const fill=add(track,'i');fill.style.width=percent+'%';
+          const fill=add(track,'i');fill.style.width=(percent??0)+'%';
           track.setAttribute('aria-hidden','true');
-          b.setAttribute('aria-label',label+' '+value+' · '+detail+' · '+note+' ('+percent.toFixed(1)+'%)');
+          b.setAttribute('aria-label',label+' '+value+' · '+detail+' · '+(sourceReady?note:'Purchase records unavailable')+(percent===null?'':' ('+percent.toFixed(1)+'%)'));
         }
       }
       return;
