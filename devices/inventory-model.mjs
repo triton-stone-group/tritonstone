@@ -36,6 +36,21 @@ export function manufacturer(value, model = '') {
   return 'Unclassified';
 }
 
+// EIDs are 32-digit text identifiers. Never round numeric spreadsheet cells or
+// infer them from an unlabeled number in a note. Explicit columns take precedence.
+export const validEid = value => /^\d{32}$/.test(clean(value));
+export function readEid(record) {
+  const explicit = ['eid', 'eid number', 'esim eid', 'e-sim eid', 'embedded identity document']
+    .map(key => record.values.get(key)).find(validEid);
+  if (explicit) return clean(explicit);
+  const candidates = new Set();
+  for (const [key, value] of record.values) {
+    if (!/^(?:(?:inventory |asset |equipment |device )?(?:notes?|comments?|remarks?))(?:\s*\d+)?$/i.test(key)) continue;
+    for (const match of clean(value).matchAll(/\bEID\s*(?:number\s*)?[:#=–—-]?\s*(\d{32})(?!\d)/gi)) candidates.add(match[1]);
+  }
+  return candidates.size === 1 ? [...candidates][0] : '';
+}
+
 export function normalize(record) {
   const model = pick(record, 'model', 'device model');
   const rawType = pick(record, 'device type', 'type');
@@ -49,6 +64,7 @@ export function normalize(record) {
     tag,
     serial,
     imei,
+    eid: readEid(record),
     device,
     model,
     person: pick(record, 'name', 'employee name', 'assigned to'),
@@ -85,9 +101,9 @@ export function mergeAssets(input) {
     }
     if (target) {
       target.sources.push(...row.sources);
-      for (const key of ['tag', 'serial', 'imei', 'device', 'model', 'person', 'location', 'phone', 'os', 'manufacturer', 'type', 'touch']) {
+      for (const key of ['tag', 'serial', 'imei', 'eid', 'device', 'model', 'person', 'location', 'phone', 'os', 'manufacturer', 'type', 'touch']) {
         if ((!valid(target[key]) || ['Unclassified', 'Unspecified'].includes(target[key])) && valid(row[key])) target[key] = row[key];
-        else if (['tag', 'person', 'location', 'model'].includes(key) && valid(row[key]) && valid(target[key]) && compact(row[key]) !== compact(target[key])) target.conflicts.push(key + ' differs between sources.');
+        else if (['tag', 'person', 'location', 'model', 'eid'].includes(key) && valid(row[key]) && valid(target[key]) && compact(row[key]) !== compact(target[key])) target.conflicts.push(key + ' differs between sources.');
       }
     } else {
       target = row;
@@ -100,8 +116,8 @@ export function mergeAssets(input) {
   }
   for (const row of output) {
     row.conflicts = [...new Set(row.conflicts)];
-    row.search = fold([row.title, row.type, row.manufacturer, row.person, row.location, row.tag, row.serial, row.imei, row.device, row.model, row.phone, row.os].join(' '));
-    row.identifiers = [row.tag, row.serial, row.imei, row.device].filter(valid).map(compact);
+    row.search = fold([row.title, row.type, row.manufacturer, row.person, row.location, row.tag, row.serial, row.imei, row.eid, row.device, row.model, row.phone, row.os].join(' '));
+    row.identifiers = [row.tag, row.serial, row.imei, row.eid, row.device].filter(valid).map(compact);
   }
   return output;
 }
@@ -128,9 +144,9 @@ export function assetMatcher(records, query) {
     if(!required.every(word=>parts.includes(word)))return false;
     const phone=String(row.phone||'').replace(/\D/g,'');
     if(id && (/^\d+$/.test(id)&&phone.includes(id) ||
-      [row.tag,row.serial,row.imei,row.device].some(v=>valid(v)&&compact(v).includes(id))))return true;
+      [row.tag,row.serial,row.imei,row.eid,row.device].some(v=>valid(v)&&compact(v).includes(id))))return true;
     const details=fold([row.model,row.modelGroup,row.manufacturer,row.category,row.type,row.location,
-      row.tag,row.serial,row.imei,row.device,row.phone,row.os,row.touch,
+      row.tag,row.serial,row.imei,row.eid,row.device,row.phone,row.os,row.touch,
       /2-in-1/.test(row.type)?'convertible 2in1 2n1':''].join(' '));
     return words.every(word=>details.includes(word) || (nameParts(word).length===1 && parts.includes(nameParts(word)[0])));
   };
