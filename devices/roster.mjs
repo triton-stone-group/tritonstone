@@ -1,6 +1,7 @@
-import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=audit261223d';
+import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=stockroom261229a';
 const fetch=makeAuditedFetch("Asset Management");
-import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,unavailableLifecycle,lifecycleStatuses} from './asset-audit.mjs?v=devicehistory261223a';
+import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,unavailableLifecycle,lifecycleStatuses} from './asset-audit.mjs?v=stockroom261229a';
+import {STOCKROOM,READY,AWAITING,STOCKROOM_FIELDS,CELLULAR_STATUSES,inStockroom,isStockroomReady,stockroomChanges,stockroomSummary} from './stockroom.mjs?v=stockroom261229a';
 import {mountBranchMap} from './branch-map.mjs?v=fit-pins261228b';
 import {financials,portfolioMetrics} from './financials.mjs?v=portfolio261228a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
@@ -14,7 +15,7 @@ import {
   filterAssets as baseFilterAssets, assetMatcher as baseAssetMatcher, assetResultWindow, fleetSearchResults,
   normalize,
   valid
-} from './inventory-model.mjs?v=all-assets261222b';
+} from './inventory-model.mjs?v=stockroom261229a';
 // Employee identity is a display/search layer only. Device IDs, raw assignments,
 // branch codes, audit keys and workbook rows remain unchanged.
 const employeeWords=value=>{
@@ -24,7 +25,7 @@ const employeeWords=value=>{
   return name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').replace(/['’]/g,'').match(/[\p{L}\p{N}]+/gu)||[];
 };
 const employeeNameKey=value=>employeeWords(value).join(' ');
-const isPersonAssignment=value=>valid(value)&&!/^(unassigned|available|spare|in stock|open)$/i.test(String(value).trim());
+const isPersonAssignment=value=>valid(value)&&!inStockroom({person:value})&&!/^(unassigned|available|spare|in stock|open)$/i.test(String(value).trim());
 const nicknameFamilies=[
   ['jeffrey','jeffery','jeff'],['matthew','matt'],['joshua','josh'],['michael','mike'],
   ['robert','rob','bob','bobby'],['william','will','bill','billy'],['james','jim','jimmy'],
@@ -1352,6 +1353,7 @@ export async function mountRoster(view, signal, {
   const routes=['dashboard','equipment','locations','lifecycle','assets','sources'];
   if(admin){sections.push('Financials');routes.push('financials','automation');sections.push('Automation Center')}
   if(admin){sections.push('Audit log');routes.push('audit');}
+  sections.push('IT Stockroom');routes.push('stockroom');
   const navButtons=sections.map((name,i)=>{
     const btn=node('button',name);
     btn.onclick=()=>go(i);
@@ -1371,12 +1373,13 @@ export async function mountRoster(view, signal, {
     heading.firstChild.textContent=i?'Asset Management · '+section:'Asset Management';
     heading.lastChild.textContent=['Equipment, locations and replacement planning','Equipment families and manufacturers','All location labels in the source inventory','Warranty coverage and end-of-life planning','Find equipment by tag, employee or serial number','Inventory workbooks and Dell imports','Acquisition costs and replacement planning','Automation Center · Private GitHub Actions'][i]||'Asset changes, transfers and notes';
     if(section==='Audit log')heading.lastChild.textContent='Administrator view · all equipment activity';
+    if(section==='IT Stockroom')heading.lastChild.textContent='Returned equipment, shelf locations and redeployment readiness';
     overview.hidden=mode!=='overview';explorer.hidden=mode!=='assets';sources.hidden=mode!=='sources';
     navButtons.forEach((b,n)=>b.setAttribute('aria-pressed',String(n===i)));
     search.value='';for(const [key,input] of Object.entries(selectors))input.value=key==='sort'?'title':'';
     draw();if(save)header.scrollIntoView({block:'start'});
   }
-  const hardware=['tag','serial','imei','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status'];
+  const hardware=['tag','serial','imei','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status',...STOCKROOM_FIELDS];
   const assignment=['person','location'];
   const allowed=admin?[...assignment,...hardware]:assignment;
   const uniqueKey=r=>['serial','imei','tag','device'].filter(k=>valid(r[k])&&!/contact|guest|warehouse|reception/i.test(r[k])).map(k=>k+'='+compact(r[k])).join('|');
@@ -1484,6 +1487,7 @@ export async function mountRoster(view, signal, {
     });
   }
   async function persist(r,changes,reason){
+    changes=stockroomChanges(r,changes,{admin});
     if(Object.hasOwn(changes,'status')&&changes.status!==''&&!lifecycleStatuses.includes(changes.status))throw Error('Choose a recorded device status.');
     if(Object.hasOwn(changes,'location')&&!assignmentLocations().has(changes.location)){
       throw Error('Select a current location from the Branch Directory.');
@@ -2490,10 +2494,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       save.onclick=()=>persist();
     }catch{notice.textContent='Could not read Dell Sync. Refresh inventory and check SharePoint access.'}
   }
-  const unassigned=asset=>!valid(asset.person) ||
-    /^(unassigned|available|spare|in stock|open)$/i.test(asset.person.trim());
-  const available=asset=>unassigned(asset) && valid(asset.location) &&
-    !unavailableLifecycle(asset);
+  const unassigned=asset=>!isPersonAssignment(asset.person);
+  const available=asset=>inStockroom(asset)?isStockroomReady(asset):unassigned(asset) && valid(asset.location) && !unavailableLifecycle(asset);
   function openAvailability(title,items){
     if(demo)return;
     const dialog=node('dialog','','operation-dialog mdl-detail inventory-availability-dialog');
@@ -2824,6 +2826,31 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       }
     }
     if(section==='Audit log'){cards.remove();const panel=add(root,'div','','directory');add(panel,'h2','Global asset audit log');add(panel,'p','Administrator view across equipment. For the complete history of one device, open its equipment record or use Audit history in the asset list.');if(!ready)add(panel,'p','Refresh inventory to load shared history.');else {if(historyNotice)add(panel,'p',historyNotice,'asset-history-access');renderAssetAudit(panel,assetEvents,{node,records,filter:true,state:auditViewState,openAsset:record=>showDetails(record,'Audit history')});}return}
+    if(section==='IT Stockroom'){
+      cards.remove();const panel=add(root,'section','','directory stockroom-panel');
+      add(panel,'h2','IT Stockroom');
+      if(!records.length&&!ready){add(panel,'p',loading?'Loading shared inventory…':'Refresh inventory to view stockroom equipment.');return}
+      const summary=stockroomSummary(records);
+      const toolbar=add(panel,'div','','stockroom-toolbar');
+      const searchAssets=button(toolbar,'Find an asset to check in',()=>go(4),'branch-info-button');searchAssets.disabled=!records.length;
+      add(toolbar,'span',summary.items.length+' stockroom devices'+(preview?' · read-only snapshot':''),'stockroom-count');
+      const tiles=add(panel,'div','','stockroom-status-grid');
+      const filterGroups=[['All stockroom equipment',summary.items],['Ready for Redeployment',summary.ready],['Awaiting Reset',summary.pending],['Needs Repair',summary.repair],['Other status / review',summary.other]];
+      const show=(items,title)=>{titleEl.textContent=title+' · '+items.length;rows.replaceChildren();
+        if(!items.length){add(rows,'p','No equipment in this view.');return;}
+        for(const r of [...items].sort((a,b)=>[a.location,a.storageShelf,a.storageBin,a.model].join('|').localeCompare([b.location,b.storageShelf,b.storageBin,b.model].join('|'),undefined,{numeric:true}))){
+          const item=add(rows,'div','','stockroom-row');
+          const name=add(item,'div');add(name,'strong',r.model||r.device||r.type);add(name,'small',[r.tag&&'Asset '+r.tag,r.serial&&'Serial '+r.serial].filter(Boolean).join(' · ')||'Identifier not recorded');
+          const storage=add(item,'div');add(storage,'strong',r.location||'Branch not recorded');add(storage,'small','Shelf: '+(r.storageShelf||'Not recorded')+' · Bin: '+(r.storageBin||'Not recorded'));
+          const state=add(item,'div');add(state,'strong',r.status||'Not recorded',isStockroomReady(r)?'stockroom-ready':'');add(state,'small','Cellular: '+(r.cellularStatus||'Not recorded'));
+          button(item,'Open device',()=>showDetails(r,'Assignment'),'branch-info-button');
+        }
+      };
+      let selected=0;
+      const choices=filterGroups.map(([label,items],i)=>{const b=button(tiles,'',()=>{selected=i;choices.forEach((x,j)=>x.setAttribute('aria-pressed',String(i===j)));show(items,label)},'stockroom-stat');add(b,'strong',String(items.length));add(b,'span',label);b.setAttribute('aria-pressed',String(i===selected));return b});
+      const titleEl=add(panel,'h3','');const rows=add(panel,'div','','stockroom-rows');show(summary.items,'All stockroom equipment');
+      return;
+    }
     if(section==='Locations'){cards.remove();sites(root,true);return}
     if(admin&&!demo&&section==='Financials'){cards.remove();finance(root,{drill,unassigned,upload:uploadPurchase});return}
     if(section==='Dashboard'){
@@ -3207,7 +3234,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(!overview.hidden&&section==='Dashboard'){status.textContent='';dashboard();return;}
     requestViewData();
     const match=filters();
-    const visible=filterAssets((scoped?equipmentScope():scope&&!searching?records.filter(r=>scope.items.has(rowId(r))):records).filter(r=>
+    const visible=filterAssets((section==='IT Stockroom'?records.filter(inStockroom):scoped?equipmentScope():scope&&!searching?records.filter(r=>scope.items.has(rowId(r))):records).filter(r=>
       (!match.category||r.category===match.category)&&(!match.modelGroup||r.modelGroup===match.modelGroup)),match);
     if(!breakdown.hidden)showBreakdown(visible);
     if(visible.length&&limit>visible.length)limit=Math.ceil(visible.length/8)*8;
@@ -3251,8 +3278,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           assignment.append(person);
           if(devices.length>1)assignment.append(node('small',devices.length+' assigned devices'));
           if(record.employeeReview)assignment.append(node('small','Identity needs review','employee-review-note'));
-        }else assignment.append(node('strong','Unassigned'));
+        }else assignment.append(node('strong',inStockroom(record)?'IT Stockroom':'Unassigned'));
         assignment.append(node('small',record.location||'Location missing'));
+        if(inStockroom(record))assignment.append(node('small','Shelf '+(record.storageShelf||'—')+' · Bin '+(record.storageBin||'—')));
         if(record.status)assignment.append(node('small',record.status,'mdl-device-status'));
         row.append(assignment);
       }else if(record.status)asset.append(node('small',record.status,'mdl-device-status'));
@@ -3437,18 +3465,20 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const panel=panes.get(name),grid=node('div','','asset-fields');
       panel.append(grid);
       for(const [k,label] of keys){
-        const field=node('label',label),input=node(['person','location','status'].includes(k)?'select':'input');
+        const field=node('label',label),input=node(['person','location','status','cellularStatus'].includes(k)?'select':'input');
         const current=valid(record[k])?record[k]:'';
         if(k==='status'){
           const values=[...new Set(['',...(current?[current]:[]),...lifecycleStatuses])];
           for(const value of values){const option=node('option',value||'Not recorded');option.value=value;input.append(option);}
+        }else if(k==='cellularStatus'){
+          for(const value of [...new Set(['',...(current?[current]:[]),...CELLULAR_STATUSES])]){const option=node('option',value||'Not recorded');option.value=value;input.append(option);}
         }else if(['person','location'].includes(k)){
           const option=node('option',current||'Not recorded');
           option.value=current;
           input.append(option);
         }else{
           input.placeholder='Not recorded';
-          input.maxLength=150;
+          input.maxLength=['storageShelf','storageBin'].includes(k)?80:150;
         }
         input.value=current;
         input.setAttribute('aria-label',label);
@@ -3458,7 +3488,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         field.append(input);grid.append(field);inputs.set(k,input);
       }
     }
-    fields('Assignment',[['person','Assigned employee'],['location','Location'],['status','Device status']]);
+    fields('Assignment',[['person','Assigned employee'],['location','Location'],['status','Device status'],['storageShelf','Stockroom shelf'],['storageBin','Stockroom bin'],['cellularStatus','Cellular status']]);
+    if(admin&&!demo)panes.get('Assignment').append(node('p','To check in a returned device, select Unassigned – IT Stockroom, choose its branch and current status, and record the reset/verification in the reason. Shelf and bin may be added when known.','asset-history-access'));
     if(hasAssignee(record)){
       const devices=devicesForPerson(record);
       const assigned=node('button',`View all devices for ${record.employeeName||record.person} (${devices.length})`,'service-plaque');
@@ -3531,6 +3562,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       for(const [k,input] of inputs)input.disabled=!allowed.includes(k)||k==='person'||(k==='location'&&!locations.size);
       const employee = inputs.get('person');
       const currentEmployee = employee.value;
+      if(admin){eligibleEmployees.add(STOCKROOM);eligibleEmployees.add('');employee.replaceChildren(new Option('Unassigned',''),new Option('Unassigned – IT Stockroom',STOCKROOM));if(currentEmployee&&!eligibleEmployees.has(currentEmployee))employee.add(new Option(currentEmployee+' · Current assignment',currentEmployee));employee.value=currentEmployee;employee.disabled=false;}
       const locationStatus = locations.size ? '' : ' Location choices are unavailable.';
       message.textContent = 'Loading the Active List from KnowBe4…' + locationStatus;
       try {
@@ -3539,7 +3571,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         eligibleEmployees.add('');
         for (const name of people.values()) eligibleEmployees.add(name);
         const names = [...people.values()].sort((a, b) => a.localeCompare(b));
-        employee.replaceChildren(new Option('Unassigned', ''), ...names.map(name => new Option(name, name)));
+        employee.replaceChildren(new Option('Unassigned', ''), ...(admin?[new Option('Unassigned – IT Stockroom',STOCKROOM)]:[]), ...names.map(name => new Option(name, name)));
         if (currentEmployee && !eligibleEmployees.has(currentEmployee)) {
           employee.add(new Option(currentEmployee + ' · Current assignment', currentEmployee), 1);
         }
@@ -3559,7 +3591,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         for(const [k,input] of inputs){
           if(input.disabled||!allowed.includes(k)||input.value.trim()===(valid(record[k])?record[k]:''))continue;
           let v=input.value.trim();
-          if(k==='person'&&!eligibleEmployees.has(v))throw Error('Choose an employee from the Active List or select Unassigned.');
+          if(k==='person'&&!eligibleEmployees.has(v))throw Error('Choose an employee from the Active List, Unassigned, or IT Stockroom.');
           if(['tag','serial','imei'].includes(k)&&v&&records.some(r=>r!==record&&compact(r[k])===compact(v)))throw Error('That identifier belongs to another asset.');
           if(k==='manufacturer'&&fold(v)==='dell')v='Dell';
           changes[k]=v||(['type','manufacturer'].includes(k)?'Unclassified':'');
@@ -3954,7 +3986,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   function requestViewData(){
     if(!ready||loading||signal.aborted||demo)return;
     if(section==='Lifecycle'||section==='Sources & specifications'||section==='Equipment'&&(!equipmentPath||equipmentScope().some(r=>r.manufacturer==='Dell')))void ensureHardware();
-    if(section==='Asset explorer'||section==='Equipment'&&equipmentPath?.model||search.value.trim())void ensureEmployees();
+    if(section==='Asset explorer'||section==='Equipment'&&equipmentPath?.model||search.value.trim()&&section!=='IT Stockroom')void ensureEmployees();
     if(section==='Audit log')void ensureAudit();
     if(section==='Sources & specifications'&&!snapshotRead)snapshotRead=checkSnapshot();
   }
@@ -4188,7 +4220,7 @@ async function readFleet(settings,signal,{fresh=false}={}){
     const tabs=supplemental.tabs;carrier=supplemental.carrier;
     items=mergeAssets(tabs.filter(t=>activeSheets.has(fold(t.name))).flatMap(t=>t.records).filter(isAssetSource));
     const admin=fold(settings.account)==='thumphrey@tritonstone.com';
-    const hardware=['tag','serial','imei','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status'],assignment=['person','location'];
+    const hardware=['tag','serial','imei','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status',...STOCKROOM_FIELDS],assignment=['person','location'];
     const allowed=admin?[...assignment,...hardware]:assignment;
     const edits=Object.create(null);
     for(const [asset,fields] of (tabs.find(t=>t.name===portalSheet)?.changes||[]).slice(1)){

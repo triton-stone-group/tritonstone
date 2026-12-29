@@ -1,4 +1,4 @@
-import {makeAuditedFetch} from '../portal-audit.mjs?v=audit261223d';
+import {makeAuditedFetch} from '../portal-audit.mjs?v=stockroom261229a';
 const fetch=makeAuditedFetch("Outbound Mail");
 const trackingPattern = /^1Z[A-Z0-9]{16}$/;
 const imagePattern = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;

@@ -4,7 +4,7 @@ const guid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const phaseNames=new Set(['started','succeeded','failed','unconfirmed']);
 const methods=new Set(['POST','PUT','PATCH','DELETE']);
 const operations=new Set(['Open upload session','Append workbook rows','Create worksheet','Create table','Create item','Update workbook cells','Save file','Delete item','Update item','Save item','Upload file content']);
-const assetFields=new Set(['person','location','tag','serial','imei','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status']);
+const assetFields=new Set(['person','location','tag','serial','imei','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status','storageShelf','storageBin','cellularStatus']);
 const assetActions=new Set(['Location transfer','Assignment change','Asset updated','Note added','Returned to service','Returned to inventory','Reserved','Marked in transit','Sent for repair','Removed from circulation','Disposed / recycled','Reported lost','Reported stolen','Marked unavailable','Device status changed']);
 const text=(v,max,label,required=false)=>{
  if(typeof v!=='string'||v.length>max||(required&&!v.trim()))throw Error('Invalid '+label+'.');
