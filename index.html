@@ -1164,16 +1164,27 @@ async function operationsToken(write=false,interactive=true) {
   if(result.account?.homeAccountId!==account.homeAccountId||microsoftAccount?.homeAccountId!==account.homeAccountId)throw Error('Choose the same Triton account used to open the portal.');
   return result.accessToken;
 }
+// Private, in-memory only. Each access still verifies the current authorized file version.
+const operationsReadCache=new Map();
 async function readOperations(name,token,signal,fileName) {
-  const response=await fetch(operationsEndpoint(name,fileName),{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});
-  if(response.status===404) return {records:[],etag:null,notCreated:true};
-  if(!response.ok) throw Error('Could not read private OneDrive records ('+response.status+').');
-  const metadata=await response.json();
+  const owner=microsoftAccount?.homeAccountId,endpoint=operationsEndpoint(name,fileName);
+  const key=owner?JSON.stringify([owner,endpoint]):null;
+  const active=()=>{signal?.throwIfAborted();if(!owner||microsoftAccount?.homeAccountId!==owner||!sessionExpires||Date.now()>=sessionExpires)throw Error('Portal sign-in changed.');};
+  active();
+  const response=await fetch(endpoint,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});
+  active();
+  if(response.status===404){if(key)operationsReadCache.delete(key);return {records:[],etag:null,notCreated:true};}
+  if(!response.ok){if(key)operationsReadCache.delete(key);throw Error('Could not read private OneDrive records ('+response.status+').');}
+  const metadata=await response.json();active();
+  const saved=key&&operationsReadCache.get(key);
+  if(metadata.eTag&&saved?.etag===metadata.eTag)return structuredClone(saved);
   const file=await fetch(metadata['@microsoft.graph.downloadUrl'],{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal});
   if(!file.ok) throw Error('Could not download private records.');
-  const data=await file.json();
+  const data=await file.json();active();
   if(!Array.isArray(data.records)) throw Error('The private records file is not valid.');
-  return {records:data.records,document:data,etag:metadata.eTag};
+  const result={records:data.records,document:data,etag:metadata.eTag};
+  if(key&&metadata.eTag){operationsReadCache.set(key,structuredClone(result));while(operationsReadCache.size>16)operationsReadCache.delete(operationsReadCache.keys().next().value);}
+  return result;
 }
 function operationHero(view,title,description) {
   const hero=node('div','','operations-hero');
@@ -1534,7 +1545,13 @@ async function renderOperations(view,name,signal,{showHero = true,initialDraft=n
   const status=node('p','Loading private OneDrive records…','operations-status');status.setAttribute('role','status');
   const list=node('div','','operations-records');view.append(controls,status,list);
   if(lifecycle){const note=node('p',canWrite?'Transition records are saved to your private work OneDrive. Saving a draft does not perform employee setup or access changes.':'Transition records are private to your work OneDrive. The audited write pilot is owner-only; prepare or export drafts until multi-user write access is enabled.','operations-status');view.append(note);}
-  void appendModuleDocuments(view,name,signal);
+  if(moduleDocumentFolders[name]){
+    const docs=node('details','','module-documents');
+    docs.append(node('summary','Reference documents'));
+    view.append(docs);
+    let loaded=false;
+    docs.ontoggle=()=>{if(docs.open&&!loaded&&!signal.aborted){loaded=true;void appendModuleDocuments(docs,name,signal);}};
+  }
   let records=[],etag=null,ready=false;
   const outlookAccount=microsoftAccount;
   const canReadOutlook=name==='Task Tracker'&&outlookAccount?.username?.toLowerCase()==='thumphrey@tritonstone.com';
@@ -1903,7 +1920,7 @@ function renderDashboard(view) {
     const key=add(training,'div','','ops-key');
     for(const [name,n,color] of parts)if(n||name!=='Unknown'){const label=add(key,'span');add(label,'i').style.backgroundColor=color;add(label,'span',name+' '+n)}
   },failed(training,trainingStat));
-  track(after(350,()=>import(new URL('devices/roster.mjs?v=persistentWidgets261229a',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
+  track(after(350,()=>import(new URL('devices/roster.mjs?v=demandLoading261229a',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
     fleet.replaceChildren();deviceStat(data.total,'MDL · '+data.locations+' inventory labels');
     const top=data.families;
     for(const [name,n] of top){
@@ -1925,14 +1942,20 @@ function renderDashboard(view) {
     follow('Overdue tasks',rows.filter(r=>due(r)&&due(r)<day(0)).length,route('Task Tracker'));
     follow('Tasks due today',rows.filter(r=>due(r)===day(0)).length,route('Task Tracker'));
   });
-  operational(after(1200,()=>read('Shipment Tracker')),'Containers',rows=>{
-    const open=rows.filter(r=>r.values.Status!=='Arrived'&&r.values['Due date']);
-    follow('Past arrival date',open.filter(r=>r.values['Due date']<day(0)).length,route('Shipment Tracker'));
-    follow('Arrivals within 7 days',open.filter(r=>r.values['Due date']>=day(0)&&r.values['Due date']<day(7)).length,route('Shipment Tracker'));
+  // Extra operational summaries are user-initiated; automatic shipment notifications remain active.
+  const checkAlerts=btn(actions,'Check operational alerts',()=>{
+    checkAlerts.disabled=true;checkAlerts.textContent='Checking alerts…';
+    operational(read('Shipment Tracker'),'Containers',rows=>{
+      const open=rows.filter(r=>r.values.Status!=='Arrived'&&r.values['Due date']);
+      follow('Past arrival date',open.filter(r=>r.values['Due date']<day(0)).length,route('Shipment Tracker'));
+      follow('Arrivals within 7 days',open.filter(r=>r.values['Due date']>=day(0)&&r.values['Due date']<day(7)).length,route('Shipment Tracker'));
+    });
+    operational(read('Shipment Tracker',speedShipFile),'SpeedShip',rows=>follow('Open SpeedShip shipments',rows.length,route('Shipment Tracker',{feed:'speedship'})));
+    operational(read('Device Inventory'),'Setup queue',rows=>follow('Awaiting setup',rows.filter(r=>r.values.Status==='Awaiting setup').length,route('Device Setup Queue')));
+    operational(read('Employee Onboarding & Offboarding'),'Employee transitions',rows=>follow('Open employee transitions',rows.length,route('Employee Onboarding & Offboarding')));
+    checkAlerts.textContent='Operational alerts requested';
+    drawProgress();
   });
-  operational(after(1800,()=>read('Shipment Tracker',speedShipFile)),'SpeedShip',rows=>follow('Open SpeedShip shipments',rows.length,route('Shipment Tracker',{feed:'speedship'})));
-  operational(after(2400,()=>read('Device Inventory')),'Setup queue',rows=>follow('Awaiting setup',rows.filter(r=>r.values.Status==='Awaiting setup').length,route('Device Setup Queue')));
-  operational(after(3000,()=>read('Employee Onboarding & Offboarding')),'Employee transitions',rows=>follow('Open employee transitions',rows.length,route('Employee Onboarding & Offboarding')));
   drawProgress();
 }
 const hrSections = ['Overview','Executive Vision','People Directory','Org Chart','ADP','Benefits & Leave','Open Enrollment','Hiring','Onboarding','HR Requests',
@@ -3381,7 +3404,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount,key=current;
     const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('operations/workspace.css?v=alerts261223',portalRoot).href;view.append(stylesheet);
     const scopedRead=async(name,signal,file)=>{const token=await operationsToken(false,false);signal.throwIfAborted();const r=await readOperations(name,token,signal,file);if(!r.etag&&!r.notCreated)throw Error('Source unavailable');return r.records;};
-    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=persistentWidgets261229a',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
+    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=demandLoading261229a',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
     const getDirectoryToken=async interactive=>{
       if(account!==microsoftAccount||!await approvedAccount(account))throw Error('Owner account required');
       const request={scopes:['User.ReadBasic.All'],account};
@@ -3475,7 +3498,7 @@ function render() {
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=persistentWidgets261229a', portalRoot))
+    import(new URL('devices/roster.mjs?v=demandLoading261229a', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
         let term=portalQueryFor('Device Inventory');
@@ -4718,7 +4741,7 @@ async function runPortalSearch(term){
  }
  async function searchAssets(){
   try{
-   const {searchFleet}=await import(new URL('devices/roster.mjs?v=persistentWidgets261229a',portalRoot));
+   const {searchFleet}=await import(new URL('devices/roster.mjs?v=demandLoading261229a',portalRoot));
    const result=await searchFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},term,signal);
    if(!active())return;
    if(result.total>result.matches.length)limited=true;
@@ -4775,6 +4798,7 @@ async function approvedAccount(account) {
 }
 
 function endSession(message = '') {
+  operationsReadCache.clear();
   contractTextCache.clear();
   closePortalSearch(true);
   portalDestinationQuery=null;
@@ -4815,12 +4839,7 @@ function startSession(account, expires, absoluteExpires) {
   setLocked(false);
   armSessionTimer();
   render();
-  if(current!=='Device Inventory'&&current!=='Dashboard'){
-    import(new URL('devices/roster.mjs?v=persistentWidgets261229a',portalRoot)).then(({warmInventory})=>{
-      if(account===microsoftAccount&&sessionExpires>Date.now()&&current!=='Device Inventory')
-        warmInventory({account:account.username,userId:account.localAccountId,getToken:getSharePointToken});
-    }).catch(()=>{});
-  }
+  // Inventory is requested by Home's visible fleet card or Asset Management, not by unrelated sections.
   // The newsletter loads only when opened; alert polling runs after Home has painted.
   startSpeedShipAlerts(account);
 }

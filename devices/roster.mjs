@@ -980,11 +980,12 @@ async function parse(bytes, required = true) {
 
 // Share only the pending primary read within the authenticated session.
 let pendingInventory=null,lastInventory=null;
+const parsedWorkbooks=new Map();
 if(typeof window!=='undefined')window.addEventListener('triton-session-ended',()=>{
   pendingInventory?.controller.abort();
-  pendingInventory=null;lastInventory=null;
+  pendingInventory=null;lastInventory=null;parsedWorkbooks.clear();
 });
-function workbookClient(signal){
+function workbookClient(signal,owner=""){
   let driveRoot;
   function graph(url, token) {
     if (new URL(url).origin !== 'https://graph.microsoft.com') throw Error('Unexpected Microsoft Graph address.');
@@ -997,6 +998,8 @@ function workbookClient(signal){
     });
   }
   async function downloadWorkbook(metadata, token) {
+    const key=owner&&metadata.id&&metadata.parentReference?.driveId&&metadata.eTag?JSON.stringify([owner,metadata.parentReference.driveId,metadata.id,metadata.eTag]):null;
+    if(key&&parsedWorkbooks.has(key)){signal.throwIfAborted();return structuredClone(parsedWorkbooks.get(key));}
     let url = metadata['@microsoft.graph.downloadUrl'];
     if (!url) {
       const response = await graph(graphRoot + '/drives/' + encodeURIComponent(metadata.parentReference.driveId) + '/items/' + encodeURIComponent(metadata.id), token);
@@ -1012,13 +1015,17 @@ function workbookClient(signal){
     });
     if (!response.ok) throw Error('Workbook download failed (' + response.status + ').');
     const bytes=await response.arrayBuffer();
+    let parsed;
     try{
       const {parseOffThread}=await import('../workbook-worker.mjs?v=1');
-      return await parseOffThread('inventory',bytes,signal);
+      parsed=await parseOffThread('inventory',bytes,signal);
     }catch{
       signal.throwIfAborted();
-      return parse(bytes,false);
+      parsed=await parse(bytes,false);
     }
+    signal.throwIfAborted();
+    if(key){parsedWorkbooks.set(key,structuredClone(parsed));while(parsedWorkbooks.size>4)parsedWorkbooks.delete(parsedWorkbooks.keys().next().value);}
+    return parsed;
   }
   async function resolveWorkbook(token) {
     const response = await graph(graphRoot + '/sites/' + siteHost + ':' + sitePath + '?$select=id', token);
@@ -1039,7 +1046,7 @@ function workbookClient(signal){
     throw Error('IT Shared Documents is unavailable.');
   }
 
-  async function readPrimary(token){
+  async function readPrimary(token,onMetadata){
     const root=await resolveWorkbook(token);
     let activeFolderPath=folderPath;
     const endpoint=path=>root+'/root:/'+[...path,workbookName].map(encodeURIComponent).join('/');
@@ -1051,6 +1058,7 @@ function workbookClient(signal){
     }
     if(!response.ok)throw Error('MDL workbook returned '+response.status+'.');
     const metadata=await response.json();
+    onMetadata?.({driveRoot,activeFolderPath,activeFolderId:metadata.parentReference?.id});
     const next=await downloadWorkbook(metadata,token);
     if(!next.some(tab=>fold(tab.name)==='mdl'&&tab.records.length))throw Error('The MDL sheet has no inventory rows.');
     return {next,driveRoot,activeFolderPath,activeFolderId:metadata.parentReference?.id,itemId:metadata.id,name:metadata.name,url:metadata.webUrl,readAt:Date.now()};
@@ -1068,7 +1076,7 @@ export function warmInventory({account,userId,getToken}){
 
   entry.read=Promise.resolve().then(()=>getToken(false)).then(token=>{
     controller.signal.throwIfAborted();
-    return workbookClient(controller.signal).readPrimary(token);
+    return workbookClient(controller.signal,owner).readPrimary(token);
   });
   entry.read.catch(clear);
 }
@@ -1323,7 +1331,7 @@ export async function mountRoster(view, signal, {
     await load(true);
   }
   function finance(host,opts){
-    financials({node,records,rows:purchaseRows||[],estimate,money,host,ready:!!purchaseRows&&!preview&&!demo,openPDF,group:detailsGroup,...opts});
+    financials({node,records,rows:purchaseRows||[],estimate,money,host,ready:!!purchaseRows&&coreComplete&&!preview&&!loading&&!demo,openPDF,group:detailsGroup,...opts});
   }
   const routes=['dashboard','equipment','locations','lifecycle','assets','sources'];
   if(admin){sections.push('Financials');routes.push('financials','automation');sections.push('Automation Center')}
@@ -1367,8 +1375,8 @@ export async function mountRoster(view, signal, {
     const rows = tabs.find(tab => tab.name === portalSheet)?.changes || [];
     auditRows=rows.length?rows:[['Asset key','Changed fields','Saved at UTC']];
     assetEvents=readAssetEvents(auditRows).filter(e=>admin||e.action==='Historical edit');
-    historyNotice=admin?'Loading private portal activity…':'Private administrator audit details are not included in this view.';
-    if(admin)void readJournal().then(({events,skipped})=>{if(signal.aborted)return;const privateEvents=events.filter(e=>e.phase==='succeeded'&&e.assetDetail).map(e=>({...e.assetDetail,actor:e.actor,sourceTimestamp:e.assetDetail.at,at:e.at,key:e.assetDetail.key}));assetEvents=[...privateEvents,...assetEvents.filter(e=>!privateEvents.some(p=>p.id===e.id||(p.key===e.key&&p.sourceTimestamp===e.at)))];historyNotice=skipped?'Some private audit files could not be read. Activity may be incomplete; refresh to retry.':'';refreshOpenHistory?.();if(section==='Audit log')draw();}).catch(()=>{if(signal.aborted)return;historyNotice='Private portal activity could not be retrieved. Refresh inventory to retry.';refreshOpenHistory?.();if(section==='Audit log')draw();});
+    historyNotice=admin?'Open audit history to load private portal activity.':'Private administrator audit details are not included in this view.';
+
     for (const [asset, fields] of rows.slice(1)) {
       const change = JSON.parse(fields);
       if (!asset || !change || typeof change !== 'object' || Array.isArray(change)) {
@@ -1381,6 +1389,15 @@ export async function mountRoster(view, signal, {
     ready = true;
   }
 
+  let auditRead=null;
+  function ensureAudit(){
+    if(!admin||!ready||loading||auditRead||signal.aborted)return auditRead;
+    const generation=loadGeneration;
+    historyNotice='Loading private portal activity…';
+    refreshOpenHistory?.();
+    auditRead=readJournal().then(({events,skipped})=>{if(signal.aborted||generation!==loadGeneration)return;const privateEvents=events.filter(e=>e.phase==='succeeded'&&e.assetDetail).map(e=>({...e.assetDetail,actor:e.actor,sourceTimestamp:e.assetDetail.at,at:e.at,key:e.assetDetail.key}));assetEvents=[...privateEvents,...assetEvents.filter(e=>!privateEvents.some(p=>p.id===e.id||(p.key===e.key&&p.sourceTimestamp===e.at)))];historyNotice=skipped?'Some private audit files could not be read. Activity may be incomplete; refresh to retry.':'';refreshOpenHistory?.();if(section==='Audit log')draw();}).catch(()=>{if(signal.aborted||generation!==loadGeneration)return;historyNotice='Private portal activity could not be retrieved. Refresh inventory to retry.';refreshOpenHistory?.();if(section==='Audit log')draw();});
+    return auditRead;
+  }
   async function appendWorkbookRows(rows,detail) {
     const token = await getWorkbookWriteToken();
     const endpoint = driveRoot + '/items/' + encodeURIComponent(workbookId) + '/workbook';
@@ -1455,7 +1472,7 @@ export async function mountRoster(view, signal, {
     if(Object.hasOwn(changes,'location')&&!assignmentLocations().has(changes.location)){
       throw Error('Select a current location from the Branch Directory.');
     }
-    if(!ready||!r.key||Object.keys(changes).some(k=>!allowed.includes(k)))throw Error('Refresh the inventory and check the asset identifier.');
+    if(!ready||preview||loading||!r.key||Object.keys(changes).some(k=>!allowed.includes(k)))throw Error('Refresh the inventory and check the asset identifier.');
     const event=makeAssetEvent(r,changes,reason,account,new Date().toISOString(),crypto.randomUUID());
     const latest=await client.readPrimary(await getToken(false));
     const rows=latest.next.find(t=>t.name===portalSheet)?.changes||[];
@@ -1525,17 +1542,17 @@ export async function mountRoster(view, signal, {
   const freshness=node('div','','inventory-freshness');
   freshness.setAttribute('role','status');
   ui.insertBefore(freshness,breakdown);
-  let primaryAt=0,preview=false,version=0;
+  let primaryAt=0,preview=false,version=0,coreComplete=false,loadGeneration=0;
   function restore(){
     if(!owner||!lastInventory||lastInventory.owner!==owner||Date.now()-lastInventory.time>15*60000)return;
-    records=lastInventory.items;primaryAt=lastInventory.time;preview=true;
+    records=structuredClone(lastInventory.items);purchaseRows=structuredClone(lastInventory.purchases);primaryAt=lastInventory.time;preview=true;coreComplete=true;
     sourceNotes=['Previous view from this sign-in'];
     prepareControls();
-    freshness.textContent='Checking for updates…';
+    freshness.textContent='Last verified inventory · '+new Date(primaryAt).toLocaleTimeString()+' · checking for updates…';
   }
   function remember(){
-    if(!owner||preview||!records.length||!primaryAt||signal.aborted)return;
-    lastInventory={owner,time:primaryAt,items:records};
+    if(!owner||preview||!coreComplete||!ready||loading||!records.length||!primaryAt||signal.aborted)return;
+    lastInventory={owner,time:primaryAt,items:structuredClone(records),purchases:structuredClone(purchaseRows)};
   }
   let employeeDirectory=[],employeeDirectoryState='loading';
   function devicesForPerson(record){
@@ -2460,7 +2477,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const reviewAssetCount=reviewLocations.reduce((sum,g)=>sum+g.items.length,0);
     const locationSummary=directoryReady?activeBranches.length+' active locations':named(locations)+' inventory location labels';
     const missing=records.filter(r=>[r.type,r.manufacturer].includes('Unclassified'));
-    const data=inventory.map(r=>({r,...estimate(r),w:coverage(r)})),scheduled=data.filter(x=>x.due);
+    const data=section==='Lifecycle'?inventory.map(r=>({r,...estimate(r),w:coverage(r)})):[],scheduled=data.filter(x=>x.due);
     const dell=records.filter(r=>r.manufacturer==='Dell');
     const cards=add(root,'div','','tiles');
     const colors=['#50dcff','#718bff','#b099ff','#43e2b1','#ffbc74','#f889bc','#98adc8'];
@@ -2745,14 +2762,14 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       cards.remove();
       const row=add(root,'div','','command tech-command fleet-dashboard-grid');
       const inventoryVisible=records.length>0;
-      const waiting=loading||preview;
+      const waiting=loading;
       const inventoryMessage=waiting?'Loading inventory…':'Inventory unavailable';
       const hero=button(row,'',()=>go(4),'core');
       hero.disabled=!inventoryVisible;
       hero.setAttribute('aria-busy',String(waiting));
       add(hero,'span','Total Equipment','dash-title');
       add(hero,'strong',inventoryVisible?records.length.toLocaleString():'—');
-      add(hero,'span',inventoryVisible?locationSummary:inventoryMessage,'caption');
+      add(hero,'span',inventoryVisible?(coreComplete?locationSummary:'Partial inventory · carrier records unavailable'):inventoryMessage,'caption');
       const tower=add(hero,'span','','server');
       tower.setAttribute('aria-hidden','true');
       for(let i=0;i<4;i++)add(tower,'i').style.bottom=(i*17)+'px';
@@ -2781,7 +2798,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       // Only the Financials-authorized account sees these cards; retain the
       // layout through refreshes without displaying incomplete purchase totals.
       if(admin&&!demo){
-        const sourceReady=!preview&&!loading&&ready&&inventoryVisible&&purchaseRows!==null;
+        const sourceReady=coreComplete&&(preview||!loading&&ready)&&inventoryVisible&&purchaseRows!==null;
         const purchaseMessage=waiting?'Loading purchase records…':'Purchase records unavailable';
         const placeholder=waiting?'Loading…':'Unavailable';
         const m=sourceReady?portfolioMetrics(records,purchaseRows,estimate):{total:0,paid:[],dated:[],investment:null,age:null};
@@ -2853,7 +2870,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         const counters=add(panel,'div','','equipment-summary');
         for(const [label,value,cls] of [['Total devices',all.length,'total'],['In warranty',summary.active,'active'],['Out of warranty',summary.expired,'expired'],['Warranty unknown',summary.unknown,'unknown']]){
           const metric=add(counters,'div','','equipment-metric '+cls);
-          add(metric,'strong',value.toLocaleString());add(metric,'span',label);
+          add(metric,'strong',hardwarePending&&cls!=='total'?'…':value.toLocaleString());add(metric,'span',label);
         }
         if(!model){
           const brands=counts(all,'manufacturer');
@@ -2893,7 +2910,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
             const w=equipmentWarranty(group.items,coverage,new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
             const coverageRow=add(text,'div','','equipment-model-warranty');
             for(const [label,n,cls] of [['In warranty',w.active,'active'],['Out of warranty',w.expired,'expired'],['Unknown',w.unknown,'unknown']]){
-              const stat=add(coverageRow,'span','','equipment-warranty-stat '+cls);add(stat,'b',String(n));add(stat,'small',label);
+              const stat=add(coverageRow,'span','','equipment-warranty-stat '+cls);add(stat,'b',hardwarePending&&group.manufacturer==='Dell'?'…':String(n));add(stat,'small',label);
             }
             add(text,'span','View devices ›','equipment-view-link');
           }
@@ -3111,6 +3128,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     explorer.hidden=!results;
     manager.hidden=section!=='Locations'||searching||!manageLocations;
     controls.hidden=mode!=='assets';
+    if(!overview.hidden&&section==='Dashboard'){status.textContent='';dashboard();return;}
+    requestViewData();
     const match=filters();
     const visible=filterAssets((scoped?equipmentScope():scope&&!searching?records.filter(r=>scope.items.has(rowId(r))):records).filter(r=>
       (!match.category||r.category===match.category)&&(!match.modelGroup||r.modelGroup===match.modelGroup)),match);
@@ -3259,7 +3278,19 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     return assignmentRoster;
   }
 
-  function showDetails(record,startTab='Equipment') {
+  async function showDetails(record,startTab='Equipment') {
+    const currentSection=section;
+    if(!loading&&ready){
+      const pending=[];
+      if(record.manufacturer==='Dell')pending.push(ensureHardware());
+      if(startTab==='Assignment')pending.push(ensureEmployees());
+      if(pending.length){status.textContent='Loading selected device details…';await Promise.allSettled(pending);if(!signal.aborted&&section===currentSection)status.textContent='';}
+    }
+    if(signal.aborted||section!==currentSection)return;
+    const current=records.find(r=>rowId(r)===rowId(record));
+    if(current)renderDetails(current,startTab);
+  }
+  function renderDetails(record,startTab='Equipment') {
     const openedVersion=version;
     const dialog = node('dialog', '', 'operation-dialog mdl-detail'),
       head = node('div', '', 'mdl-detail-heading'),
@@ -3323,6 +3354,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       });
       if(!edit.hidden){actions.hidden=!['Assignment','Audit history'].includes(name)&&(!admin||!['Equipment','Warranty & lifecycle'].includes(name));edit.textContent=name==='Audit history'?'Add note / edit':'Edit';}
       if(name==='Audit history')activityPane.insertBefore(actions,historyHost);else form.append(actions);
+      if(name==='Audit history')void ensureAudit();
       body.scrollTop=0;
     }
     function fields(name,keys){
@@ -3498,13 +3530,13 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     dialog.showModal();
   }
 
-  const client=workbookClient(signal);
+  const client=workbookClient(signal,owner);
   const {graph,downloadWorkbook}=client;
   async function findAtt(token) {
     const preferred=await graph(sharedPath('AT&T List.xlsx'),token);
     if(preferred.ok){attToken=null;return preferred.json()}
     if(preferred.status!==404)throw Error('Shared AT&T workbook returned '+preferred.status+'.');
-    const searchUrl = driveRoot + "/root/search(q='AT%26T')?$select=id,name,webUrl,parentReference,lastModifiedDateTime";
+    const searchUrl = driveRoot + "/root/search(q='AT%26T')?$select=id,name,webUrl,parentReference,lastModifiedDateTime,eTag";
     const response = await graph(searchUrl, token);
     if (!response.ok) throw Error('AT&T source search returned ' + response.status + '.');
     const data = await response.json();
@@ -3519,7 +3551,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     }
     if (!items.some(item => /at&t.*list.*\.xlsx$/i.test(item.name)) && getPersonalToken) {
       const personalToken = await getPersonalToken(false);
-      const personal = await graph(graphRoot + "/me/drive/root/search(q='AT%26T')?$select=id,name,webUrl,parentReference,lastModifiedDateTime", personalToken);
+      const personal = await graph(graphRoot + "/me/drive/root/search(q='AT%26T')?$select=id,name,webUrl,parentReference,lastModifiedDateTime,eTag", personalToken);
       if (personal.ok) {
         const data = await personal.json();
         items.push(...data.value);
@@ -3690,7 +3722,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       })))
     };
     saveAtt.disabled = false;
-    rebuild();
+    if(!loading)rebuild();
     sourceStatus.textContent = sourceNotes.join(' · ');
   }
   importAtt.onchange = async () => {
@@ -3819,19 +3851,67 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       saveFactory.disabled = false;
     }
   };
+  let hardwareRead=null,employeeRead=null,snapshotRead=null,hardwarePending=false;
+  function ensureHardware(){
+    if(!ready||loading||signal.aborted)return Promise.resolve();
+    if(!hardwareRead){
+      hardwarePending=true;
+      const generation=loadGeneration;
+      hardwareRead=Promise.all([loadFactory(),getToken(false).then(loadDell)]).then(()=>getToken(false).then(loadDellReference)).catch(()=>{}).finally(()=>{
+        hardwarePending=false;
+        if(signal.aborted)return;
+        if(generation!==loadGeneration){hardwareRead=null;requestViewData();return;}
+        sourceStatus.textContent=sourceNotes.join(" · ");
+        if(['Equipment','Lifecycle','Sources & specifications','Asset explorer'].includes(section))draw();
+      });
+    }
+    return hardwareRead;
+  }
+  function ensureEmployees(){
+    if(!ready||loading||signal.aborted)return Promise.resolve();
+    if(!employeeRead){
+      const generation=loadGeneration;
+      employeeRead=loadAssignmentRoster().then(()=>{if(!signal.aborted&&generation===loadGeneration)prepareControls();}).catch(()=>{if(!signal.aborted&&generation===loadGeneration)draw();});
+    }
+    return employeeRead;
+  }
+  function requestViewData(){
+    if(!ready||loading||signal.aborted||demo)return;
+    if(section==='Lifecycle'||section==='Sources & specifications'||section==='Equipment'&&equipmentPath&&equipmentScope().some(r=>r.manufacturer==='Dell'))void ensureHardware();
+    if(section==='Asset explorer'||section==='Equipment'&&equipmentPath?.model||search.value.trim())void ensureEmployees();
+    if(section==='Audit log')void ensureAudit();
+    if(section==='Sources & specifications'&&!snapshotRead)snapshotRead=checkSnapshot();
+  }
   async function load(interactive = false) {
     if(refresh.disabled)return;
     loading=true;ready=false;refresh.disabled=true;
+    // Keep a complete previous snapshot visible, but read-only until the core is revalidated.
+    if(coreComplete&&records.length)preview=true;
+    loadGeneration++;auditRead=null;snapshotRead=null;
+    if(!hardwarePending)hardwareRead=null;
+    employeeRead=null;
     void syncBranches();
-    const employeeRead=loadAssignmentRoster().catch(()=>null);
-    const savedTime=primaryAt;
-    let received=false;
-    freshness.textContent=records.length?'Checking for updates…':'Connecting to the inventory workbook…';
+    const savedTime=primaryAt,previousPurchases=purchaseRows;
+    let received=false,carrierComplete=false,painted=false;
+    freshness.textContent=records.length?'Last verified inventory · '+new Date(primaryAt).toLocaleTimeString()+' · checking for updates…':'Connecting to the inventory workbook…';
     if(section==='Dashboard'&&mode==='overview'&&!search.value.trim())draw();
     try {
       const warm=!savedTime&&!interactive&&takeWarm(owner);
       const tokenRead=Promise.resolve().then(()=>getToken(interactive));
-      const primary=warm?warm.catch(()=>tokenRead.then(client.readPrimary)):tokenRead.then(client.readPrimary);
+      let carrierRead;
+      // Start the carrier lookup/download as soon as the primary folder is resolved.
+      // The results are committed together, never as a misleading partial total.
+      const fetchCarrier=async token=>{
+        try{
+          const metadata=await findAtt(token)||attSource;
+          return metadata?{metadata,data:await downloadWorkbook(metadata,attToken||token)}:{missing:true};
+        }catch(error){return {error};}
+      };
+      const direct=token=>client.readPrimary(token,folder=>{
+        driveRoot=folder.driveRoot;activeFolderId=folder.activeFolderId;activeFolderPath=folder.activeFolderPath;
+        carrierRead=fetchCarrier(token);
+      });
+      const primary=warm?warm.catch(()=>tokenRead.then(direct)):tokenRead.then(direct);
       const [result,token]=await Promise.all([primary,tokenRead]);
       if(warm&&pendingInventory?.read===warm)pendingInventory=null;
       signal.throwIfAborted();
@@ -3839,7 +3919,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       activeFolderPath=result.activeFolderPath;
       activeFolderId=result.activeFolderId;
       workbookId=result.itemId;
-      purchaseRows=admin?purchasesFrom(result.next):null;
+      const nextPurchases=admin?purchasesFrom(result.next):null;
       loadWorkbookEdits(result.next);
       const fresh=setTabs(result.next,result.name);
       const oldAtt=tabs.filter(t=>fold(t.name)==='at&t list');
@@ -3847,49 +3927,57 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       source.href=result.url;source.hidden=false;
       primaryAt=result.readAt;
       sourceNotes=['MDL and Device Inventory loaded'];
-      preview=false;
       received=true;
-      rebuild();
-      if(!savedTime)remember();
-      freshness.textContent='Updating supplemental records…';
+      carrierComplete=fresh.some(tab=>fold(tab.name)==='at&t list'&&tab.records.length);
+      freshness.textContent=records.length?'Last verified inventory · checking cellular records…':'Loading cellular inventory…';
       const enrich=async()=>{
         try {
-          attSource = await findAtt(token) || attSource;
-          if(attSource){
-            const data=await downloadWorkbook(attSource,attToken||token);
-            signal.throwIfAborted();
-            await attachAtt(data,attSource.name);
+          const supplemental=await (carrierRead||fetchCarrier(token));
+          signal.throwIfAborted();
+          if(supplemental.error)throw supplemental.error;
+          if(supplemental.metadata){
+            attSource=supplemental.metadata;
+            await attachAtt(supplemental.data,attSource.name);
+            carrierComplete=tabs.some(t=>fold(t.name)==='at&t list'&&t.records.length);
             attLink.href=attSource.webUrl;attLink.hidden=false;
           }else sourceNotes.push('AT&T workbook connection needed');
         }catch(error){sourceNotes.push('Some results are unavailable.')}
-        if(!tabs.some(tab=>fold(tab.name)==='at&t list'))await loadAttSnapshot();
-        else await checkSnapshot();
+        if(!carrierComplete){const restored=await loadAttSnapshot();carrierComplete=restored&&tabs.some(t=>fold(t.name)==='at&t list'&&t.records.length);if(carrierComplete)sourceNotes.push('Saved cellular snapshot used · verify currency in Sources & specifications');}
       };
-      await Promise.all([enrich(),loadFactory(),loadDell(token),employeeRead]);
-      await loadDellReference(token);
+      await enrich();
       signal.throwIfAborted();
       loading=false;
-      rebuild();
+      if(!carrierComplete&&coreComplete&&records.length){
+        purchaseRows=previousPurchases;primaryAt=savedTime;preview=true;ready=false;
+        freshness.textContent='Cellular refresh incomplete · showing last verified inventory.';
+        sourceStatus.textContent=sourceNotes.join(' · ');
+        draw();painted=true;return;
+      }
+      preview=false;coreComplete=carrierComplete;purchaseRows=nextPurchases;
+      // Optional sources must not delay the six core widgets.
+      rebuild();painted=true;
       remember();
+      requestViewData();
       sourceStatus.textContent=sourceNotes.join(' · ');
-      freshness.textContent=sourceNotes.some(x=>/multiple|needed|unavailable|failed/i.test(x))?'Some inventory records need attention. Check Sources & specifications.':'';
+      freshness.textContent=!coreComplete?'Partial inventory · carrier source unavailable.':sourceNotes.some(x=>/multiple|needed|unavailable|failed|snapshot used/i.test(x))?'Some inventory records need attention. Check Sources & specifications.':'';
     } catch(error){
       if(signal.aborted)return;
       if(!received&&/\b(401|403)\b/.test(error.message)){
-        records=[];tabs=[];preview=false;primaryAt=0;
+        records=[];tabs=[];preview=false;primaryAt=0;coreComplete=false;purchaseRows=null;parsedWorkbooks.clear();
         lastInventory=null;
         list.replaceChildren();
         ui.querySelectorAll('dialog').forEach(d=>d.close());
       }
+      if(preview){purchaseRows=previousPurchases;primaryAt=savedTime;ready=false;}
       freshness.textContent=records.length?'Refresh incomplete · Showing previously loaded inventory.':'Inventory unavailable';
       status.textContent='Unable to complete this request. Please try again.';
     } finally {
       loading=false;refresh.disabled=false;
-      if(!signal.aborted&&section==='Dashboard'&&mode==='overview'&&!search.value.trim()){
+      if(!painted&&!signal.aborted&&section==='Dashboard'&&mode==='overview'&&!search.value.trim()){
         const message=status.textContent;
         draw();
         if(message)status.textContent=message;
-      }else if(!demo&&!records.length)overview.replaceChildren(node('p','Check Sources & specifications or refresh inventory.'));
+      }else if(!painted&&!demo&&!records.length)overview.replaceChildren(node('p','Check Sources & specifications or refresh inventory.'));
     }
   }
   refresh.onclick = () => load();
@@ -3918,8 +4006,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     limit += 8;
     draw();
   };
-  go(Math.max(0,routes.indexOf(new URL(location.href).searchParams.get('inventory'))),false);
   restore();
+  go(Math.max(0,routes.indexOf(new URL(location.href).searchParams.get('inventory'))),false);
   await load();
   if(!signal.aborted&&initialQuery){
     if(exactTag)go(4,false);
@@ -4012,7 +4100,8 @@ async function readFleet(settings,signal,{fresh=false}={}){
   signal.throwIfAborted();
   let items,source,carrier;
   if(!fresh&&lastInventory?.owner===owner&&Date.now()-lastInventory.time<60000){
-    items=lastInventory.items;source='Current inventory view';
+    items=structuredClone(lastInventory.items);source='Last complete inventory view';
+    const directory=await readEmployeeDirectory(settings,signal).catch(()=>[]);signal.throwIfAborted();groupEmployeeAssets(items,directory);
   }else if(!fresh&&fleetSearchCache?.owner===owner&&Date.now()-fleetSearchCache.time<60000){
     items=fleetSearchCache.items;source=fleetSearchCache.source||'Primary inventory and available carrier records';carrier=fleetSearchCache.carrier;
   }else{
