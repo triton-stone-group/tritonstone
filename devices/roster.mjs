@@ -1721,6 +1721,33 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 @container(max-width:960px){.night .fleet .fleet-dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.night .fleet .fleet-dashboard-grid>.makers{grid-column:auto}.night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:clamp(28px,4.4cqw,43px)}}
 @container(max-width:680px){.night .fleet .fleet-dashboard-grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(296px,1fr)}.night .fleet .fleet-dashboard-grid>.core,.night .fleet .fleet-dashboard-grid>article,.night .fleet .fleet-dashboard-grid>.tech-kpi{padding:18px}.night .fleet .fleet-dashboard-grid .column{font-size:11px}.night .fleet .fleet-dashboard-grid .manufacturer-body{grid-template-columns:minmax(76px,.8fr) minmax(0,1.5fr)}.night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:36px}}
 @container(max-width:350px){.night .fleet .fleet-dashboard-grid .manufacturer-body{gap:8px;grid-template-columns:minmax(60px,.6fr) minmax(0,1.6fr)}.night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:30px}.night .fleet .fleet-dashboard-grid .metric-art{right:8px;top:44px;width:132px;transform:scale(.86);transform-origin:right top}}
+
+/* Full-size interactive distribution pies; the tooltip replaces the permanent legend. */
+.fleet .fleet-distribution-card,.fleet .fleet-dashboard-grid>.makers{display:flex;flex-direction:column;min-width:0}
+.fleet .fleet-distribution{position:relative;display:grid;place-items:center;flex:1;min-height:0;min-width:0}
+.fleet .fleet-pie-svg{display:block;width:min(100%,320px);height:auto;aspect-ratio:1;overflow:visible;filter:drop-shadow(0 7px 13px #06172c55)}
+.fleet .fleet-dashboard-grid .fleet-pie-svg{width:min(100%,232px);max-height:100%}
+.fleet .fleet-pie-slice{cursor:pointer;stroke:#183451;stroke-width:.65;stroke-linejoin:round;outline:none}
+.fleet .fleet-pie-slice:is(:hover,:focus-visible,.is-pie-active){filter:brightness(1.12);stroke:#eefaff;stroke-width:1.4}
+.fleet .fleet-pie-percent{fill:#091c33;font:850 19px system-ui;text-anchor:middle;dominant-baseline:central;pointer-events:none;user-select:none}
+.fleet .fleet-pie-percent.is-small{font-size:12px}
+.fleet .fleet-pie-tooltip{position:absolute;z-index:2;bottom:0;left:50%;transform:translateX(-50%);max-width:100%;box-sizing:border-box;padding:7px 12px;border:1px solid #6ec5f1;border-radius:9px;background:#0b2037;color:#f3f9ff;box-shadow:0 6px 15px #07162690;font:700 13px/1.3 system-ui;text-align:center;white-space:normal;pointer-events:none}
+.fleet .fleet-pie-tooltip[hidden]{display:none!important}
+.fleet .fleet-pie-tooltip small{color:#b8d8ed;font-size:11px;white-space:nowrap;opacity:1}
+
+
+.night .fleet .directory-card button.site-card{padding:10px 13px;min-height:0}
+.night .directory-card .site-count{gap:5px}
+.night .directory-card .site-count strong{font-size:24px}
+.fleet .location-assignment-summary{display:flex;flex-wrap:wrap;gap:3px 10px;align-items:baseline;margin:5px 0 8px;font-size:12px;font-weight:720;color:inherit}
+.night .fleet .location-assignment-summary{color:#b9e7ff}
+.fleet .location-device-breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(105px,100%),1fr));gap:3px 9px}
+.fleet .location-device-type{display:flex;align-items:baseline;gap:5px;min-width:0;font-size:12px;line-height:1.3;overflow-wrap:anywhere}
+.fleet .sites .location-device-type b{float:none;padding:0;background:none;font-weight:850;font-variant-numeric:tabular-nums;min-width:1.2em;text-align:right}
+.night .fleet .sites .location-device-type b{color:#f5faff}
+.fleet .location-other-devices{margin-top:6px;font-size:11px!important;line-height:1.3}
+.night .fleet .location-other-devices{color:#ffcf92;opacity:1}
+
 `;
   const base=2027;
   let lifeStart=base,lifeMode='Planned replacements',lifeGroup='category',lifeExpanded=false;
@@ -1997,11 +2024,105 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const cards=add(root,'div','','tiles');
     const colors=['#50dcff','#718bff','#b099ff','#43e2b1','#ffbc74','#f889bc','#98adc8'];
     const tint=key=>key==='Unclassified'?'#ffb571':colors[Math.max(0,types.findIndex(([k])=>k===key))%colors.length];
+
+    function renderDistributionPie(parent,key,values){
+      const chart=add(parent,'div','','fleet-distribution');
+      const entries=values.filter(([,n])=>Number.isFinite(n)&&n>0);
+      const total=entries.reduce((sum,[,n])=>sum+n,0);
+      if(!total){add(chart,'small','No equipment data');return;}
+      const ns='http://www.w3.org/2000/svg';
+      const svgNode=(tag,attrs={})=>{
+        const item=document.createElementNS(ns,tag);
+        for(const [name,value] of Object.entries(attrs))item.setAttribute(name,String(value));
+        return item;
+      };
+      const svg=svgNode('svg',{class:'fleet-pie-svg',viewBox:'0 0 240 240',role:'group','aria-label':key==='manufacturer'?'Manufacturer breakdown':'Asset classification breakdown'});
+      chart.append(svg);
+      const tooltip=add(chart,'div','','fleet-pie-tooltip');
+      tooltip.hidden=true;
+      tooltip.setAttribute('aria-hidden','true');
+      const tipName=add(tooltip,'span');
+      const tipPercent=add(tooltip,'small');
+      const brandColors=[...colors,'#29a9b9','#e1d26e','#ef777c','#8bc5fb','#ad8ad8'];
+      const center=120,radius=116;
+      const point=(angle,r=radius)=>[center+r*Math.cos(angle),center+r*Math.sin(angle)];
+      let angle=-Math.PI/2,active=null,touchSelection=null;
+      const hide=()=>{
+        active?.classList.remove('is-pie-active');
+        active=null;tooltip.hidden=true;
+      };
+      const show=(slice,label,n,percent)=>{
+        active?.classList.remove('is-pie-active');
+        active=slice;slice.classList.add('is-pie-active');
+        tipName.textContent=label+'  ·  '+n.toLocaleString();
+        tipPercent.textContent=percent.toFixed(1)+'% of equipment';
+        tooltip.hidden=false;
+      };
+      const labels=[];
+      for(const [i,[label,n]] of entries.entries()){
+        const fraction=n/total,percent=100*fraction,end=angle+fraction*2*Math.PI;
+        const [x1,y1]=point(angle),[x2,y2]=point(end);
+        const fill=key==='category'?tint(label):brandColors[i%brandColors.length];
+        const detail=label+' · '+n.toLocaleString()+' devices · '+percent.toFixed(1)+'%';
+        const slice=fraction>=1
+          ?svgNode('circle',{cx:center,cy:center,r:radius})
+          :svgNode('path',{d:'M '+center+' '+center+' L '+x1+' '+y1+' A '+radius+' '+radius+' 0 '+(fraction>.5?1:0)+' 1 '+x2+' '+y2+' Z'});
+        for(const [name,value] of Object.entries({class:'fleet-pie-slice',fill,tabindex:0,role:'button','aria-label':detail+'; view equipment'}))slice.setAttribute(name,String(value));
+        const display=()=>show(slice,label,n,percent);
+        let touch=false;
+        slice.addEventListener('pointerenter',event=>{if(event.pointerType!=='touch')display();});
+        slice.addEventListener('pointerleave',event=>{if(event.pointerType!=='touch'&&active===slice)hide();});
+        slice.addEventListener('pointerdown',event=>{touch=event.pointerType==='touch';});
+        slice.addEventListener('focus',display);
+        slice.addEventListener('blur',()=>{if(touchSelection===slice)touchSelection=null;if(active===slice)hide();});
+        slice.addEventListener('click',()=>{
+          if(touch&&touchSelection!==slice){touchSelection=slice;display();return;}
+          touchSelection=null;exploreBy(key,label);
+        });
+        slice.addEventListener('keydown',event=>{
+          if(event.key==='Escape'){touchSelection=null;hide();}
+          if(event.key==='Enter'||event.key===' '){event.preventDefault();exploreBy(key,label);}
+        });
+        svg.append(slice);
+        // Tiny sectors retain their exact area and accessible details instead of overlapping labels.
+        if(percent>=5.5){
+          const [x,y]=fraction>=1?[center,center]:point(angle+(end-angle)/2,radius*(percent<12?.76:.60));
+          const labelNode=svgNode('text',{x,y,class:'fleet-pie-percent'+(percent<12?' is-small':''),'aria-hidden':'true'});
+          labelNode.textContent=Math.round(percent)+'%';
+          labels.push(labelNode);
+        }
+        angle=end;
+      }
+      svg.append(...labels);
+    }
     function stack(parent,entries){
       const strip=add(parent,'span','','spectrum');
       for(const [k,n,c] of entries){
         const v=add(strip,'i');v.style.cssText='flex:'+n+';background:'+c;v.title=k+' · '+n;
       }
+    }
+    function locationDeviceLabel(record){
+      if(record.category==='Phones'){
+        if(record.manufacturer==='Apple'||/iphone/i.test(record.type||'')||/iphone/i.test(record.model||''))return 'iPhones';
+        if(record.manufacturer==='Samsung')return 'Samsung phones';
+      }
+      if(record.category==='Tablets'&&(record.manufacturer==='Apple'||/ipad/i.test(record.type||'')||/ipad/i.test(record.model||'')))return 'iPads';
+      return record.category||'Requires Review';
+    }
+    function locationAssignmentStats(items){
+      const people=new Set();
+      let assigned=0;
+      for(const asset of items){
+        if(!isPersonAssignment(asset.person)||asset.employeeReview)continue;
+        const name=employeeNameKey(asset.person);
+        // A verified directory identity takes precedence over conservative fallback names.
+        const directoryMatch=asset.employeeKey?.startsWith('directory:');
+        const nonPerson=/\b(inventory|shared|stock|kiosk|conference|training|warehouse|front desk|reception|display|loaner|test|spare|general|pool|showroom|office|branch|device|printer)\b/i.test(name);
+        if(!directoryMatch&&(nonPerson||employeeWords(asset.person).length<2||!/\p{L}/u.test(name)))continue;
+        people.add(asset.employeeKey||'observed:'+name);
+        assigned++;
+      }
+      return {people:people.size,assigned,other:items.length-assigned,ratio:people.size?assigned/people.size:null};
     }
     function sites(parent,full){
       const panel=add(parent,'div','','directory');
@@ -2027,7 +2148,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const selected=full?[...displayGroups].sort((a,b)=>a.key.localeCompare(b.key)):displayGroups.slice(0,4);
       function card(host,key,items,branch,possible,only=false,labels=new Set()){
         const name=only?branch.code||branch.branchName:key==='Unclassified'?'Missing location':key;
-        const mix=counts(items,'category'),n=items.length;
+        const mix=counts(items.map(record=>({category:locationDeviceLabel(record)})),'category'),n=items.length;
+        const usage=locationAssignmentStats(items);
         const freeItems=items.filter(available);
         const inspect=()=>drill(name,items);
         const info=()=>branchDetails(branch,name,items,possible,inspect);
@@ -2069,10 +2191,17 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           const b=button(wrapper,'',inspect,'site-card');
           const count=add(b,'span','','site-count');add(count,'strong',String(n));add(count,'small',n===1?'device':'devices');
           add(count,'span','View equipment');
-          stack(b,mix.map(([k,v])=>[k,v,tint(k)]));
-          add(b,'small',mix[0][0]+' · '+mix[0][1]+(mix.length>1?'   + '+(mix.length-1)+' more '+(mix.length===2?'type':'types'):''));
-          b.title=name+'\n'+mix.map(([k,v])=>k+' · '+v).join('\n');
-          b.setAttribute('aria-label','View equipment for '+name+' · '+n+' devices');
+          const metrics=add(b,'span','','location-assignment-summary');
+          add(metrics,'span',usage.people+' '+(usage.people===1?'person':'people')+' assigned');
+          add(metrics,'span',usage.ratio===null?'— devices/person':usage.ratio.toFixed(1)+' devices/person');
+          const breakdown=add(b,'span','','location-device-breakdown');
+          for(const [label,qty] of mix){
+            const line=add(breakdown,'span','','location-device-type');
+            add(line,'b',String(qty));add(line,'span',label);
+          }
+          if(usage.other)add(b,'small',usage.other+' shared, unassigned or needs review','location-other-devices');
+          b.title=name+'\n'+mix.map(([k,v])=>k+' · '+v).join('\n')+'\n'+usage.people+' distinct named assignees · '+usage.assigned+' person-assigned devices'+(usage.ratio===null?'':' · '+usage.ratio.toFixed(1)+' assigned devices/person')+(usage.other?'\n'+usage.other+' excluded from the person average (shared, unassigned or uncertain)':'');
+          b.setAttribute('aria-label','View equipment for '+name+' · '+n+' devices · '+usage.people+' people assigned'+(usage.ratio===null?'':' · '+usage.ratio.toFixed(1)+' devices per person'));
         }
         if(branch||freeItems.length){
           const footer=add(wrapper,'div','','location-footer');
@@ -2141,28 +2270,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       }
       const brandsBox=add(row,'article','','makers');
       add(brandsBox,'h2','Manufacturers','dash-title');
-      const makersBody=add(brandsBox,'div','','manufacturer-body');
-      const pie=add(makersBody,'div','','manufacturer-pie');
-      const legend=add(makersBody,'div','','manufacturer-legend');
-      const brandColors=[...colors,'#29a9b9','#e1d26e','#ef777c','#8bc5fb','#ad8ad8'];
-      const brandTotal=brands.reduce((sum,[,n])=>sum+n,0);
-      let cumulative=0;
-      const segments=brands.map(([,n],i)=>{
-        const from=cumulative; cumulative+=n/(brandTotal||1)*100;
-        return brandColors[i%brandColors.length]+' '+from+'% '+Math.min(100,cumulative)+'%';
-      });
-      if(segments.length)pie.style.background='conic-gradient('+segments.join(',')+')';
-      pie.setAttribute('role','img');
-      pie.setAttribute('aria-label',brandTotal?'Manufacturer breakdown: '+brands.map(([k,n])=>k+' '+(100*n/brandTotal).toFixed(1)+'%').join(', '):'No manufacturer data');
-      const pieCaption=add(pie,'span','','manufacturer-pie-caption');
-      add(pieCaption,'b',String(named(brands)));
-      add(pieCaption,'small','brands');
-      for(const [i,[k,n]] of brands.entries()){
-        const b=button(legend,'',()=>exploreBy('manufacturer',k),'maker');
-        b.title=k+' · '+n+' devices · '+(n*100/(brandTotal||1)).toFixed(1)+'%';
-        b.setAttribute('aria-label',b.title);
-        add(b,'i').style.background=brandColors[i%brandColors.length];add(b,'span',k);add(b,'b',String(n));add(b,'small',(n*100/(brandTotal||1)).toFixed(1)+'%');
-      }
+      renderDistributionPie(brandsBox,'manufacturer',brands);
       // Only the Financials-authorized account sees verified purchase metrics.
       if(admin&&!demo&&!preview&&!loading&&ready&&records.length){
         const m=portfolioMetrics(records,purchaseRows||[],estimate);
@@ -2219,15 +2327,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const pair=add(root,'div','','pair');
       for(const [key,title,values] of [['category','Asset Classification',types],['manufacturer','Manufacturers',brands]]){
         const box=add(pair,'article');
-        add(box,'h2',title+' · '+named(values));
-        for(const [label,n] of values){
-          const b=button(box,'',()=>exploreBy(key,label),'rank');
-          add(b,'b',n+'  ·  '+(100*n/records.length).toFixed(1)+'%');
-          add(b,'span',label==='Unclassified'?'Unclassified · Review':label);
-          const fill=add(add(b,'span','','bar'),'i');
-          fill.style.background=label==='Unclassified'?'#bd5541':key==='category'?tint(label):'linear-gradient(90deg,#485ce2,#69defe)';
-          fill.style.width=100*n/records.length+'%';
-        }
+        box.classList.add('fleet-distribution-card');
+        add(box,'h2',title);
+        renderDistributionPie(box,key,values);
       }
       if(missing.length){
         const box=add(root,'article');add(box,'h2','Classification review · '+missing.length);
