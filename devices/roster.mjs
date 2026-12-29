@@ -988,7 +988,7 @@ function readDashboardSummary(owner,admin){
   try{
     const s=JSON.parse(sessionStorage.getItem(summaryKey)||'null');
     const validCount=n=>Number.isInteger(n)&&n>=0;
-    if(!s||s.owner!==owner||!owner||s.admin!==admin||!Number.isFinite(s.time)||Date.now()-s.time>summaryTTL||s.time>Date.now()||!validCount(s.total)||!validCount(s.stock)||s.stock>s.total||!validCount(s.locations))return null;
+    if(!s||s.owner!==owner||!owner||s.admin!==admin||!Number.isFinite(s.time)||Date.now()-s.time>summaryTTL||s.time>Date.now()||!validCount(s.total)||!validCount(s.stock)||s.stock>s.total||!validCount(s.locations)||s.activeLocations!=null&&!validCount(s.activeLocations))return null;
     for(const list of [s.types,s.brands])if(!Array.isArray(list)||!list.every(x=>Array.isArray(x)&&typeof x[0]==='string'&&validCount(x[1]))||list.reduce((n,x)=>n+x[1],0)!==s.total)return null;
     if(s.finance&&(!admin||!validCount(s.finance.paid)||!validCount(s.finance.dated)||s.finance.paid>s.total||s.finance.dated>s.finance.paid||![s.finance.investment,s.finance.age].every(n=>n===null||Number.isFinite(n)&&n>=0)))return null;
     return s;
@@ -1557,7 +1557,7 @@ export async function mountRoster(view, signal, {
   const owner=userId&&account?userId+':'+fold(account):'';
   const freshness=node('div','','inventory-freshness');
   freshness.setAttribute('role','status');
-  ui.insertBefore(freshness,breakdown);
+  actions.prepend(freshness);
   let primaryAt=0,preview=false,version=0,coreComplete=false,loadGeneration=0;
   let cachedSummary=readDashboardSummary(owner,admin);
   function restore(){
@@ -1574,6 +1574,7 @@ export async function mountRoster(view, signal, {
     cachedSummary={owner,admin,time:primaryAt,total:records.length,stock:records.filter(available).length,
       types:counts(records,'category'),brands:counts(records,'manufacturer'),
       locations:new Set(records.map(r=>r.location).filter(Boolean)).size,
+      activeLocations:directoryState==='ready'?branches.filter(b=>fold(b.values?.Status)!=='closed').length:null,
       finance:m?{paid:m.paid.length,dated:m.dated.length,investment:m.investment,age:m.age}:null};
     writeDashboardSummary(cachedSummary);
   }
@@ -1885,6 +1886,8 @@ export async function mountRoster(view, signal, {
   style.textContent+=`
 .night .inventory-freshness{margin:0 2px;font:500 12px/1.45 system-ui;color:#cee4ff}
 .night .inventory-freshness:empty{display:none}
+.night .mdl-header .inventory-freshness{align-self:center;max-width:320px;margin:0;text-align:right;font-size:11px;line-height:1.25}
+@media(max-width:680px){.night .mdl-header .inventory-freshness{max-width:100%;text-align:left;flex:1 1 100%}}
 @media screen{
   .night .asset-sticky-controls{position:sticky;top:var(--portal-bar-height,82px);z-index:14;display:grid;gap:12px;padding:9px 0 11px;background:#162d48;box-shadow:0 8px 10px -8px #07192f85;min-width:0}
   .night .asset-sticky-controls .it-tabs{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;min-width:0}
@@ -2305,6 +2308,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     }catch{
       if(signal.aborted||id!==requestNumber)return;
       directoryState='failed';
+    }
+    if(directoryState==='ready'&&cachedSummary&&coreComplete&&!loading&&!preview){
+      cachedSummary={...cachedSummary,activeLocations:branches.filter(b=>fold(b.values?.Status)!=='closed').length};writeDashboardSummary(cachedSummary);
     }
     if(mode==='overview'&&['Dashboard','Locations'].includes(section)&&!search.value.trim()){
       const active=ui.querySelector('.site-top input:focus');
@@ -2834,7 +2840,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       hero.setAttribute('aria-busy',String(waiting));
       add(hero,'span','Total Equipment','dash-title');
       add(hero,'strong',inventoryVisible?total.toLocaleString():'—');
-      add(hero,'span',inventoryVisible?(aggregate?aggregate.locations+' inventory location labels · last verified':coreComplete?locationSummary:'Partial inventory · carrier records unavailable'):inventoryMessage,'caption');
+      add(hero,'span',inventoryVisible?(aggregate?(aggregate.activeLocations==null?aggregate.locations+' inventory location labels':aggregate.activeLocations+' active locations')+' · last verified':coreComplete?locationSummary:'Partial inventory · carrier records unavailable'):inventoryMessage,'caption');
       const tower=add(hero,'span','','server');
       tower.setAttribute('aria-hidden','true');
       for(let i=0;i<4;i++)add(tower,'i').style.bottom=(i*17)+'px';
