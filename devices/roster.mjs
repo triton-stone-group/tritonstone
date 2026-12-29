@@ -1719,7 +1719,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 .night .fleet .fleet-dashboard-grid .metric-alert{position:absolute;right:21px;bottom:10px;width:29px;height:29px;display:grid;place-items:center;font-size:19px;font-weight:950;line-height:1;border-radius:8px;transform:rotate(-9deg);color:#172a46;background:linear-gradient(150deg,#fff0bc,#ffb95e);border:1px solid #fff2d0;box-shadow:2px 3px 0 #b57540,0 0 13px #ffc879;z-index:2}
 @media(prefers-reduced-motion:no-preference){.night .fleet .fleet-dashboard-grid .metric-art:hover{filter:drop-shadow(0 0 15px var(--kpi-accent))}}
 @container(max-width:960px){.night .fleet .fleet-dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.night .fleet .fleet-dashboard-grid>.makers{grid-column:auto}.night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:clamp(28px,4.4cqw,43px)}}
-@container(max-width:680px){.night .fleet .fleet-dashboard-grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(296px,1fr)}.night .fleet .fleet-dashboard-grid>.core,.night .fleet .fleet-dashboard-grid>article,.night .fleet .fleet-dashboard-grid>.tech-kpi{padding:18px}.night .fleet .fleet-dashboard-grid .column{font-size:11px}.night .fleet .fleet-dashboard-grid .manufacturer-body{grid-template-columns:minmax(76px,.8fr) minmax(0,1.5fr)}.night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:36px}}
+@container(max-width:680px){.night .fleet .fleet-dashboard-grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(296px,auto)}.night .fleet .fleet-dashboard-grid>.core,.night .fleet .fleet-dashboard-grid>article,.night .fleet .fleet-dashboard-grid>.tech-kpi{padding:18px}.night .fleet .fleet-dashboard-grid .column{font-size:11px}.night .fleet .fleet-dashboard-grid .manufacturer-body{grid-template-columns:minmax(76px,.8fr) minmax(0,1.5fr)}.night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:36px}}
 @container(max-width:350px){.night .fleet .fleet-dashboard-grid .manufacturer-body{gap:8px;grid-template-columns:minmax(60px,.6fr) minmax(0,1.6fr)}.night .fleet .fleet-dashboard-grid .tech-kpi-value{font-size:30px}.night .fleet .fleet-dashboard-grid .metric-art{right:8px;top:44px;width:132px;transform:scale(.86);transform-origin:right top}}
 
 /* Full-size interactive distribution pies; the tooltip replaces the permanent legend. */
@@ -2142,11 +2142,11 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         // Keep true wedge angles. Device pictograms and labels are placed within sufficiently large sectors.
         if(percent>=5.5){
           const mid=angle+(end-angle)/2;
-          const [x,y]=fraction>=1?[center,center]:point(mid,radius*(percent<12?.76:percent>=20?.57:.52));
+          const [x,y]=fraction>=1?[center,center]:point(mid,radius*(percent<12?.76:percent>=20?.47:.52));
           const labelNode=svgNode('text',{x,y,class:'fleet-pie-percent'+(percent<12?' is-small':''),'aria-hidden':'true'});
           labelNode.textContent=Math.round(percent)+'%';
           if(percent>=12){
-            const [ix,iy]=fraction>=1?[center,center-27]:point(mid,radius*.83);
+            const [ix,iy]=fraction>=1?[center,center-27]:point(mid,radius*.85);
             labels.push(deviceIcon(label,ix,iy,percent>=20?26:21));
           }
           labels.push(labelNode);
