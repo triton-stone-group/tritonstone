@@ -10,9 +10,14 @@ const unavailable=a=>/reserved|in transit|repair|retired|removed from circulatio
 export const available=a=>!personName(a.person)&&!!clean(a.location)&&/^in inventory$/i.test(clean(a.status))&&!unavailable(a);
 export const fields=r=>r?.values||{};
 export function branchMatcher(branches){
- const aliases=new Map();
- for(const b of branches){for(const name of new Set([b.code,b.branchName,fields(b).Code,fields(b).Branch].map(fold).filter(Boolean))){if(!aliases.has(name))aliases.set(name,new Set());aliases.get(name).add(b);}}
- return value=>{const set=aliases.get(fold(value));return set?.size===1?[...set][0]:null};
+ const key=value=>fold(value).replace(/[^\p{L}\p{N}]/gu,'');
+ const direct=new Map(),aliases=new Map();
+ const add=(index,value,b)=>{const k=key(value);if(!k)return;if(!index.has(k))index.set(k,new Set());index.get(k).add(b);};
+ for(const b of branches){
+  for(const code of [b.code,fields(b).Code])add(direct,code,b);
+  for(const name of [b.branchName,fields(b).Branch,...(b.matchCodes||[])])add(aliases,name,b);
+ }
+ return value=>{const k=key(value),set=direct.get(k)||aliases.get(k);return set?.size===1?[...set][0]:null};
 }
 export function buildPeople(assets,training,transitions,directory=[]){
  const branch=branchMatcher(directory),sameLocation=(a,b)=>fold(a)===fold(b)||(!!branch(a)&&branch(a)===branch(b));
