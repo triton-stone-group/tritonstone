@@ -2318,7 +2318,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     try{
       const result=await loadBranches(signal);
       if(signal.aborted||id!==requestNumber)return;
-      branches=result.map(branch=>{const code=canonicalLocationCode(branch.code);const names={NO:'New Orleans',PH:'Philadelphia'};const normalized={...branch,code,branchName:names[code]||branch.branchName,values:{...branch.values,Code:code}};return {...normalized,region:geographicRegion(normalized)}});directoryState='ready';
+      branches=result.map(branch=>{const code=canonicalLocationCode(branch.code);const normalized={...branch,code,values:{...branch.values,Code:code}};return {...normalized,region:geographicRegion(normalized)}});directoryState='ready';
     }catch{
       if(signal.aborted||id!==requestNumber)return;
       directoryState='failed';
@@ -2724,19 +2724,17 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const panel=add(parent,'div','','directory');
       const top=add(panel,'div','','site-top');
       add(top,'h2',full?'Locations & branch directory':'Largest locations');
-      const matched=new Set(confirmedLocations.map(g=>g.branch)),blocks=[];
+      const blocks=[];
       let input;
       if(full){
         input=add(top,'input');input.type='search';input.placeholder='Find branch, city, contact or code';input.value=locationQuery;
         input.setAttribute('aria-label','Filter locations');
-        const state=directoryState==='loading'?'Loading branch details…':directoryState==='failed'?'Directory unavailable. Refresh inventory to retry.':activeBranches.length+' active locations · '+matched.size+' with matched equipment · '+reviewAssetCount+' devices needing location review';
+        const state=directoryState==='loading'?'Loading branch details…':directoryState==='failed'?'Directory unavailable. Refresh inventory to retry.':confirmedLocations.length+' locations with equipment · '+reviewAssetCount+' devices needing location review';
         add(panel,'small',state);
       }else button(top,'All '+locationSummary,()=>go(2),'chip');
       if(full&&directoryState==='ready'){
-        const entries=activeBranches.map(branch=>{
-          const items=confirmedLocations.find(g=>g.branch===branch)?.items||[];
-          return {branch,items,count:items.length};
-        });
+        // Map only locations with actual matched equipment, not empty directory entries.
+        const entries=confirmedLocations.filter(group=>group.items.length>0).map(({branch,items})=>({branch,items,count:items.length}));
         mountBranchMap(panel,entries,{node,onSelect:({branch,items})=>branchDetails(branch,branch.code||branch.branchName,items,false,()=>drill(branch.code||branch.branchName,items))});
       }
       const grid=add(panel,'div','','sites');
