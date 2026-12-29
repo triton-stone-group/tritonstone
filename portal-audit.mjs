@@ -1,4 +1,4 @@
-import {sharedAssetJournal} from './shared-asset-audit.mjs?v=shared261223a';
+import {sharedAssetJournal} from './shared-asset-audit.mjs?v=stockroom261229a';
 // Portal-level operation journal. It intentionally excludes request/response contents,
 // tokens, URL paths, filenames and employee/contract values. Asset details remain
 // in the shared asset workbook. The journal folder must be provisioned by IT with

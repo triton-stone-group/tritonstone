@@ -262,3 +262,21 @@ dialog.mdl-detail {
 .asset-audit-diff span:nth-child(2)::before{content:'Before: ';font-weight:600}.asset-audit-diff span:nth-child(3)::before{content:'After: ';font-weight:600}
 .asset-reason{display:grid;gap:6px;flex:1 0 100%;font-weight:600}.asset-reason[hidden]{display:none}.asset-reason textarea{padding:10px;min-height:76px;width:100%;box-sizing:border-box;resize:vertical;border-radius:8px;font:inherit}
 @media(max-width:600px){.branch-map-tools h3{flex-basis:100%}.branch-map-tools select{flex-basis:100%}.asset-audit-diff{grid-template-columns:1fr 1fr}.asset-audit-diff b{grid-column:1/-1}}
+
+/* Stockroom uses the current inventory theme and responsive layout. */
+.fleet .stockroom-panel{display:grid;gap:14px}
+.fleet .stockroom-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.fleet .stockroom-count{font-size:14px;opacity:.8}
+.fleet .stockroom-status-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px}
+.fleet .stockroom-stat{display:grid;gap:5px;text-align:left;padding:16px 12px;border:1px solid #779bb766;background:var(--panel,transparent);color:inherit;border-radius:12px;cursor:pointer}
+.fleet .stockroom-stat[aria-pressed=true]{border-color:#2796dd;box-shadow:inset 0 0 0 1px #2796dd}
+.fleet .stockroom-stat strong{font-size:26px;line-height:1}
+.fleet .stockroom-stat span{font-size:12px;font-weight:650}
+.fleet .stockroom-rows{display:grid;gap:8px}
+.fleet .stockroom-row{display:grid;grid-template-columns:minmax(150px,1.25fr) minmax(130px,1fr) minmax(140px,1fr) auto;align-items:center;gap:12px;padding:12px;border:1px solid #779bb744;border-radius:10px}
+.fleet .stockroom-row div{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.fleet .stockroom-row small{opacity:.8}
+.fleet .stockroom-ready{color:#16784b}
+.night .fleet .stockroom-ready{color:#83f3be}
+@media(max-width:720px){.fleet .stockroom-row{grid-template-columns:1fr 1fr}.fleet .stockroom-stat{padding:12px 8px}.fleet .stockroom-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:400px){.fleet .stockroom-row{grid-template-columns:1fr}}

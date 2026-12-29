@@ -1,4 +1,4 @@
-import {makeAuditedFetch} from '../portal-audit.mjs?v=audit261223d';
+import {makeAuditedFetch} from '../portal-audit.mjs?v=stockroom261229a';
 const fetch=makeAuditedFetch("HR video");
 const movie = new URL('./vision.mp4?v=andrew261222', import.meta.url).href;
 // The real-data review is stored only in the signed-in user's work OneDrive.

@@ -1,6 +1,6 @@
 // Asset events share the existing append-only workbook row with the edit itself.
 export const auditKey='_portalAudit';
-export const fieldLabels={person:'Assigned employee',location:'Location',tag:'Asset tag',serial:'Serial / service tag',imei:'IMEI',manufacturer:'Manufacturer',type:'Form factor',model:'Model',touch:'Touchscreen',os:'Operating system',device:'Device name',warranty:'Warranty end',dueYear:'Replacement year',price:'Replacement cost',status:'Device status'};
+export const fieldLabels={person:'Assigned employee',location:'Location',tag:'Asset tag',serial:'Serial / service tag',imei:'IMEI',manufacturer:'Manufacturer',type:'Form factor',model:'Model',touch:'Touchscreen',os:'Operating system',device:'Device name',warranty:'Warranty end',dueYear:'Replacement year',price:'Replacement cost',status:'Device status',storageShelf:'Stockroom shelf',storageBin:'Stockroom bin',cellularStatus:'Cellular status'};
 export function makeAssetEvent(record,changes,reason,actor,at,id){
   const note=String(reason??'').trim();
   if(!note||note.length>2000)throw Error('Enter a reason or note (1–2,000 characters).');
@@ -31,7 +31,7 @@ export function assetRowsSignature(rows,key){
 // Notes may contain several names/dates in one cell; preserve the wording and order.
 const present=value=>! /^(?:|n\/?a|none|null|unknown|not available|-)$/i.test(String(value??'').trim());
 // Current disposition comes from an explicitly recorded status, never free-form history notes.
-export const lifecycleStatuses=['In service','In inventory','Reserved','In transit','Under repair','Retired / removed from circulation','Disposed / recycled','Lost','Stolen','Unavailable'];
+export const lifecycleStatuses=['In service','In inventory','Ready for Redeployment','Awaiting reset','Reserved','In transit','Under repair','Retired / removed from circulation','Disposed / recycled','Lost','Stolen','Unavailable'];
 export function sourceLifecycleStatus(record){
   const statuses=[...new Set((record.sources||[]).flatMap(source=>['status','device status','asset status','disposition'].map(label=>source.values?.get?.(label))).filter(present).map(value=>String(value).trim()))];
   return statuses.join(' / ');
@@ -40,11 +40,11 @@ export function currentLifecycleStatus(record){
   return Object.hasOwn(record,'status')?String(record.status||''):sourceLifecycleStatus(record);
 }
 export function unavailableLifecycle(record){
-  return /reserved|in transit|repair|retired|removed from circulation|disposed|lost|stolen|recycl|damaged|unavailable|decommission|in service/i.test(currentLifecycleStatus(record));
+  return /awaiting reset|reserved|in transit|repair|retired|removed from circulation|disposed|lost|stolen|recycl|damaged|unavailable|decommission|in service/i.test(currentLifecycleStatus(record));
 }
 function statusAction(status){
   return ({
-    'In service':'Returned to service','In inventory':'Returned to inventory','Reserved':'Reserved','In transit':'Marked in transit',
+    'In service':'Returned to service','In inventory':'Returned to inventory','Ready for Redeployment':'Returned to inventory','Awaiting reset':'Returned to inventory','Reserved':'Reserved','In transit':'Marked in transit',
     'Under repair':'Sent for repair','Retired / removed from circulation':'Removed from circulation',
     'Disposed / recycled':'Disposed / recycled','Lost':'Reported lost','Stolen':'Reported stolen','Unavailable':'Marked unavailable'
   })[status]||'Device status changed';
@@ -55,7 +55,7 @@ export function renderDeviceHistory(host,record,events,{node,privateHistory=''})
   snapshot.append(make('h4','Current device record'));
   const grid=make('dl','','asset-current-grid');
   const person=present(record.person)&&!/^(unassigned|available|spare|in stock|open)$/i.test(record.person)?record.person:'Unassigned';
-  for(const [label,value] of [['Assigned to',person],['Location',present(record.location)?record.location:'Not recorded'],['Device status',currentLifecycleStatus(record)||'Not recorded'],['Identifier',metadata(record)||'Not recorded']]){
+  for(const [label,value] of [['Assigned to',person],['Location',present(record.location)?record.location:'Not recorded'],['Device status',currentLifecycleStatus(record)||'Not recorded'],['Stockroom shelf',record.storageShelf||'Not recorded'],['Stockroom bin',record.storageBin||'Not recorded'],['Cellular status',record.cellularStatus||'Not recorded'],['Identifier',metadata(record)||'Not recorded']]){
     const cell=make('div','','asset-current-cell');cell.append(make('dt',label),make('dd',value));grid.append(cell);
   }
   snapshot.append(grid);host.append(snapshot);

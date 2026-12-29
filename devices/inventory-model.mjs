@@ -130,7 +130,7 @@ export function assetMatcher(records, query) {
     if(id && (/^\d+$/.test(id)&&phone.includes(id) ||
       [row.tag,row.serial,row.imei,row.device].some(v=>valid(v)&&compact(v).includes(id))))return true;
     const details=fold([row.model,row.modelGroup,row.manufacturer,row.category,row.type,row.location,
-      row.tag,row.serial,row.imei,row.device,row.phone,row.os,row.touch,
+      row.tag,row.serial,row.imei,row.device,row.phone,row.os,row.touch,row.status,row.storageShelf,row.storageBin,row.cellularStatus,
       /2-in-1/.test(row.type)?'convertible 2in1 2n1':''].join(' '));
     return words.every(word=>details.includes(word) || (nameParts(word).length===1 && parts.includes(nameParts(word)[0])));
   };
