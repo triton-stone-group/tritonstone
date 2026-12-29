@@ -1,6 +1,6 @@
 // Asset events share the existing append-only workbook row with the edit itself.
 export const auditKey='_portalAudit';
-export const fieldLabels={person:'Assigned employee',location:'Location',tag:'Asset tag',serial:'Serial / service tag',imei:'IMEI',manufacturer:'Manufacturer',type:'Form factor',model:'Model',touch:'Touchscreen',os:'Operating system',device:'Device name',warranty:'Warranty end',dueYear:'Replacement year',price:'Replacement cost',status:'Device status'};
+export const fieldLabels={person:'Assigned employee',location:'Location',tag:'Asset tag',serial:'Serial / service tag',imei:'IMEI',eid:'EID',manufacturer:'Manufacturer',type:'Form factor',model:'Model',touch:'Touchscreen',os:'Operating system',device:'Device name',warranty:'Warranty end',dueYear:'Replacement year',price:'Replacement cost',status:'Device status'};
 export function makeAssetEvent(record,changes,reason,actor,at,id){
   const note=String(reason??'').trim();
   if(!note||note.length>2000)throw Error('Enter a reason or note (1–2,000 characters).');
@@ -102,6 +102,7 @@ const metadata=record=>[
   record.tag&&'Asset #'+record.tag,
   record.serial&&'Serial '+record.serial,
   record.imei&&'IMEI '+record.imei,
+  record.eid&&'EID '+record.eid,
   record.device&&record.device!==assetName(record)&&record.device
 ].filter(Boolean).join(' · ');
 const timeOrder=(a,b)=>String(b.at||'').localeCompare(String(a.at||''));
