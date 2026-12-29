@@ -2,21 +2,22 @@ import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=audit261223d';
 const fetch=makeAuditedFetch("Asset Management");
 import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,unavailableLifecycle,lifecycleStatuses} from './asset-audit.mjs?v=eid261229b';
 import {mountStockReturn,canReturnToStock,verifyStockReturnRows} from './return-to-stock.mjs?v=stock261229a';
-import {mountBranchMap} from './branch-map.mjs?v=fit-pins261228b';
+import {mountBranchMap} from './branch-map.mjs?v=card-jump261229';
 import {financials,portfolioMetrics} from './financials.mjs?v=portfolio261228a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
 import {extractRows} from '../knowbe4/report.mjs?v=4';
-import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=angles1';
+import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=blue261229c';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
 import {
   mergeAssets,
   filterAssets as baseFilterAssets, assetMatcher as baseAssetMatcher, assetResultWindow, fleetSearchResults,
   normalize,
+  deviceType,
   validEid,
   valid
-} from './inventory-model.mjs?v=eid261229b';
+} from './inventory-model.mjs?v=desktop261229c';
 // Employee identity is a display/search layer only. Device IDs, raw assignments,
 // branch codes, audit keys and workbook rows remain unchanged.
 const employeeWords=value=>{
@@ -190,6 +191,7 @@ async function readEmployeeDirectory(settings,signal){
 
 // Business reporting groups stay separate from the inventory's technical fields.
 function describeAsset(r){
+  if(/\boptiplex\b/i.test(r.model||''))r.type=deviceType(r.type,r.model);
   const form=fold(r.type);
   r.category=/laptop|notebook|2[- ]?in[- ]?1|convertible|detachable/.test(form)?'Laptops':
     /desktop|tower|all[- ]in[- ]one|micro pc/.test(form)?'Desktops':
@@ -797,7 +799,12 @@ const equipmentReferencePhotos=new Map([
 ]
 );
 function equipmentPhotoReference(record){
-  return equipmentReferencePhotos.get(fold(record.manufacturer)+':'+fold(record.modelGroup||record.model));
+  if(equipmentModelConflict(record))return null;
+  const maker=fold(record.manufacturer),raw=fold(record.modelGroup||record.model);
+  const direct=equipmentReferencePhotos.get(maker+':'+raw)||equipmentReferencePhotos.get(maker+':'+fold(record.model));if(direct)return direct;
+  const key=value=>fold(value).replace(/^dell\s+/,'').replace(/\b(optiplex)\s+(\d+)\s+micro\b/,'$1 micro $2').replace(/\b2n1\b|\b2-in-1\b/g,'2 in 1').replace(/[^a-z0-9]/g,'');
+  const matches=[...equipmentReferencePhotos].filter(([label])=>label.startsWith(maker+':')&&key(label.slice(maker.length+1))===key(raw)).map(([,photo])=>photo);
+  return matches.length&&matches.every(photo=>photo.image===matches[0].image)?matches[0]:null;
 }
 function equipmentModelConflict(record){
   if(fold(record.manufacturer)!=='apple')return false;
@@ -842,7 +849,8 @@ function equipmentGroups(items){
     group.product ||= equipmentProduct(record)||equipmentPhotoReference(record);
     group.modelConflict ||= equipmentModelConflict(record);
   }
-  return [...grouped.values()].sort(equipmentModelOrder);
+  const laptops=items.length>0&&items.every(record=>equipmentCategory(record)==='Laptops');
+  return [...grouped.values()].sort((a,b)=>(laptops?b.items.length-a.items.length:0)||equipmentModelOrder(a,b));
 }
 function equipmentWarranty(items,coverage,today){
   const counts={active:0,expired:0,unknown:0};
@@ -2256,10 +2264,10 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 .fleet .equipment-metric.unknown strong,.fleet .equipment-warranty-stat.unknown b{color:#c2cfe0}
 .fleet .equipment-model-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(235px,100%),1fr));gap:14px}
 .fleet button.equipment-model-card{display:flex;flex-direction:column;gap:0;padding:0;overflow:hidden;border-radius:14px;border:1px solid #486b8d;background:#1c3957;color:#f2f7ff;min-width:0;box-shadow:0 6px 18px #08172733}
-.fleet .equipment-model-image{height:145px;width:100%;box-sizing:border-box;display:grid;place-items:center;background:linear-gradient(145deg,#e8f0f7,#bbd1e7);padding:12px}
-.fleet .equipment-model-image img{width:100%;height:100%;min-height:0;object-fit:contain}
+.fleet .equipment-model-image{height:160px;width:100%;box-sizing:border-box;display:grid;place-items:center;background:#315b83;padding:3px;overflow:hidden;isolation:isolate}
+.fleet .equipment-model-image img{width:100%;height:100%;min-height:0;object-fit:contain;mix-blend-mode:multiply}
 .fleet .equipment-photo-note{font-size:11px;color:#d5e5f2}
-.fleet .equipment-photo-fallback{color:#39536e;font-size:13px;text-align:center;font-weight:650}
+.fleet .equipment-photo-fallback{color:#d6e8f9;font-size:13px;text-align:center;font-weight:650;padding:12px}
 .fleet .equipment-model-info{display:flex;flex:1;flex-direction:column;gap:8px;padding:14px;width:100%;box-sizing:border-box;min-width:0}
 .fleet .equipment-model-info h4{font-size:16px;line-height:1.25;overflow-wrap:anywhere}
 .fleet .equipment-model-total{display:flex;align-items:baseline;gap:6px}
@@ -2284,6 +2292,28 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 .night .fleet .sites .location-device-type b{color:#f5faff}
 .fleet .location-other-devices{margin-top:6px;font-size:11px!important;line-height:1.3}
 .night .fleet .location-other-devices{color:#ffcf92;opacity:1}
+/* Share row tracks so headers, photos, contact fields and equipment dividers align. */
+.night .fleet .location-sites{column-gap:12px;row-gap:0}
+.night .fleet .location-sites .directory-card{scroll-margin-top:calc(var(--portal-bar-height,70px) + 18px);margin-bottom:12px;outline:none}
+.night .fleet .location-sites .directory-card.is-location-selected{border-color:#7ee5ff;box-shadow:0 0 0 2px #7ee5ff,0 8px 24px #08162c88}
+.night .fleet .location-sites .location-heading{padding:8px 12px;min-height:33px;box-sizing:border-box}
+.night .fleet .location-sites .branch-map{height:110px}
+.night .fleet .location-sites .branch-contact{min-height:0;gap:2px;padding:9px 12px 10px;line-height:1.25;flex:0 0 auto}
+.night .fleet .location-sites .branch-contact strong{font-size:15px;margin:0;line-height:1.25}
+.night .fleet .location-sites .branch-contact .branch-manager-line{margin:0;font-size:13px}
+.night .fleet .location-sites .branch-contact :is(.branch-address-line,.branch-phone-line){font-size:12px}
+.night .fleet .location-sites .site-card{margin:0;align-self:stretch;align-content:start;padding:8px 12px}
+.night .fleet .location-sites .location-footer{min-height:34px;padding:0 12px}
+.night .fleet .location-sites .location-footer button.branch-info-button{min-height:34px;padding:5px 0}
+@supports(grid-template-rows:subgrid){
+ .night .fleet .location-sites .directory-card{display:grid;grid-row:span 9;grid-template-rows:subgrid;row-gap:0}
+ .night .fleet .location-sites .branch-contact{display:grid;grid-row:span 5;grid-template-rows:subgrid;row-gap:2px;align-items:start}
+}
+.branch-map-tooltip{position:absolute;z-index:5;pointer-events:none;transform:translate(-50%,-100%);padding:7px 11px;border-radius:7px;background:#10294b;color:#fff;border:1px solid #d0eeff;box-shadow:0 3px 9px #00172e80;white-space:nowrap;font-size:13px;font-weight:700;max-width:calc(100% - 12px)}
+.branch-map-tooltip.below{transform:translate(-50%,0)}
+.branch-map-tooltip[hidden]{display:none!important}
+.branch-map-pin[aria-pressed=true]{background:#097da4!important;box-shadow:0 0 0 3px #7ce5ff!important}
+
 
 `;
   const base=2027;
@@ -2358,6 +2388,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const normalized=compact(label);
     let results=match(label);
     if(!results.length&&aliases.has(normalized))results=match(aliases.get(normalized));
+    if(!results.length)results=branches.filter(b=>[b.branchName,b.values?.Branch,...(b.matchCodes||[])].some(v=>valid(v)&&compact(v)===normalized));
     if(results.length!==1)return {};
     return {branch:results[0],possible:fold(results[0].values?.Status)==='closed'};
   }
@@ -2724,8 +2755,14 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const panel=add(parent,'div','','directory');
       const top=add(panel,'div','','site-top');
       add(top,'h2',full?'Locations & branch directory':'Largest locations');
-      const blocks=[];
-      let input;
+      const blocks=[],cardRefs=new Map();
+      let input,highlighted=null;
+      function jumpToCard({branch}){
+        const target=cardRefs.get(branch.code);if(!target)return;
+        if(target.hidden&&input){input.value='';input.oninput();}
+        highlighted?.classList.remove('is-location-selected');highlighted=target;target.classList.add('is-location-selected');
+        target.focus({preventScroll:true});target.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+      }
       if(full){
         input=add(top,'input');input.type='search';input.placeholder='Find branch, city, contact or code';input.value=locationQuery;
         input.setAttribute('aria-label','Filter locations');
@@ -2735,9 +2772,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       if(full&&directoryState==='ready'){
         // Map only locations with actual matched equipment, not empty directory entries.
         const entries=confirmedLocations.filter(group=>group.items.length>0).map(({branch,items})=>({branch,items,count:items.length}));
-        mountBranchMap(panel,entries,{node,onSelect:({branch,items})=>branchDetails(branch,branch.code||branch.branchName,items,false,()=>drill(branch.code||branch.branchName,items))});
+        mountBranchMap(panel,entries,{node,onSelect:jumpToCard});
       }
-      const grid=add(panel,'div','','sites');
+      const grid=add(panel,'div','',full&&directoryReady?'sites location-sites':'sites');
       const displayGroups=directoryReady?confirmedLocations:groupedLocations;
       const selected=full?[...displayGroups].sort((a,b)=>a.key.localeCompare(b.key)):displayGroups.slice(0,4);
       function card(host,key,items,branch,possible,only=false,labels=new Set()){
@@ -2748,6 +2785,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         const inspect=()=>drill(name,items);
         const info=()=>branchDetails(branch,name,items,possible,inspect);
         const wrapper=add(host,'div','','directory-card');
+        if(full&&branch){wrapper.tabIndex=-1;wrapper.setAttribute('aria-label',name+' location card · '+n+' '+(n===1?'asset':'assets'));cardRefs.set(branch.code,wrapper);}
         const data=branch?.values||{};
         const heading=add(wrapper,'div','','location-heading');
         add(heading,'b',name);
@@ -2769,11 +2807,11 @@ body:has(.life-report) .life-report .life-scale i{display:none}
             photo.className='branch-directions-label direction-only';
             photo.title='Get directions to '+branch.branchName;
             media.append(photo);
-          }
+          }else if(full){const media=add(wrapper,'div','','branch-map branch-photo-interactive');const noPhoto=button(media,'View equipment',inspect,'branch-photo-open');noPhoto.type='button';}
           const description=add(wrapper,'div','',full?'location-info branch-contact':'location-info');
           add(description,'strong',branch.branchName);
           if(full){
-            const address=branchMailingAddress(data);
+            const address=branch.mailingAddress||branchMailingAddress(data);
             add(description,'span',address.street||'Street address not listed','branch-address-line');
             add(description,'span',address.locality||'City, state and ZIP not listed','branch-address-line');
             add(description,'span',data.Manager||(data.Contact?data.Contact+' (contact)':'Manager not listed'),'branch-manager-line');
@@ -2980,7 +3018,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
             b.type='button';
             b.setAttribute('aria-label',group.name+' · '+group.items.length+' devices; view assigned devices');
             const stage=add(b,'div','','equipment-model-image');
-            const fallback=add(stage,'span',group.modelConflict?'Model ID conflicts — review needed':'Photo not verified','equipment-photo-fallback');
+            const fallback=add(stage,'span',group.modelConflict?'Model identification needs review':'Product image unavailable','equipment-photo-fallback');
             if(group.product){
               const img=add(stage,'img');img.alt=group.product.name;img.title=group.product.reference?'Reference product photo · configuration may vary':group.product.name;img.loading='lazy';img.referrerPolicy='no-referrer';
               const alternates=[...(group.product.alternates||[])];
@@ -3326,7 +3364,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     body.append(dl);
   }
 
-  const hasDeviceViewer = record => Boolean(exactProductPhoto(record));
+  const detailProduct = record => equipmentProduct(record)||equipmentPhotoReference(record);
+  const hasDeviceViewer = record => Boolean(detailProduct(record));
 
   function photoLink(record) {
     if (hasDeviceViewer(record)) return null;
@@ -3517,8 +3556,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const dell5440 = fold(record.manufacturer) === 'dell' && /^(dell )?latitude 5440$/.test(fold(model));
       const documentation = dell5440
         ? 'https://www.dell.com/support/kbdoc/en-us/000211687/dell-latitude-5440-system-guide'
-        : exactProductPhoto(record)?.source;
-      panes.get('Equipment').append(deviceViewer(exactProductPhoto(record), model, documentation));
+        : detailProduct(record)?.source;
+      const viewer=detailProduct(record);
+      panes.get('Equipment').append(deviceViewer(viewer, model, documentation));
     }
     panes.get('Equipment').append(node('h3','Asset category · '+record.category));
     fields('Equipment',[['device','Device name'],['tag','Asset tag'],['manufacturer','Manufacturer'],['type','Form factor'],['model','Model'],['serial','Serial / service tag'],['touch','Touchscreen'],['os','Operating system'],['imei','IMEI'],['eid','EID']]);
