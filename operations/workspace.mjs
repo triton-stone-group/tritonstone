@@ -1,5 +1,5 @@
 import {separateAlerts,readDecisions} from './alert-decisions.mjs?v=alerts261223';
-import {buildPeople,matchDirectory,buildBranches,quality,forecast,dueAlerts,fields,available,openRecord,csv,clean,fold} from './model.mjs?v=alerts261223';
+import {buildPeople,matchDirectory,buildBranches,quality,forecast,dueAlerts,fields,available,openRecord,csv,clean,fold} from './model.mjs?v=locations261229b';
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(n);
 const add=(parent,tag,label='',cls='')=>{const e=document.createElement(tag);e.textContent=label;if(cls)e.className=cls;parent.append(e);return e;};
 const button=(parent,label,fn,cls='')=>{const b=add(parent,'button',label,cls);b.type='button';b.onclick=fn;return b;};
@@ -54,7 +54,7 @@ export async function mountOperations360(view,{signal,kind,loaders,go,initialQue
  }
  function openBranch(b,host,model){
   selected=b;host.replaceChildren();const v=fields(b.branch),card=section(host,b.branch.branchName,b.branch.code);
-  facts(card,[['Address',v.Address],['City / state',[v.City,v.State]],['Manager',v.Manager],['Branch contact',v.Contact],['Phone',v.Phone],['Email',v.Email],['Region',v.Region],['Status',v.Status]]);
+  facts(card,[['Address',b.branch.mailingAddress?.street||v.Address],['City / state',b.branch.mailingAddress?.locality||[v.City,v.State]],['Manager',v.Manager],['Branch contact',v.Contact],['Phone',v.Phone],['Email',v.Email],['Region',v.Region],['Status',v.Status]]);
   const metrics=add(card,'div','','o360-metrics');metric(metrics,'Equipment',model.assetsOK?count(b.assets.length):'—');metric(metrics,'Confirmed in inventory',model.assetsOK?count(b.assets.filter(available).length):'—','Unassigned with recorded In inventory status');metric(metrics,'Matched employees',count(b.people.length),'Exact branch matches from available sources');metric(metrics,'Open shipments',model.shipmentsOK?count(b.shipments.filter(openRecord).length):'—');
   button(card,'Open locations directory',()=>nav('Device Inventory','',{inventory:'locations'}));
   const eq=section(host,'Branch equipment','Equipment attributed by an exact branch code or name.');rows(eq,b.assets,assetItem);
@@ -124,11 +124,11 @@ export async function mountOperations360(view,{signal,kind,loaders,go,initialQue
   });
   if(saveDigest){
    const panel=section(body,'Weekday email digest','Monday–Friday at 8 AM Eastern, for the portal owner only. The Microsoft 365 workflow reads the current saved asset, carrier, branch, task, transition and shipment sources before generating the report. You do not need to open the portal.');
-   add(panel,'p','Failed reads are flagged rather than silently sending an older portal snapshot. Training remains a historical export; directory matches are available in Employee 360.','o360-muted');
+   add(panel,'p','Failed reads are flagged rather than silently sending an older portal snapshot. Training remains a historical export.','o360-muted');
   }
   const access=section(body,'Access and security','Todd-only access is confirmed. The portal denies unapproved accounts before opening records. Microsoft source permissions still apply; role categories below are for future onboarding, not active grants.');
  facts(access,[['Administrator','Existing portal owner'],['IT operator','Future: asset operations, no administrator audit'],['HR reviewer','Future: authorized transition records only'],['Branch manager / read only','Future: authorized branch records only']]);button(access,'Open security and audit administration',()=>nav('Admin Center'));
- const links=section(body,'Related workspaces','Use existing permissions and workflows for edits.');for(const [label,route,params] of [['Employee 360','Employee 360',{}],['Branch 360','Branch 360',{}],['Asset lifecycle','Device Inventory',{inventory:'lifecycle'}],['Contract renewals','Contract Management',{}],['Asset audit log','Device Inventory',{inventory:'audit'}],['Administration','Admin Center',{}]])button(links,label,()=>nav(route,'',params));
+ const links=section(body,'Related workspaces','Use existing permissions and workflows for edits.');for(const [label,route,params] of [['Asset lifecycle','Device Inventory',{inventory:'lifecycle'}],['Contract renewals','Contract Management',{}],['Asset audit log','Device Inventory',{inventory:'audit'}],['Administration','Admin Center',{}]])button(links,label,()=>nav(route,'',params));
  }
  async function load(){
   if(!alive())return;controller?.abort();controller=new AbortController();const active=AbortSignal.any([signal,controller.signal,AbortSignal.timeout(45000)]),run=++sequence;selected=null;refresh.disabled=true;body.replaceChildren();add(body,'p','Reading the existing private data sources…','o360-empty');sourceBar.textContent='Loading sources';
