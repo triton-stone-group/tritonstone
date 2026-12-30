@@ -7,8 +7,8 @@ import {financials,portfolioMetrics} from './financials.mjs?v=portfolio261228a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
 import {extractRows} from '../knowbe4/report.mjs?v=4';
-import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=studio1';
-import {showProductPhoto} from './product-photo-render.mjs?v=studio1';
+import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=applepairs1';
+import {showProductPhoto} from './product-photo-render.mjs?v=applepairs1';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
 import {
@@ -1407,10 +1407,12 @@ export async function mountRoster(view, signal, {
   });
   function snapshotNavigation(){
     const i=Math.max(0,sections.indexOf(section));
-    return {route:routes[i],equipmentPath:equipmentPath?{...equipmentPath}:null,scope:scope?{...scope,items:[...scope.items]}:null,query:search.value,filters:pendingFilters||Object.fromEntries(Object.entries(selectors).map(([key,input])=>[key,input.value])),locationQuery,selectedLocation,limit,lifeStart,lifeMode,lifeGroup,lifeExpanded};
+    return {owner,route:routes[i],equipmentPath:equipmentPath?{...equipmentPath}:null,scope:scope?{...scope,items:[...scope.items]}:null,query:search.value,filters:pendingFilters||Object.fromEntries(Object.entries(selectors).map(([key,input])=>[key,input.value])),locationQuery,selectedLocation,limit,lifeStart,lifeMode,lifeGroup,lifeExpanded};
   }
   function saveNavigation(push=true){if(!restoringNavigation&&onAssetNavigate&&!signal.aborted&&!demo)onAssetNavigate(snapshotNavigation(),push);}
   function restoreNavigation(state){
+    if(state?.owner!==owner)state=null;
+    for(const dialog of ui.querySelectorAll('dialog[open]'))dialog.close();
     const route=state?.route||new URL(location.href).searchParams.get('inventory');
     const i=Math.max(0,routes.indexOf(route));
     restoringNavigation=true;
@@ -3799,7 +3801,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         const apiRecord=fromDell(record);
         if(apiRecord)presentDell(content,apiRecord,dellData,node,detailsGroup);
         if(spec){detailsGroup(content,'Imported Dell record',Object.entries(spec.values));content.append(node('p','Updated '+spec.importedAt))}
-        else if(!apiRecord)content.append(node('p','Factory specifications have not been imported for this service tag.'));
+        else if(!apiRecord)content.append(node('p',hardwarePending?'Factory specifications are still loading. Reopen this record after inventory finishes updating.':'Factory specifications have not been imported for this service tag.'));
         if(dellReference&&compact(record.serial)===compact(dellReference.serviceTag)){
           const full=node('button','View factory record');full.type='button';
           full.onclick=()=>openDellConfiguration(node,ui,dellReference);content.append(full);
