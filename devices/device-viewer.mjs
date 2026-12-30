@@ -1,4 +1,4 @@
-import {showProductPhoto} from './product-photo-render.mjs?v=1';
+import {showProductPhoto} from './product-photo-render.mjs?v=2';
 const ports = {
   'Surface Laptop Go 2':'surface-laptop-go-2-side.png',
   'Surface Laptop Go 3':'surface-laptop-go-3-side.png',
