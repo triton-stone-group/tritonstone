@@ -209,6 +209,9 @@ function describeAsset(r){
   return r;
 }
 const productPhotos = new Map([
+  ["dell:optiplex 3080 micro",{"name":"OptiPlex 3080 Micro","image":"https://www.refurbit.com/cdn/shop/files/DellOptiplex3080Micromainimage.jpg?v=1741970864","source":"https://www.refurbit.com/products/dell-optiplex-3080-micro-desktop-intel-core-i5-16gb-ram-512gb-ssd-win11-pro-renewed"}],
+  ["dell:optiplex 3020 small form factor",{"name":"OptiPlex 3020 Small Form Factor","image":"https://komputerymarkowe.pl/11184-large_default/komputer-dell-optiplex-3020-sff-core-i3-41304gb500gb.jpg","source":"https://komputerymarkowe.pl/komputery-poleasingowe/1687-komputer-dell-optiplex-3020-sff-core-i3-41304gb500gb.html"}],
+  ["dell:optiplex 9020 small form factor",{"name":"OptiPlex 9020 Small Form Factor","image":"https://shop.secondbuy.de/thumbnail/f3/d0/8c/1700055884/optiplex_9020_2500x2500_1_1280x1280.jpg","source":"https://www.secondbuy.de/pc/dell-inc./dell-inc.-optiplex-9020-SISSK14760M"}],
   ["dell:optiplex 7020 micro", {name:"OptiPlex Micro 7020",image:"https://www.sklep-dell.pl/media/products/8c157fdd2cb852a3aa68e00d01f093a5/images/thumbnail/large_Optiplex-7020-mff.png?lm=1737952453",source:"https://www.dell.com/support/product-details/en-us/product/optiplex-7020-micro/overview"}],
   ["dell:optiplex micro 7020", {name:"OptiPlex Micro 7020",image:"https://www.sklep-dell.pl/media/products/8c157fdd2cb852a3aa68e00d01f093a5/images/thumbnail/large_Optiplex-7020-mff.png?lm=1737952453",source:"https://www.dell.com/support/product-details/en-us/product/optiplex-7020-micro/overview"}],
   ["hp:hp fortis g1i 14-inch chromebook enterprise", {name:"HP Fortis G1i 14-inch Chromebook Enterprise (B6AX4UT)",image:"https://hp.widen.net/content/ojvqxccwyq/png/ojvqxccwyq.png?w=400&h=400&dpi=72&color=ffffff00",source:"https://support.hp.com/us-en/product/hp-fortis-g1i-14-inch-chromebook-enterprise/2102738052/model/2102738059"}],
