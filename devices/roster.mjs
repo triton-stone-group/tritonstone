@@ -7,8 +7,8 @@ import {financials,portfolioMetrics} from './financials.mjs?v=portfolio261228a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
 import {extractRows} from '../knowbe4/report.mjs?v=4';
-import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=photos261230a';
-import {showProductPhoto} from './product-photo-render.mjs?v=2';
+import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=studio1';
+import {showProductPhoto} from './product-photo-render.mjs?v=studio1';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
 import {
@@ -2371,8 +2371,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 .fleet .equipment-metric.unknown strong,.fleet .equipment-warranty-stat.unknown b{color:#c2cfe0}
 .fleet .equipment-model-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(235px,100%),1fr));gap:14px}
 .fleet button.equipment-model-card{display:flex;flex-direction:column;gap:0;padding:0;overflow:hidden;border-radius:14px;border:1px solid #486b8d;background:#1c3957;color:#f2f7ff;min-width:0;box-shadow:0 6px 18px #08172733}
-.fleet .equipment-model-image{height:160px;width:100%;box-sizing:border-box;display:grid;place-items:center;background:#315b83;padding:3px;overflow:hidden;isolation:isolate}
-.fleet .equipment-model-image img{width:100%;height:100%;min-height:0;object-fit:contain;mix-blend-mode:multiply;filter:brightness(1.28)}
+.fleet .equipment-model-image{height:clamp(148px,11vw,184px);width:100%;box-sizing:border-box;display:grid;place-items:center;background:#315b83;padding:5px;overflow:hidden;isolation:isolate}
+.fleet .equipment-model-image img{display:block;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;object-position:center;mix-blend-mode:multiply;filter:brightness(1.35)}
 .fleet .equipment-model-image img.photo-cutout{mix-blend-mode:normal;filter:none}
 .fleet .equipment-model-image [hidden]{display:none!important}
 .fleet .equipment-photo-note{font-size:11px;color:#d5e5f2}
