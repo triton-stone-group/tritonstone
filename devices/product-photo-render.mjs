@@ -1,10 +1,11 @@
 // Preserve actual product pixels; remove only edge-connected neutral white
 // and crop transparent margins. Remote images without CORS keep a blue blend.
 const tokens=new WeakMap();
-let reviewedCache, fallbackCache;
+let reviewedCache, fallbackCache, reconciledCache;
 function cached(product,reviewed){
   if(reviewed){
     if(!product.auditKey)return Promise.resolve('');
+    if(product.reconciled){reconciledCache ||= import('./reconciled-product-photo-cache.mjs?v=1').then(m=>m.reconciledProductPhotos).catch(()=>new Map());return reconciledCache.then(m=>m.get(product.auditKey)||'');}
     reviewedCache ||= import('./verified-product-photo-cache.mjs?v=1').then(m=>m.verifiedProductPhotos).catch(()=>new Map());
     return reviewedCache.then(m=>m.get(product.auditKey)||'');
   }
