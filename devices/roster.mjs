@@ -7,8 +7,8 @@ import {financials,portfolioMetrics} from './financials.mjs?v=portfolio261228a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
 import {extractRows} from '../knowbe4/report.mjs?v=4';
-import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=photos261229f';
-import {showProductPhoto} from './product-photo-render.mjs?v=1';
+import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=photos261230a';
+import {showProductPhoto} from './product-photo-render.mjs?v=2';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
 import {
@@ -813,6 +813,8 @@ for(const {key,url,source} of reviewedPhotoSources){
   const prior=catalog.get(key);
   if(prior)catalog.set(key,{...prior,image:url,source:prior.source||source,photoSource:source,auditKey:key,alternates:[prior.image,...(prior.alternates||[])]});
 }
+// Exact Dell models identified by service-tag-matched TechDirect lookups.
+for(const [key,product] of [["dell:inspiron 3847",{"name":"Dell Inspiron 3847","image":"https://img.it-sale.ro/cache/catalog/Alex/Produse/calculatoare/dell-3847/calculator-second-hand-dell-inspiron-3847-tower-intel-core-i3-4130-3-40ghz-8gb-ddr3-50-6dffba460e96808949a5ae43983239c4-66188-750x750.jpg","source":"https://www.interlink.ro/calculator-dell-inspiron-3847-tower-intel-core-i3-41-second-hand-p66188","reference":true,"auditKey":"dell:inspiron 3847","reconciled":true}],["dell:dell pro 13 plus pb13255",{"name":"Dell Pro 13 Plus PB13255 2-in-1","image":"https://macstores.vn/wp-content/uploads/2025/04/dell-pro-13-plus-pb13255-2-in-1-1.jpg","source":"https://macstores.vn/dell-pro-13-plus-pb13255-2-in-1-2025-amd-ryzen-5-220-ram-16gb-ssd-512gb-fhd-plus.html","reference":true,"auditKey":"dell:dell pro 13 plus pb13255","reconciled":true}],["dell:optiplex 7420 aio plus",{"name":"Dell OptiPlex 7420 All-in-One Plus","image":"https://i.dell.com/is/image/DellContent/content/dam/ss2/product-images/dell-client-products/desktops/optiplex-desktops/optiplex-d13-aio/spi-13-5-plus/ng/desktop-aio-optiplex-7420-plus-km5221w-cart-checkout-480-front.png?fmt=png-alpha&hei=480&wid=480","source":"https://www.dell.com/support/product-details/fr-ca/product/optiplex-7420-plus-aio/overview","reference":true,"auditKey":"dell:optiplex 7420 aio plus","reconciled":true}],["dell:optiplex 7420 aio 35w",{"name":"Dell OptiPlex 7420 All-in-One 35W","image":"https://assets.elive.co.nz/images/products/dell-optiplex-7420-35w-all-in-one-desktop-n005o7420aionz-1.jpg","source":"https://www.elive.co.nz/product/dell-optiplex-7420-35w-all-in-one-desktop-n005o7420aionz","reference":true,"auditKey":"dell:optiplex 7420 aio 35w","reconciled":true}]])equipmentReferencePhotos.set(key,product);
 equipmentReferencePhotos.delete('microsoft:surface pro go'); // Conflicting family names: do not guess a model.
 for(const key of ['dell:optiplex 7020','dell:optiplex 7010','dell:optiplex 3080','dell:optiplex 3020','dell:optiplex 9020']){
   const p=equipmentReferencePhotos.get(key);if(p)equipmentReferencePhotos.set(key,{...p,chassis:true,reference:true});
