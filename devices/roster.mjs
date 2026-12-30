@@ -385,6 +385,12 @@ const applePhotos = [
     "name": "iPad Pro 12.9-inch (4th generation)"
   },
   {
+    "image": "https://cdsassets.apple.com/live/7WUAS350/images/ipad/ipad/ios11-ipad-pro-12-in.png",
+    "models": ["A1670", "A1671", "A1821"],
+    "source": "https://support.apple.com/en-us/108043",
+    "name": "iPad Pro 12.9-inch (2nd generation)"
+  },
+  {
     "image": "https://cdsassets.apple.com/live/7WUAS350/images/ipad/ipad/identify-ipad-pro-9-7.png",
     "models": [
       "A1673",
