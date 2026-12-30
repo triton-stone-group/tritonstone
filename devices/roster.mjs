@@ -2371,7 +2371,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 .fleet .equipment-metric.unknown strong,.fleet .equipment-warranty-stat.unknown b{color:#c2cfe0}
 .fleet .equipment-model-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(235px,100%),1fr));gap:14px}
 .fleet button.equipment-model-card{display:flex;flex-direction:column;gap:0;padding:0;overflow:hidden;border-radius:14px;border:1px solid #486b8d;background:#1c3957;color:#f2f7ff;min-width:0;box-shadow:0 6px 18px #08172733}
-.fleet .equipment-model-image{height:clamp(148px,11vw,184px);width:100%;box-sizing:border-box;display:grid;place-items:center;background:#315b83;padding:5px;overflow:hidden;isolation:isolate}
+.fleet .equipment-model-image{height:auto;aspect-ratio:1.55;min-height:134px;max-height:205px;width:100%;box-sizing:border-box;display:grid;place-items:center;background:#315b83;padding:5px;overflow:hidden;isolation:isolate}
 .fleet .equipment-model-image img{display:block;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;object-position:center;mix-blend-mode:multiply;filter:brightness(1.35)}
 .fleet .equipment-model-image img.photo-cutout{mix-blend-mode:normal;filter:none}
 .fleet .equipment-model-image [hidden]{display:none!important}
@@ -2386,7 +2386,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 .fleet .equipment-warranty-stat b{font-size:19px}
 .fleet .equipment-warranty-stat small{font-size:10px;line-height:1.15;opacity:1}
 .fleet .equipment-view-link{font-size:12px;font-weight:700;color:#9beaff;margin-top:6px}
-@media(max-width:600px){.fleet .equipment-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.fleet .equipment-model-grid{grid-template-columns:repeat(auto-fill,minmax(min(175px,100%),1fr))}.fleet .equipment-drill{padding:12px}.fleet .equipment-model-image{height:115px}}
+@media(max-width:600px){.fleet .equipment-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.fleet .equipment-model-grid{grid-template-columns:repeat(auto-fill,minmax(min(175px,100%),1fr))}.fleet .equipment-drill{padding:12px}.fleet .equipment-model-image{height:115px;min-height:0;aspect-ratio:auto}}
 
 
 
