@@ -1,4 +1,4 @@
-import {showProductPhoto} from './product-photo-render.mjs?v=2';
+import {showProductPhoto} from './product-photo-render.mjs?v=studio1';
 const ports = {
   'Surface Laptop Go 2':'surface-laptop-go-2-side.png',
   'Surface Laptop Go 3':'surface-laptop-go-3-side.png',
@@ -74,7 +74,7 @@ export const deviceViewerStyles=`
 .device-stage{max-width:540px;height:clamp(180px,38vw,310px);background:#315b83;border-radius:10px;overflow:hidden;isolation:isolate;display:grid;place-items:center;padding:4px;box-sizing:border-box}
 .device-photo-fallback{color:#d6e8f9;font-size:13px;text-align:center}
 .device-stage [hidden]{display:none!important}
-.device-stage img{width:100%;height:100%;object-fit:contain;mix-blend-mode:multiply;filter:brightness(1.28);user-select:none;pointer-events:none}
+.device-stage img{display:block;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;object-position:center;mix-blend-mode:multiply;filter:brightness(1.28);user-select:none;pointer-events:none}
 .device-stage img.photo-cutout{mix-blend-mode:normal;filter:none}
 .device-stage.rotatable{cursor:grab;touch-action:pan-y}
 .device-stage.rotatable:active{cursor:grabbing}
