@@ -2169,10 +2169,27 @@ function portalUrl(name){
   if(url.pathname===portalRoot.pathname)return url;
   const canonical=new URL(portalRoot);canonical.search=url.search;canonical.searchParams.set('portal-section',name);return canonical;
 }
-function pushPortalState(url){
+let assetNavigation=null;
+function pushPortalState(url,patch={}){
   workspaceHistory=workspaceHistory.slice(0,position+1);
-  history.pushState({portalPosition:++position},'',url);
+  history.pushState({...patch,portalPosition:++position},'',url);
   furthestPosition=position;
+}
+function saveAssetView(state,push=true){
+  if(current!=='Device Inventory')return;
+  const url=new URL(location.href);
+  url.searchParams.set('inventory',state.route);
+  url.searchParams.delete('category');url.searchParams.delete('detail');url.searchParams.delete('refresh');
+  if(url.hash.startsWith('#asset='))url.hash='';
+  // Private search terms, scope identifiers and filters remain in session history, never the URL.
+  const before=history.state?.assetView;
+  if(push&&JSON.stringify(before)!==JSON.stringify(state))pushPortalState(url,{assetView:state});
+  else history.replaceState({...history.state,portalPosition:position,assetView:state},'',url);
+  rememberWorkspace();updatePageControls();
+}
+function registerAssetNavigation(controller,signal){
+  assetNavigation=controller;
+  signal.addEventListener('abort',()=>{if(assetNavigation===controller)assetNavigation=null;},{once:true});
 }
 function saveInventoryView(patch){
   if(current!=='Inventory'&&current!=='Admin Center')return;
@@ -2222,9 +2239,13 @@ function go(name,params,searchTerm) {
 
 selectRoute();
 window.addEventListener('popstate',() => {
+  const previous=current;
   position = history.state?.portalPosition ?? 0;
   portalDestinationQuery=null;
   selectRoute();
+  if(previous==='Device Inventory'&&current==='Device Inventory'&&assetNavigation){
+    assetNavigation.restore(history.state?.assetView);updatePageControls();return;
+  }
   render();
 });
 
@@ -3520,14 +3541,14 @@ function render() {
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=studio261230b', portalRoot))
+    import(new URL('devices/roster.mjs?v=assetnav261230a', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
         let term=portalQueryFor('Device Inventory');
         let qrTag='';try{if(location.hash.startsWith('#asset='))qrTag=decodeURIComponent(location.hash.slice(7)).slice(0,60);}catch{}
         if(qrTag)term=qrTag;
         const detail=new URLSearchParams(location.search).get('detail');
-        await mountRoster(view, signal, {node, loadBranches:inventoryBranches, manageLocations,locationDocuments:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getPersonalToken: operationsToken, getWorkbookWriteToken, account: microsoftAccount?.username, userId: microsoftAccount?.localAccountId,initialQuery:term,initialDetail:qrTag?'Equipment':detail,exactTag:!!qrTag,portalRoot});
+        await mountRoster(view, signal, {node, loadBranches:inventoryBranches, manageLocations,locationDocuments:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getPersonalToken: operationsToken, getWorkbookWriteToken, account: microsoftAccount?.username, userId: microsoftAccount?.localAccountId,initialQuery:term,initialDetail:qrTag?'Equipment':detail,exactTag:!!qrTag,portalRoot,initialNavigation:history.state?.assetView,onAssetNavigate:saveAssetView,registerNavigation:controller=>registerAssetNavigation(controller,signal)});
       })
       .catch(() => { if (!signal.aborted) view.append(node('p', 'IT Assets could not load. Refresh the portal to retry.')); });
   }
@@ -4602,7 +4623,7 @@ function renderResources(view) {
 
 el('back').onclick=()=>{if(!el('back').disabled)history.back();};
 el('forward').onclick=()=>{if(!el('forward').disabled)history.forward();};
-el('refresh').onclick=()=>{const url=new URL(location.href);url.searchParams.set('refresh',Date.now().toString());history.replaceState(history.state,'',url);location.reload();};
+el('refresh').onclick=()=>{if(current==='Device Inventory'&&assetNavigation){assetNavigation.refresh();return;}const url=new URL(location.href);url.searchParams.set('refresh',Date.now().toString());history.replaceState(history.state,'',url);location.reload();};
 
 
 /* Portal-wide search: scoped to the signed-in account and existing read-only sources. */
