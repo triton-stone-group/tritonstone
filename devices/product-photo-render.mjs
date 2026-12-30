@@ -3,7 +3,13 @@
 const tokens=new WeakMap();
 let reviewedCache, fallbackCache, reconciledCache, normalizedIndex;
 const normalizedShards=new Map();
+let phonePairs,tabletPairs;
 async function normalizedPhoto(product){
+  try{
+    const name=product.name||'';
+    if(/^iphone\b/i.test(name)){phonePairs ||= import('./apple-phones-front-back.mjs?v=1').then(m=>m.photos);const image=(await phonePairs).get(product.image);if(image)return image;}
+    if(/^ipad\b/i.test(name)){tabletPairs ||= import('./apple-tablets-front-back.mjs?v=1').then(m=>m.photos);const image=(await tabletPairs).get(product.image);if(image)return image;}
+  }catch{/* Original model reference remains available. */}
   try{
     normalizedIndex ||= import('./normalized-product-photo-index.mjs?v=1').then(m=>m.photoShards);
     const shard=(await normalizedIndex).get(product.image);
@@ -53,7 +59,7 @@ function cutout(img){
 export function showProductPhoto(img,product,onFailure=()=>{}){
   const token={};tokens.set(img,token);
   img.onload=null;img.onerror=null;img.classList.remove('photo-cutout');img.hidden=false;
-  const active=()=>tokens.get(img)===token;
+  const active=()=>tokens.get(img)===token&&img.isConnected;
   let queue=[product.image,...(product.alternates||[])].filter(Boolean),tried=false;
   async function next(){
     if(!active())return;
