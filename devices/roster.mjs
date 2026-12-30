@@ -209,6 +209,8 @@ function describeAsset(r){
   return r;
 }
 const productPhotos = new Map([
+  ["dell:optiplex 7020 micro", {name:"OptiPlex Micro 7020",image:"https://www.sklep-dell.pl/media/products/8c157fdd2cb852a3aa68e00d01f093a5/images/thumbnail/large_Optiplex-7020-mff.png?lm=1737952453",source:"https://www.dell.com/support/product-details/en-us/product/optiplex-7020-micro/overview"}],
+  ["dell:optiplex micro 7020", {name:"OptiPlex Micro 7020",image:"https://www.sklep-dell.pl/media/products/8c157fdd2cb852a3aa68e00d01f093a5/images/thumbnail/large_Optiplex-7020-mff.png?lm=1737952453",source:"https://www.dell.com/support/product-details/en-us/product/optiplex-7020-micro/overview"}],
   ["hp:hp fortis g1i 14-inch chromebook enterprise", {name:"HP Fortis G1i 14-inch Chromebook Enterprise (B6AX4UT)",image:"https://hp.widen.net/content/ojvqxccwyq/png/ojvqxccwyq.png?w=400&h=400&dpi=72&color=ffffff00",source:"https://support.hp.com/us-en/product/hp-fortis-g1i-14-inch-chromebook-enterprise/2102738052/model/2102738059"}],
   ["dell:pro micro qcm1250", {name:"Dell Pro Micro QCM1250",image:"https://dealtargets.com/cdn/shop/files/V6TNK.jpg?crop=center&height=1200&v=1744897934&width=1200",source:"https://dealtargets.com/products/dell-v6tnk-dell-pro-micro-qcm1250"}],
   ["microsoft:surface laptop go 2", {"name":"Surface Laptop Go 2","image":"https://support.microsoft.com/en-us/surface/media/surface-laptop-go-2-open.png","source":"https://support.microsoft.com/en-us/surface/models/surface-laptop-go-2-features"}],
@@ -849,7 +851,7 @@ function equipmentModelConflict(record){
 function equipmentModel(record){
   const product=equipmentProduct(record);
   const raw=record.modelGroup||'Model not recorded';
-  if(fold(record.manufacturer)==='dell'&&/^dell optiplex micro 7010$/i.test(raw))return 'OptiPlex Micro 7010';
+  if(fold(record.manufacturer)==='dell'&&/^(?:dell )?optiplex (?:micro 7010|7010 micro)$/i.test(raw))return 'OptiPlex Micro 7010';
   return product?.name||raw;
 }
 function equipmentModelKey(record){
