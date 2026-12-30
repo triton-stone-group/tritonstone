@@ -1555,6 +1555,74 @@ export async function mountRoster(view, signal, {
   let dellData=null;
   const fromDell=r=>dellTag(r)?dellData?.records.get(r.serial.toUpperCase()):undefined;
   const hasSpec=r=>Boolean(fromDell(r)||factory[compact(r.serial)]);
+  // Review only the ambiguous OptiPlex desktop models against service-tag-matched factory records.
+  function reviewDesktopIdentities(){
+    if(!admin||demo||!ready||preview||loading||!dellData)return;
+    const candidates=records.filter(r=>r.manufacturer==='Dell'&&/^OptiPlex\s+(?:7020|7010|3080|3020|9020)$/i.test(r.model));
+    const dialog=node('dialog','','operation-dialog mdl-detail');
+    const heading=node('h2','Dell desktop model reconciliation');
+    const close=node('button','Close');close.onclick=()=>dialog.close();
+    const head=node('div','','mdl-detail-heading');head.append(heading,close);dialog.append(head);
+    const summary=node('p','Models are compared using Dell TechDirect records matched by service tag. No update occurs unless you apply selected exact matches.');
+    dialog.append(summary);
+    const rows=node('div');rows.style.cssText='display:grid;gap:8px;max-height:55vh;overflow:auto';
+    const selected=[];
+    for(const r of candidates){
+      const factoryRecord=fromDell(r);
+      const factoryName=String(factoryRecord?.productLineDescription||'').trim();
+      let changes;
+      if(factoryRecord&&r.key&&factoryRecord.serviceTag.toUpperCase()===r.serial.toUpperCase()){
+        if(/^DELL PRO MICRO QCM1250$/i.test(factoryName))changes={model:'Dell Pro Micro QCM1250',type:'Desktop / Micro PC'};
+        else{
+          const m=/^OptiPlex\s+(Micro|MFF|SFF|Small Form Factor|Tower)\s+(\d{4})$/i.exec(factoryName)||/^OptiPlex\s+(\d{4})\s+(Micro|MFF|SFF|Small Form Factor|Tower)$/i.exec(factoryName);
+          if(m){
+            const number=/^\d{4}$/.test(m[1])?m[1]:m[2],raw=/^\d{4}$/.test(m[1])?m[2]:m[1];
+            const chassis=/micro|mff/i.test(raw)?'Micro':/sff|small/i.test(raw)?'Small Form Factor':'Tower';
+            changes={model:'OptiPlex '+number+' '+chassis,type:chassis==='Micro'?'Desktop / Micro PC':'Desktop / '+chassis};
+          }
+        }
+      }
+      const line=node('div');line.style.cssText='padding:8px;border:1px solid #8495a9;border-radius:6px';
+      const label=node('label');
+      const check=node('input');check.type='checkbox';check.checked=!!changes;check.disabled=!changes;
+      label.append(check, ' '+(r.tag?'Asset '+r.tag:r.device)+' · '+r.model+' → '+(factoryName||'No factory match'));
+      line.append(label,node('p',changes?changes.model+' · '+changes.type:'No explicit factory chassis; manual review required'));
+      rows.append(line);if(changes)selected.push({r,changes,factoryName,check});
+    }
+    dialog.append(rows);
+    const result=node('p',selected.length+' exact matches of '+candidates.length+' ambiguous desktop records.');
+    const apply=node('button','Apply selected factory matches');apply.disabled=!selected.length;
+    const actions=node('div','','mdl-actions');actions.append(apply);dialog.append(result,actions);
+    let busy=false;dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault()});dialog.addEventListener('close',()=>dialog.remove());
+    apply.onclick=async()=>{
+      if(busy)return;
+      const chosen=selected.filter(x=>x.check.checked);
+      if(!chosen.length){result.textContent='Choose at least one exact match.';return;}
+      if(!ready||preview||loading){result.textContent='Refresh the verified inventory before saving.';return;}
+      busy=true;apply.disabled=true;close.disabled=true;result.textContent='Checking shared inventory before saving…';
+      try{
+        const latest=await client.readPrimary(await getToken(false));
+        const existing=latest.next.find(t=>t.name===portalSheet)?.changes||[];
+        if(latest.itemId!==workbookId||chosen.some(x=>assetRowsSignature(existing,x.r.key)!==assetRowsSignature(auditRows,x.r.key)))throw Error('Records changed. Refresh inventory to review again.');
+        const entries=chosen.map(x=>{
+          const reason='Dell TechDirect factory identity '+x.factoryName+' verified against matching service tag '+x.r.serial+'. Reconciled ambiguous '+x.r.model+' model.';
+          const event=makeAssetEvent(x.r,x.changes,reason,account,new Date().toISOString(),crypto.randomUUID());
+          return {...x,event,row:assetRow(x.r.key,x.changes,event)};
+        });
+        await appendWorkbookRows(entries.map(x=>x.row));
+        const after=await client.readPrimary(await getToken(false));
+        const confirmed=after.next.find(t=>t.name===portalSheet)?.changes||[];
+        const events=readAssetEvents(confirmed);
+        if(after.itemId!==workbookId||entries.some(x=>!events.some(e=>e.id===x.event.id&&e.key===x.r.key)))throw Error('Save not fully verified; refresh inventory before any retry.');
+        for(const x of entries){auditRows.push(x.row);assetEvents.unshift({...x.event,key:x.r.key});edits[x.r.key]={...edits[x.r.key],...x.changes};}
+        rebuild();result.textContent=entries.length+' model and chassis corrections saved and verified in the shared inventory.';
+        for(const x of entries){x.check.checked=false;x.check.disabled=true;}
+      }catch(error){result.textContent=(error.message||'Unable to verify changes')+' Do not retry until inventory has been refreshed.';return;}
+      finally{busy=false;close.disabled=false;}
+    };
+    document.body.append(dialog);dialog.showModal();close.focus();
+  }
+
   async function loadDellReference(token){
     dellReference=null;
     if(referenceSample){referenceSample.disabled=true;referenceSample.textContent='Dell reference · loading from SharePoint'}
@@ -3099,6 +3167,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       }
       if(section==='Equipment'){
         const box=add(root,'article');add(box,'h2','Dell configuration coverage');
+        if(admin&&!demo&&dellData&&ready&&!preview&&!loading)button(box,'Review Dell model conflicts',reviewDesktopIdentities);
         const group=add(box,'div','','tiles');
         for(const [name,items] of [['Imported specifications',dell.filter(r=>dellTag(r)&&hasSpec(r))],['Awaiting import',dell.filter(r=>dellTag(r)&&!hasSpec(r))],['Missing or invalid tag',dell.filter(r=>!dellTag(r))]]){
           const b=button(group,name,()=>drill(name,items));const pending=hardwarePending&&name!=='Missing or invalid tag';b.disabled=pending;add(b,'strong',pending?'…':items.length);
