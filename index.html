@@ -3541,7 +3541,7 @@ function render() {
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=assetnav261230a', portalRoot))
+    import(new URL('devices/roster.mjs?v=assetnav261230b', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
         let term=portalQueryFor('Device Inventory');
