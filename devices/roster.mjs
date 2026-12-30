@@ -209,6 +209,8 @@ function describeAsset(r){
   return r;
 }
 const productPhotos = new Map([
+  ["hp:hp fortis g1i 14-inch chromebook enterprise", {name:"HP Fortis G1i 14-inch Chromebook Enterprise (B6AX4UT)",image:"https://hp.widen.net/content/ojvqxccwyq/png/ojvqxccwyq.png?w=400&h=400&dpi=72&color=ffffff00",source:"https://support.hp.com/us-en/product/hp-fortis-g1i-14-inch-chromebook-enterprise/2102738052/model/2102738059"}],
+  ["dell:pro micro qcm1250", {name:"Dell Pro Micro QCM1250",image:"https://dealtargets.com/cdn/shop/files/V6TNK.jpg?crop=center&height=1200&v=1744897934&width=1200",source:"https://dealtargets.com/products/dell-v6tnk-dell-pro-micro-qcm1250"}],
   ["microsoft:surface laptop go 2", {"name":"Surface Laptop Go 2","image":"https://support.microsoft.com/en-us/surface/media/surface-laptop-go-2-open.png","source":"https://support.microsoft.com/en-us/surface/models/surface-laptop-go-2-features"}],
   ["microsoft:surface laptop go 3", {"name":"Surface Laptop Go 3","image":"https://support.microsoft.com/en-us/surface/media/surface-laptop-go-3-front.png","source":"https://support.microsoft.com/en-us/surface/models/surface-laptop-go-3-features"}],
   ["microsoft:surface laptop go", {"name":"Surface Laptop Go","image":"https://support.microsoft.com/en-us/surface/media/dc927bda-3632-2226-9291-8e2cddbf7e62.png","source":"https://support.microsoft.com/en-us/surface/models/surface-laptop-go-1st-gen-specs-and-features"}],
