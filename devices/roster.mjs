@@ -139,7 +139,25 @@ function employeeAliasForms(name){
   for(const middle of a.middle.filter(x=>x.length>1))for(const first of firstNames(middle))forms.add([first,a.last,a.suffix].filter(Boolean).join(' '));
   return [...forms];
 }
-export function groupEmployeeAssets(records,directory=[]){
+// Display preferences are private, append-only settings in the existing shared
+// portal workbook. They never change employee IDs or device assignments.
+const preferredPrefix='employee-display:';
+const preferenceKey=email=>preferredPrefix+workEmail(email);
+const validPreferredName=value=>typeof value==='string'&&value.trim().length<=100&&(!value.trim()||/^[\p{L}\p{M}][\p{L}\p{M}\s.'’,-]*$/u.test(value.trim()));
+export function readPreferredNames(rows=[]){
+  const names=new Map();
+  for(const [key,fields] of rows.slice(1)){
+    if(typeof key!=='string'||!key.startsWith(preferredPrefix))continue;
+    const email=workEmail(key.slice(preferredPrefix.length));
+    if(!email)continue;
+    const change=JSON.parse(fields);
+    if(!validPreferredName(change?.preferredDisplayName))continue;
+    const name=change.preferredDisplayName.trim();
+    if(name)names.set(email,name);else names.delete(email);
+  }
+  return names;
+}
+export function groupEmployeeAssets(records,directory=[],preferredNames=new Map()){
   const entries=[],known=new Map();
   for(const d of directory){
     if(!d?.name)continue;
@@ -159,7 +177,7 @@ export function groupEmployeeAssets(records,directory=[]){
   }
   const distinctKey=(row,n)=>'review:'+n;
   for(const [n,row] of records.entries()){
-    delete row.employeeKey;delete row.employeeName;delete row.employeeAliases;delete row.employeeLocation;delete row.employeeReview;
+    delete row.employeeKey;delete row.employeeName;delete row.employeeAliases;delete row.employeeLocation;delete row.employeeReview;delete row.employeeDirectoryEmail;delete row.employeeDirectoryName;
     if(!isPersonAssignment(row.person))continue;
     const raw=row.person,key=employeeNameKey(raw),shape=employeeShape(raw),emails=employeeRecordEmails(row);
     if(emails.length>1){assign(row,distinctKey(row,n),displayEmployee(raw),'','Conflicting employee email addresses; verify assignment.');continue}
@@ -176,7 +194,10 @@ export function groupEmployeeAssets(records,directory=[]){
     else if(exact.length>1||candidates.length>1){assign(row,distinctKey(row,n),displayEmployee(raw),'','More than one employee matches this name; verify assignment.');continue}
     if(selected){
       if(emails.length&&selected.email&&selected.email!==emails[0]){assign(row,distinctKey(row,n),displayEmployee(raw),'','Employee email differs from directory; verify assignment.');continue}
-      assign(row,selected.key,selected.name,selected.location,'',selected.forms.filter(alias=>aliasOwners.get(employeeNameKey(alias))?.size===1));continue
+      const email=selected.email&&entries.filter(d=>d.email===selected.email).length===1?selected.email:'';
+      const preferred=email&&preferredNames.get(email);
+      if(email){row.employeeDirectoryEmail=email;row.employeeDirectoryName=selected.name;}
+      assign(row,selected.key,preferred||selected.name,selected.location,'',selected.forms.filter(alias=>aliasOwners.get(employeeNameKey(alias))?.size===1));continue
     }
     const base=shape.parts.length<2?key:[shape.first,shape.last,shape.suffix].join(' ');
     if(!unresolved.has(base))unresolved.set(base,[]);
@@ -1604,10 +1625,12 @@ export async function mountRoster(view, signal, {
     const next = Object.create(null);
     const rows = tabs.find(tab => tab.name === portalSheet)?.changes || [];
     auditRows=rows.length?rows:[['Asset key','Changed fields','Saved at UTC']];
-    assetEvents=readAssetEvents(auditRows).filter(e=>admin||e.action==='Historical edit');
+    preferredNames=readPreferredNames(auditRows);
+    assetEvents=readAssetEvents(auditRows.filter(([key],i)=>i===0||!String(key).startsWith(preferredPrefix))).filter(e=>admin||e.action==='Historical edit');
     historyNotice=admin?'Open audit history to load private portal activity.':'Private administrator audit details are not included in this view.';
 
     for (const [asset, fields] of rows.slice(1)) {
+      if(String(asset).startsWith(preferredPrefix))continue;
       const change = JSON.parse(fields);
       if (!asset || !change || typeof change !== 'object' || Array.isArray(change)) {
         throw Error('Check the Portal Asset Changes worksheet.');
@@ -1857,14 +1880,14 @@ export async function mountRoster(view, signal, {
   let cachedSummary=readDashboardSummary(owner,admin);
   function restore(){
     if(!owner||!lastInventory||lastInventory.owner!==owner||Date.now()-lastInventory.time>15*60000)return;
-    records=structuredClone(lastInventory.items);purchaseRows=structuredClone(lastInventory.purchases);primaryAt=lastInventory.time;preview=true;coreComplete=true;
+    records=structuredClone(lastInventory.items);purchaseRows=structuredClone(lastInventory.purchases);preferredNames=new Map(lastInventory.preferredNames||[]);primaryAt=lastInventory.time;preview=true;coreComplete=true;
     sourceNotes=['Previous view from this sign-in'];
     prepareControls();
     freshness.textContent='Last verified inventory · '+new Date(primaryAt).toLocaleTimeString()+' · checking for updates…';
   }
   function remember(){
     if(!owner||preview||!coreComplete||!ready||loading||!records.length||!primaryAt||signal.aborted)return;
-    lastInventory={owner,time:primaryAt,items:structuredClone(records),purchases:structuredClone(purchaseRows)};
+    lastInventory={owner,time:primaryAt,items:structuredClone(records),purchases:structuredClone(purchaseRows),preferredNames:[...preferredNames]};
     const active=records.filter(inActiveInventory);
     const m=canViewFinancials&&purchaseRows!==null?portfolioMetrics(active,purchaseRows,estimate):null;
     cachedSummary={owner,admin,time:primaryAt,total:active.length,stock:active.filter(available).length,
@@ -1874,7 +1897,7 @@ export async function mountRoster(view, signal, {
       finance:m?{paid:m.paid.length,dated:m.dated.length,investment:m.investment,age:m.age}:null};
     writeDashboardSummary(cachedSummary);
   }
-  let employeeDirectory=[],employeeDirectoryState='loading';
+  let employeeDirectory=[],employeeDirectoryState='loading',preferredNames=new Map();
   function devicesForPerson(record){
     return records.filter(asset=>record.employeeKey?asset.employeeKey===record.employeeKey:employeeNameKey(asset.person)===employeeNameKey(record.person));
   }
@@ -1892,7 +1915,7 @@ export async function mountRoster(view, signal, {
     prepareControls();
   }
   function prepareControls(){
-    groupEmployeeAssets(records,employeeDirectory);
+    groupEmployeeAssets(records,employeeDirectory,preferredNames);
     records.forEach(record=>{
       describeAsset(record);
       const number = displayPhone(record.phone);
@@ -4102,6 +4125,39 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       assigned.type='button';
       assigned.onclick=()=>{dialog.close();openAssignedDevices(record,devices)};
       panes.get('Assignment').append(assigned);
+      if(admin&&!impersonatorReadOnly&&!demo&&record.employeeDirectoryEmail){
+        const box=node('section','','asset-fields');
+        const label=node('label','Preferred display name · administrator only'),preferred=node('input');
+        preferred.type='text';preferred.maxLength=100;preferred.value=preferredNames.get(record.employeeDirectoryEmail)||'';
+        preferred.placeholder=record.employeeDirectoryName||record.person;preferred.setAttribute('aria-label','Preferred display name');
+        label.append(preferred);
+        const note=node('small','Applies to this employee across portal equipment and search. Leave blank to use the directory name. Does not change the device assignment or Microsoft/KnowBe4 records.');
+        const apply=node('button','Save preferred display name');apply.type='button';
+        const feedback=node('p');feedback.setAttribute('role','status');
+        apply.disabled=preview||loading||!ready;
+        apply.onclick=async()=>{
+          apply.disabled=true;
+          try{
+            if(!admin||impersonatorReadOnly||preview||loading||!ready||openedVersion!==version||signal.aborted)throw Error('Refresh inventory before changing a preferred name.');
+            const email=workEmail(record.employeeDirectoryEmail),name=preferred.value.trim();
+            if(!email||!validPreferredName(name))throw Error('Enter a valid name, or leave blank to restore the directory name.');
+            const key=preferenceKey(email);
+            const latest=await client.readPrimary(await getToken(false));
+            const latestRows=latest.next.find(t=>t.name===portalSheet)?.changes||[];
+            if(latest.itemId!==workbookId||assetRowsSignature(latestRows,key)!==assetRowsSignature(auditRows,key))throw Error('Preferred name changed elsewhere; refresh inventory before retrying.');
+            const change={preferredDisplayName:name,changedBy:account};
+            await appendWorkbookEdit(key,change);
+            const after=await client.readPrimary(await getToken(false));
+            const confirmed=after.next.find(t=>t.name===portalSheet)?.changes||[];
+            const saved=readPreferredNames(confirmed);
+            if(after.itemId!==workbookId||(saved.get(email)||'')!==name)throw Error('Save was not verified. Refresh inventory before retrying.');
+            loadWorkbookEdits(after.next);
+            fleetSearchCache=null;dialog.close();rebuild();remember();
+            status.textContent='Preferred display name saved and verified.';
+          }catch(e){feedback.textContent=e.message||'Unable to save preferred display name.';apply.disabled=false;}
+        };
+        box.append(label,note,apply,feedback);panes.get('Assignment').append(box);
+      }
     }
     if (hasDeviceViewer(record)) {
       const model = valid(record.model) ? record.model : record.category;
@@ -4840,7 +4896,7 @@ async function readFleet(settings,signal,{fresh=false}={}){
   let items,source,carrier;
   if(!fresh&&lastInventory?.owner===owner&&Date.now()-lastInventory.time<60000){
     items=structuredClone(lastInventory.items);source='Last complete inventory view';
-    const directory=await readEmployeeDirectory(settings,signal).catch(()=>[]);signal.throwIfAborted();groupEmployeeAssets(items,directory);
+    const directory=await readEmployeeDirectory(settings,signal).catch(()=>[]);signal.throwIfAborted();groupEmployeeAssets(items,directory,new Map(lastInventory.preferredNames||[]));
   }else if(!fresh&&fleetSearchCache?.owner===owner&&Date.now()-fleetSearchCache.time<60000){
     items=fleetSearchCache.items;source=fleetSearchCache.source||'Primary inventory and available carrier records';carrier=fleetSearchCache.carrier;
   }else{
@@ -4854,7 +4910,9 @@ async function readFleet(settings,signal,{fresh=false}={}){
     const hardware=['tag','serial','imei','eid','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status'],assignment=['person','location'];
     const allowed=admin?[...assignment,...hardware]:assignment;
     const edits=Object.create(null);
-    for(const [asset,fields] of (tabs.find(t=>t.name===portalSheet)?.changes||[]).slice(1)){
+    const settingsRows=tabs.find(t=>t.name===portalSheet)?.changes||[];
+    for(const [asset,fields] of settingsRows.slice(1)){
+      if(String(asset).startsWith(preferredPrefix))continue;
       const change=JSON.parse(fields);
       if(!asset||!change||typeof change!=='object'||Array.isArray(change))throw Error('Invalid inventory changes');
       edits[asset]={...edits[asset],...change};
@@ -4875,7 +4933,7 @@ async function readFleet(settings,signal,{fresh=false}={}){
       if(number)r.search+=' '+number+' '+number.replace(/\D/g,'');
     });
     const directory=await readEmployeeDirectory(settings,signal).catch(()=>[]);
-    signal.throwIfAborted();groupEmployeeAssets(items,directory);
+    signal.throwIfAborted();groupEmployeeAssets(items,directory,readPreferredNames(settingsRows));
     source='Primary inventory and available carrier records';if(!fresh)fleetSearchCache={owner,time:Date.now(),items,source,carrier};
   }
   signal.throwIfAborted();
