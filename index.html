@@ -5045,6 +5045,7 @@ function startSession(account, expires, absoluteExpires, accessMode='owner') {
   sessionExpires = Math.min(expires,absoluteExpires);
   sessionAbsoluteExpires = absoluteExpires;
   persistSession();
+  localStorage.removeItem('triton.microsoft.redirect.started');
   el('accountName').textContent = account.username.toLowerCase()==='thumphrey@tritonstone.com'?'Todd Humphrey':account.name || account.username;
   el('accountName').title = account.username;
   el('portalAccount').title = account.name || account.username;
@@ -5120,12 +5121,14 @@ async function signInWithScope(viewer=false) {
     const request = {scopes:viewer?['Sites.Read.All']:graphScope, prompt:'select_account'};
     if (mobileSignIn) {
       sessionStorage.setItem(redirectPendingKey,'1');
+      localStorage.setItem('triton.microsoft.redirect.started',String(Date.now()));
       await microsoft.acquireTokenRedirect({...request,redirectStartPage:location.href});
     } else {
       await completeMicrosoftSignIn(await microsoft.acquireTokenPopup(request));
     }
   } catch (error) {
     sessionStorage.removeItem(redirectPendingKey);
+    localStorage.removeItem('triton.microsoft.redirect.started');
     reportMicrosoftSignInError(error);
   } finally {
     el('authStatus').textContent = '';viewerSignIn.disabled=signIn.disabled;
@@ -5173,9 +5176,16 @@ async function initializeMicrosoft() {
       const authorized=owner?await approvedAccount(auth.account):await verifyViewer(auth.account,auth);
       if(authorized&&auth.accessToken&&Math.min(session.expires,session.absoluteExpires)>Date.now()){startSession(auth.account,session.expires,session.absoluteExpires,owner?'owner':'asset-operator');signIn.disabled=viewerSignIn.disabled=false;return;}
     }
-    endSession();
-  } catch {
-    endSession(microsoft ? 'Please sign in with your Triton work account.' : 'Microsoft sign-in could not load. Refresh the portal to try again.');
+    const started=Number(localStorage.getItem('triton.microsoft.redirect.started'));
+    const recentReturn=Number.isFinite(started)&&Date.now()-started<5*60*1000;
+    localStorage.removeItem('triton.microsoft.redirect.started');
+    endSession(session&&!account?'Microsoft returned, but this browser tab could not restore the account.':
+      session?'Microsoft returned, but its session or access check could not be completed.':
+      recentReturn?'Microsoft returned without a portal session in this browser tab.':'');
+  } catch (error) {
+    const code=/^[a-zA-Z0-9_]{1,80}$/.test(error?.errorCode??'')?error.errorCode:'';
+    localStorage.removeItem('triton.microsoft.redirect.started');
+    endSession(microsoft ? 'Microsoft return could not be completed.'+(code?' Error code: '+code+'.':'') : 'Microsoft sign-in could not load. Refresh the portal to try again.');
   }
 }
 
