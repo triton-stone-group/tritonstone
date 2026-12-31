@@ -1199,7 +1199,7 @@ function takeWarm(owner){
 export async function mountRoster(view, signal, {
   node,
   getToken,
-  getPersonalToken, getWorkbookWriteToken, account, userId, loadBranches, manageLocations, locationDocuments, initialQuery='',initialDetail='',exactTag=false,portalRoot,initialNavigation=null,onAssetNavigate,registerNavigation,loadRecentShipments,openRecentShipment
+  getPersonalToken, getWorkbookWriteToken, account, userId, loadBranches, manageLocations, locationDocuments, assetOperator=false, initialQuery='',initialDetail='',exactTag=false,portalRoot,initialNavigation=null,onAssetNavigate,registerNavigation,loadRecentShipments,openRecentShipment
 }) {
   const ui = node('section', '', 'mdl-roster night');
   const header = node('header', '', 'mdl-header');
@@ -1491,7 +1491,7 @@ export async function mountRoster(view, signal, {
   }
   const hardware=['tag','serial','imei','eid','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status'];
   const assignment=['person','location'];
-  const allowed=admin?[...assignment,...hardware]:assignment;
+  const allowed=admin?[...assignment,...hardware]:assetOperator?[...assignment,'status']:[];
   const uniqueKey=r=>['serial','imei','tag','device'].filter(k=>valid(r[k])&&!/contact|guest|warehouse|reception/i.test(r[k])).map(k=>k+'='+compact(r[k])).join('|');
   let edits=Object.create(null),ready=false,workbookId,auditRows=[],assetEvents=[],historyNotice='',refreshOpenHistory=null,refreshOpenConfiguration=null;
   const auditViewState={query:'',kind:''};
@@ -1622,6 +1622,7 @@ export async function mountRoster(view, signal, {
     if (rows.some(([,fields])=>fields.length>32767)) throw Error('A change exceeds the Excel cell limit.');
     const existing = await request(table);
     if (existing.status === 404) {
+      if(assetOperator&&!admin)throw Error('The asset audit worksheet is missing. Contact the portal owner before making changes.');
       const worksheet = await request(sheet);
       if (worksheet.status === 404) await ensure(await request('/worksheets/add','POST',{name:portalSheet}));
       else await ensure(worksheet);
@@ -1675,21 +1676,22 @@ export async function mountRoster(view, signal, {
     if(Object.hasOwn(changes,'location')&&!assignmentLocations().has(changes.location)){
       throw Error('Select a current location from the Branch Directory.');
     }
-    if(!ready||preview||loading||!r.key||Object.keys(changes).some(k=>!allowed.includes(k)))throw Error('Refresh the inventory and check the asset identifier.');
+    if((!admin&&!assetOperator)||!ready||preview||loading||!r.key||Object.keys(changes).some(k=>!allowed.includes(k)))throw Error('Refresh the inventory and check the asset identifier.');
     const event=makeAssetEvent(r,changes,reason,account,new Date().toISOString(),crypto.randomUUID());
     const latest=await client.readPrimary(await getToken(false));
     const rows=latest.next.find(t=>t.name===portalSheet)?.changes||[];
     if(latest.itemId!==workbookId||assetRowsSignature(rows,r.key)!==assetRowsSignature(auditRows,r.key))throw Error('This asset changed on another device. Refresh inventory before saving.');
-    const row=verifyReturn?assetRow(r.key,changes,event):[r.key,JSON.stringify(changes),event.at];
+    const verifyWrite=verifyReturn||assetOperator;
+    const row=verifyWrite?assetRow(r.key,changes,event):[r.key,JSON.stringify(changes),event.at];
     try{
       await appendWorkbookRows([row],{...event,key:r.key});
-      if(verifyReturn){
+      if(verifyWrite){
         const after=await client.readPrimary(await getToken(false));
         const confirmed=after.next.find(t=>t.name===portalSheet)?.changes||[];
-        if(after.itemId!==workbookId||!verifyStockReturnRows(confirmed,r.key,event,changes))throw Error('The saved return could not be confirmed from the shared workbook.');
+        if(after.itemId!==workbookId||!verifyStockReturnRows(confirmed,r.key,event,changes))throw Error('The saved asset change could not be confirmed from the shared workbook.');
       }
     }catch(error){
-      if(!verifyReturn)throw error;
+      if(!verifyWrite)throw error;
       ready=false;preview=true;const uncertain=Error((error.message||'Save not confirmed')+' Refresh inventory before retrying; do not create another return.');uncertain.requiresRefresh=true;throw uncertain;
     }
     auditRows.push(row);assetEvents.unshift({...event,key:r.key});refreshRecent();
@@ -2677,6 +2679,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     }
   }
   function assignmentLocations(){
+    if(assetOperator&&!admin)return new Map([...new Set(records.map(r=>r.location).filter(valid))].sort((a,b)=>a.localeCompare(b)).map(code=>[code,code]));
     if(directoryState!=='ready')return new Map();
     const options=new Map();
     for(const {code,branchName,values} of branches){
@@ -3890,7 +3893,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       }
     }
     fields('Assignment',[['person','Assigned employee'],['location','Location'],['status','Device status']]);
-    if(admin&&!demo&&canReturnToStock(record)){
+    if((admin||assetOperator)&&!demo&&canReturnToStock(record)){
       const returned=node('button','Return to Stock','primary');
       returned.type='button';
       returned.disabled=preview||loading||!ready;
@@ -3904,7 +3907,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         stockPanel=mountStockReturn({node,record,locations:assignmentLocations(),
           onCancel:()=>{stockPanel?.remove();stockPanel=null;returned.hidden=false;edit.disabled=preview||loading||!ready;},
           onSave:async ({changes,reason})=>{
-            if(signal.aborted||!dialog.open||openedVersion!==version||loading||preview||!ready||!admin){
+            if(signal.aborted||!dialog.open||openedVersion!==version||loading||preview||!ready||(!admin&&!assetOperator)){
               const error=Error('Inventory changed. Reopen the asset to review the latest values.');error.requiresRefresh=true;throw error;
             }
             await persist(record,changes,reason,{verifyReturn:true});
@@ -3970,8 +3973,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     refreshOpenHistory=refreshHistory;refreshHistory();
     form.append(actions);
     select(startTab==='Dell configuration'?'Device configuration':panes.has(startTab)?startTab:'Equipment');
-    edit.disabled=preview||loading||!ready||!record.key;
-    message.textContent=preview||loading?'Read-only during refresh. Reopen after the update to edit.':!record.key?'A unique identifier is required for editing.':!ready?'Shared editing unavailable. Refresh inventory to retry.':admin?'Web administrator access':'You can edit the employee and location.';
+    edit.disabled=preview||loading||!ready||!record.key||(!admin&&!assetOperator);
+    message.textContent=preview||loading?'Read-only during refresh. Reopen after the update to edit.':!record.key?'A unique identifier is required for editing.':!ready?'Shared editing unavailable. Refresh inventory to retry.':admin?'Web administrator access':assetOperator?'Asset operator access · assignment, location, status and notes. Audit reason required.':'Read-only asset access.';
     edit.onclick=async()=>{
       edit.hidden=true;save.hidden=false;reasonField.hidden=false;reason.required=true;
       const locations=assignmentLocations();
