@@ -71,13 +71,26 @@ profiles.push({make:'dell',match:/\boptiplex\s*(?:micro\s*7020|7020)\b/i,variant
 profiles.push({make:'dell',match:/\boptiplex\s*(?:micro\s*3080|3080)\b/i,variant:/\b(?:micro|mff)\b/i,name:'OptiPlex 3080 Micro',source:dell+'000180604/dell-optiplex-3080-visual-guide',usbA:'6 (2 front, 4 rear): 4 USB 3.2 and 2 USB 2.0',usbC:'0 built-in',charge:'External power adapter; dedicated power connector',video:'HDMI 1.4 and DisplayPort 1.4; optional additional port',ethernet:'1 RJ45',audio:'Headset jack and line out'});
 profiles.push({make:'dell',match:/\boptiplex\s*3040\b/i,variant:/\b(?:small form factor|sff)\b/i,name:'OptiPlex 3040 Small Form Factor',source:'https://dl.dell.com/topicspdf/optiplex-3040m-desktop_owners-manual_en-us.pdf',usbA:'8 (4 USB 2.0, 4 USB 3.0; 4 front and 4 rear)',usbC:'0',charge:'AC mains power; no USB-C charging',video:'HDMI and DisplayPort; VGA optional',ethernet:'1 RJ45',audio:'Front headset and rear line out',expand:'2 DDR3L memory slots; SATA storage and low-profile expansion'});
 
+
+const proPlus={usbA:'2 (USB 3.2 Gen 1)',usbC:'2 (Thunderbolt 4; USB4, display, charging)',charge:'USB-C Power Delivery',video:'HDMI 2.1; DisplayPort over USB-C',ethernet:'Optional RJ45; not available with Core Ultra 200V CPUs',audio:'1 headset jack',dock:'Thunderbolt / compatible USB-C dock',note:'Ethernet, touch, smart card, cellular and memory options depend on the exact configuration.'};
+add('dell',/\bPB16250\b/i,'Dell Pro 16 Plus (PB16250)','https://www.dell.com/en-us/shop/Laptop/spd/DellProPlus16LaptopPB16250/pb16250_so_28',{...proPlus,display:'16-inch; touch and resolution options vary',other:'microSD; optional SIM and smart card'});
+add('dell',/\bPB14250\b/i,'Dell Pro 14 Plus (PB14250)','https://www.dell.com/en-us/shop/laptop-computers/spd/dellproplus14laptoppb14250/pb14250_so_3',{...proPlus,display:'14-inch; touch and resolution options vary',other:'Optional SIM and smart card'});
+const proStandard={usbA:'2 (USB 3.2 Gen 1)',usbC:'2 (one Thunderbolt 4, one USB-C; Power Delivery and display)',charge:'4.5 mm DC barrel or USB-C PD',video:'HDMI 2.1; DisplayPort over USB-C',ethernet:'1 RJ45',audio:'1 headset jack',dock:'Thunderbolt / compatible USB-C dock'};
+add('dell',/\bPC14250\b/i,'Dell Pro 14 (PC14250)','https://www.dell.com/en-us/shop/laptop-computers/spd/dellpro14laptoppc14250/pc14250_so_51',{...proStandard,display:'14-inch; configuration varies'});
+add('dell',/\bPC16250\b/i,'Dell Pro 16 (PC16250)','https://www.dell.com/en-us/shop/laptop-computers/spd/dellpro16laptoppc16250/pc16250_so_50',{...proStandard,display:'16-inch; configuration varies'});
+add('dell',/\bQCM1250\b/i,'Dell Pro Micro (QCM1250)','https://www.dell.com/en-us/shop/cty/spd/DellProMicroQCM1250',{usbA:'5 standard; 2 extra USB-A optional',usbC:'1 front data port; optional rear USB-C video/PD input',charge:'Dedicated power adapter; optional rear USB-C PD input up to 100 W',video:'Optional rear video module; verify chosen connector',ethernet:'1 gigabit RJ45',audio:'1 headset jack',note:'Optional rear modules vary. Standard front USB-C is a data port, not proof of USB-C charging.'});
+
 const clean=v=>typeof v==='string'||typeof v==='number'?String(v).trim():'';
 const shown=v=>{const s=clean(v);return s&&!/^(?:n\/?a|none recorded|unknown|unclassified|unspecified|not recorded|-)$/i.test(s)?s:unknown};
-export function findDeviceProfile(record){
+export function findDeviceProfile(record,apiRecord){
  const make=clean(record.manufacturer).toLowerCase();
  const model=clean(record.model),identity=(model||clean(record.device)||clean(record.title)).replace(new RegExp('^'+make.replace(/[^a-z0-9 ]/g,'')+'\\s+','i'),''),variant=[identity,clean(record.type)].join(' ');
  if(Array.isArray(record.conflicts)&&record.conflicts.some(c=>/model differs|conflicting.*model/i.test(c)))return null;
- const matches=profiles.filter(p=>make.includes(p.make)&&p.match.test(identity)&&(!p.variant||p.variant.test(variant)));
+ const lookup=(id,v)=>profiles.filter(p=>make.includes(p.make)&&p.match.test(id)&&(!p.variant||p.variant.test(v)));
+ const factoryModel=make==='dell'?clean(apiRecord?.productLineDescription):'';
+ const precise=factoryModel?lookup(factoryModel,factoryModel+' '+clean(record.type)):[];
+ const matches=lookup(identity,variant);
+ if(precise.length===1)return matches.length===1&&matches[0]!==precise[0]?null:precise[0];
  return matches.length===1?matches[0]:null;
 }
 // Unknown model fields stay unknown. Remove irrelevant fields based on explicit equipment classification.
@@ -103,9 +116,38 @@ function explicitField(record,labels){
  }
  return values.size===1?[...values][0]+' (inventory)':values.size>1?'Conflicting inventory values — verify':'';
 }
+
+// Decode only explicit, recognized hardware records. Do not extract numbers
+// from firmware, shipping, license, or generic informational component codes.
+export function readableDellFactory(apiRecord){
+ const out=new Map(summarize(apiRecord)), typed=new Map();
+ const add=(k,v)=>{if(!v)return;if(!typed.has(k))typed.set(k,new Set());typed.get(k).add(v)};
+ const cap=(s)=>s.match(/(?:^|,)(\d+(?:\.\d+)?)\s*(TB|GB|G)(?=,|$)/i);
+ const capacity=m=>m?m[1]+' '+(m[2].toUpperCase()==='G'?'GB':m[2].toUpperCase()):'';
+ for(const c of apiRecord.components||[]){
+  for(const raw of [c.partDescription,c.itemDescription]){
+   const s=clean(raw).toUpperCase().replace(/^MOD(?:ULE)?\s*,/,'');
+   let x;
+   if(/^(?:PWA,PLN|PWA,U,|PRC,|CPU,|PROCESSOR,)/.test(s)){
+    x=s.match(/\bU([3579])[- ](\d{3}[A-Z])\b/);
+    if(x)add('Processor','Intel Core Ultra '+x[1]+' '+x[2]);
+    else if((x=s.match(/\b(I[3579])[- ](\d{4,5}[A-Z]{0,2})\b/)))add('Processor','Intel Core '+x[1].toLowerCase()+'-'+x[2]);
+   }
+   if(/^INFO,ONBOARD,MEM,/.test(s)){x=cap(s);if(x)add('Memory',capacity(x)+' onboard');}
+   if(/^(?:DIMM|SODIMM|MEM|MEMORY),/.test(s)&&!/^MEM,INFO/.test(s)){x=cap(s);if(x)add('Memory',capacity(x)+' module'+(/DDR[345]L?/.test(s)?' · '+s.match(/DDR[345]L?/)[0]:''));}
+   if(/^(?:SSDR|SSD|HDD|HD),/.test(s)){x=cap(s);if(x)add('Storage',capacity(x)+(/^(?:SSDR|SSD),/.test(s)?' SSD':' hard drive'));}
+   if(/^ADPT,AC,/.test(s)){x=s.match(/\b(\d{2,3})W\b/);if(x)add('Power adapter',x[1]+' W AC adapter');}
+   if(/^BTRY,(?:PRI,)?/.test(s)){x=s.match(/\b(\d{2,3})WHR?\b/);if(x){const cells=s.match(/(?:^|,)(\d)C(?:,|$)/);add('Battery',x[1]+' Wh'+(cells?' · '+cells[1]+' cells':''));}}
+   if(/^INFO,SWSI,LCD,/.test(s)){x=s.match(/(?:^|,)(\d{1,2}\.\d)(?:,|$)/);if(x)add('Display',x[1]+'-inch'+(/NON-TCH/.test(s)?' non-touch':''));}
+  }
+ }
+ for(const [k,values] of typed)if(!out.has(k))out.set(k,[...values].join(' · '));
+ return out;
+}
+
 export function deviceConfiguration(record,apiRecord,imported){
- const p=findDeviceProfile(record),kind=configurationKind(record);
- const factory=apiRecord&&Array.isArray(apiRecord.components)?new Map(summarize(apiRecord)):new Map();
+ const p=findDeviceProfile(record,apiRecord),kind=configurationKind(record);
+ const factory=apiRecord&&Array.isArray(apiRecord.components)?readableDellFactory(apiRecord):new Map();
  const importedValue=names=>{
   const keys=new Set(names.map(x=>x.toLowerCase()));
   const values=[...new Set(Object.entries(imported?.values||{}).filter(([k,v])=>keys.has(k.toLowerCase().trim())&&shown(v)!==unknown).map(([,v])=>clean(v)))];
@@ -115,13 +157,14 @@ export function deviceConfiguration(record,apiRecord,imported){
  const field=(label,value)=>[label,shown(value)];
  const hardwareValue=(name,aliases,profile='')=>explicitField(record,aliases)||factoryValue(name,aliases)||profile;
  const identity=[field('Manufacturer',record.manufacturer),field('Model',record.model),field('Form factor',record.type)];
+ if(clean(apiRecord?.productLineDescription))identity.push(field('Dell verified model / SKU',apiRecord.productLineDescription));
  if(!['display','dock','printer'].includes(kind))identity.push(field('Operating system (inventory)',record.os));
  const ports=[field('USB-A (full-size)',p?.usbA),field('USB-C (small, reversible)',p?.usbC),field('Other connectors',p?.other)];
  if(!['printer','network'].includes(kind))ports.push(field(kind==='display'?'Video inputs':'External display / video',p?.video));
  if(!['phone','tablet'].includes(kind)||p?.ethernet)ports.push(field('Ethernet',p?.ethernet));
  if(!['printer','network'].includes(kind))ports.push(field('Headset / audio',p?.audio));
  if(['desktop','laptop','tablet','dock','other'].includes(kind))ports.push(field(kind==='dock'?'Host connection / docking':'Docking',p?.dock));
- const power=[field('Power / charger connector',p?.charge),field('Adapter wattage / power',p?.watts||factoryValue('Power adapter'))];
+ const power=[field('Power / charger connector',p?.charge),field('Adapter wattage / power',factoryValue('Power adapter')||p?.watts)];
  const hardware=[];
  if(!['display','dock','printer','network'].includes(kind)){
   hardware.push(field('Processor',hardwareValue('Processor',['processor','cpu','processor model'],p?.chip&&p.chip+' (model specification)')),
@@ -134,7 +177,7 @@ export function deviceConfiguration(record,apiRecord,imported){
  if(kind==='network')hardware.push(field('Network role / standard',p?.network),field('Ethernet speed / port count',p?.ethernet),field('Cellular / SIM',p?.wireless),field('Power over Ethernet',p?.poe));
  if(kind==='dock')hardware.push(field('Supported host devices',p?.dock),field('Power delivery to host',p?.hostPower),field('External display limits',p?.video));
  const display=['display','laptop','tablet','phone','other'].includes(kind)?[
-  field('Display size / resolution',p?.display||factoryValue('Display')),
+  field('Display size / resolution',factoryValue('Display')||p?.display),
   field('Touchscreen (inventory)',record.touch),
   field('External displays',p?.video)
  ]:[];
