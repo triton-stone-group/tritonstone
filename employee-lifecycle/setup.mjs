@@ -182,7 +182,7 @@ export function mountEmployeeTraining(host,signal,{node,loadVideo}){
  signal.addEventListener('abort',reset,{once:true});
 }
 
-export function mountEmployeeSetup(view,signal,{node,renderRecords,loadPrivateTemplates,readPrivateTemplate,loadSharedMaster,loadTrainingVideo,openAssets,canCreateRecord=true,initialTab='New Hires'}){
+export function mountEmployeeSetup(view,signal,{node,renderRecords,loadPrivateTemplates,readPrivateTemplate,loadSharedMaster,loadTrainingVideo,openAssets,canCreateRecord=true,initialTab='New Hires',allowedTabs=tabs}){
  const host=node('section','','es-hub');view.append(host);
  const add=(p,t,v='',cls='')=>{const n=node(t,v,cls);p.append(n);return n};
  const button=(p,text,fn,cls='')=>{const b=add(p,'button',text,cls);b.type='button';b.onclick=fn;return b};
@@ -212,12 +212,12 @@ export function mountEmployeeSetup(view,signal,{node,renderRecords,loadPrivateTe
 @media(max-width:520px){.es-hub .es-tabs button{flex:1 1 45%;font-size:13px}.es-hub .es-card{padding:12px}.es-hub .es-panel{padding:10px}}
 `);
  const head=add(host,'header','','es-head'),headCopy=add(head,'div','','es-head-copy');add(headCopy,'h1','Employee Setup');add(headCopy,'p','Manage employee access, equipment and transitions in one place.');
- mountEmployeeTraining(head,signal,{node,loadVideo:loadTrainingVideo});
+ if(allowedTabs.some(t=>t!=='Transition Records'))mountEmployeeTraining(head,signal,{node,loadVideo:loadTrainingVideo});
  const nav=add(host,'nav','','es-tabs');nav.setAttribute('aria-label','Employee Setup sections');
- const panel=add(host,'div','','es-panel');let active=tabs.includes(initialTab)?initialTab:'New Hires',rules=null,source='',status='',privateFiles=[],privateLoaded=false,recordSignal=null,requestId=0,recordDraft=null;
+ const panel=add(host,'div','','es-panel');let active=allowedTabs.includes(initialTab)?initialTab:allowedTabs[0],rules=null,source='',status='',privateFiles=[],privateLoaded=false,recordSignal=null,requestId=0,recordDraft=null;
  const drafts=new Map(tabs.map(t=>[t,newEmployeeDraft()]));let draft=drafts.get(active),refreshChecks=()=>{};
- function switchTab(t,initialRecord=null){active=t;draft=drafts.get(t);recordDraft=initialRecord;draw();}
- const tabButtons=tabs.map(t=>button(nav,t,()=>switchTab(t)));
+ function switchTab(t,initialRecord=null){if(!allowedTabs.includes(t))return;active=t;draft=drafts.get(t);recordDraft=initialRecord;draw();}
+ const tabButtons=allowedTabs.map(t=>button(nav,t,()=>switchTab(t)));
  const change=(key,v,redraw=true)=>{if(updateDraft(draft,key,v)){if(redraw)draw();else refreshChecks();}};
  const card=()=>add(panel,'section','','es-card');
  const select=(p,label,options,value,change)=>{const l=add(p,'label',label),s=add(l,'select');for(const option of options){const v=typeof option==='string'?option:option.value,o=add(s,'option',typeof option==='string'?option:option.label);o.value=v;}s.value=value;s.onchange=()=>change(s.value);return s};
@@ -296,7 +296,7 @@ export function mountEmployeeSetup(view,signal,{node,renderRecords,loadPrivateTe
   button(a,'Clear draft',()=>{if(window.confirm('Clear the current unsaved draft?')){draft=newEmployeeDraft();drafts.set(active,draft);draw();}});
  }
  function draw(){
-  if(signal.aborted)return;refreshChecks=()=>{};recordSignal?.abort();recordSignal=null;tabButtons.forEach((b,i)=>b.setAttribute('aria-selected',String(tabs[i]===active)));panel.replaceChildren();
+  if(signal.aborted)return;refreshChecks=()=>{};recordSignal?.abort();recordSignal=null;tabButtons.forEach((b,i)=>b.setAttribute('aria-selected',String(allowedTabs[i]===active)));panel.replaceChildren();
   if(active==='Transition Records'){recordSignal=new AbortController();const pending=recordDraft;recordDraft=null;renderRecords(panel,recordSignal.signal,pending);return;}
   if(active==='Role Requirements'){
    templateControls(card());const p=card();add(p,'h2','Role requirements');roleSelectors(p);roleDetails(p,role());
@@ -323,6 +323,6 @@ export function mountEmployeeSetup(view,signal,{node,renderRecords,loadPrivateTe
   }
   const check=card();checklist(check,'Setup checklist',tasks);draftActions(check,tasks);
  }
- signal.addEventListener('abort',()=>{rules=null;privateFiles=[];for(const d of drafts.values())d.checks.clear();drafts.clear();recordSignal?.abort();},{once:true});draw();if(loadSharedMaster)void connectShared(false);
+ signal.addEventListener('abort',()=>{rules=null;privateFiles=[];for(const d of drafts.values())d.checks.clear();drafts.clear();recordSignal?.abort();},{once:true});draw();if(loadSharedMaster&&allowedTabs.some(t=>t!=='Transition Records'))void connectShared(false);
 }
 

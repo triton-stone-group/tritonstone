@@ -230,7 +230,7 @@ const intelligenceStyles = `
 @media(max-width:700px){.ct-workspace .ci-attributes{grid-template-columns:minmax(0,1fr)}.ct-workspace .ci-contract-summary .ct-open{min-height:44px}.ct-workspace .ci-deadline .ct-row{flex-wrap:wrap}.ct-workspace .ci-deadline .ct-open{min-height:44px}}
 @media(prefers-reduced-motion:reduce){.ct-workspace .ci-vendor-directory .ci-brand-tile,.ct-workspace .ci-vendor-directory .ci-logo-frame img{transition:none}.ct-workspace .ci-vendor-directory .ci-brand-tile:hover{transform:none}}
 `;
-export async function mountContractWorkspace(view,{signal,account,isCurrent,getSharePointToken,getWorkbookWriteToken,portalRoot,initialQuery='',onRefresh,cache,pdfPageLines,readPdfPage,appendHighlights,interactive=false}){
+export async function mountContractWorkspace(view,{signal,account,isCurrent,getSharePointToken,getWorkbookWriteToken,portalRoot,initialQuery='',onRefresh,cache,pdfPageLines,readPdfPage,appendHighlights,interactive=false,readOnly=false}){
  const el=(tag,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
  const add=(p,t,v='',c='')=>{const e=el(t,v,c);p.append(e);return e};
  const button=(p,v,f,c='')=>{const b=add(p,'button',v,c);b.type='button';b.onclick=f;return b};
@@ -263,7 +263,7 @@ export async function mountContractWorkspace(view,{signal,account,isCurrent,getS
  const dialog=add(host,'dialog');dialog.onclose=()=>dialog.replaceChildren();
  let mode=initialQuery?'search':'vendors',scanRequested=false;
  const tabButtons=new Map();
- for(const [key,label] of [['vendors','Vendor directory'],['search','Search & documents'],['deadlines','Renewal watch'],['readiness','Readiness calendar']])tabButtons.set(key,button(tabs,label,()=>{mode=key;if(key==='readiness'){scanRequested=true;runReady=true}q.value='';type.value='';vendor.value='';selectedId=null;manualSelection=false;draw();pump()},'ct-control'));
+ for(const [key,label] of [['vendors','Vendor directory'],['search','Search & documents'],['deadlines','Renewal watch'],['readiness','Readiness calendar']].filter(([key])=>!readOnly||key!=='readiness'))tabButtons.set(key,button(tabs,label,()=>{mode=key;if(key==='readiness'){scanRequested=true;runReady=true}q.value='';type.value='';vendor.value='';selectedId=null;manualSelection=false;draw();pump()},'ct-control'));
  let token,drive,missed=0,loading=true,selectedId=null,viewerController=null,queryTimer=null,drawTimer=null,workerCount=0,pdfLib,runReady=false;
  const files=new Map(),seen=new Set(),queue=[],active=new Set(),attempted=new Set();
  function displayTerms(parent,f){
@@ -654,7 +654,7 @@ export async function mountContractWorkspace(view,{signal,account,isCurrent,getS
   if(!alive())return;loading=false;runReady=true;draw();pump();
  }catch(err){
   if(!alive())return;loading=false;overview.hidden=true;layout.hidden=true;filters.hidden=true;progress.textContent='Unable to read the IT library. Connect your authorized Triton Microsoft account.';
-  button(searchPanel,'Connect Microsoft',()=>mountContractWorkspace(view,{signal,account,isCurrent,getSharePointToken,getWorkbookWriteToken,portalRoot,initialQuery:q.value,onRefresh,cache,pdfPageLines,readPdfPage,appendHighlights,interactive:true}),'ct-open');
+  button(searchPanel,'Connect Microsoft',()=>mountContractWorkspace(view,{signal,account,isCurrent,getSharePointToken,getWorkbookWriteToken,portalRoot,initialQuery:q.value,onRefresh,cache,pdfPageLines,readPdfPage,appendHighlights,interactive:true,readOnly}),'ct-open');
  }
  function reminders(f,candidate=null){
    dialog.replaceChildren();button(dialog,'Close',()=>dialog.close());

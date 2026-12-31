@@ -81,7 +81,7 @@ export function financials({node,records,rows,estimate,money,drill,unassigned,ho
     }
     return;
   }
-  const full=!!upload;
+  const full=true;
   const start=new Date().getFullYear()+1;
   const planned=records.filter(r=>estimate(r).due>=start&&estimate(r).due<start+5);
   const forecast=list=>{const priced=list.filter(r=>estimate(r).cost);return priced.length?money(priced.reduce((a,r)=>a+Math.round(estimate(r).cost*100),0)/100):'Unpriced'};
@@ -158,6 +158,7 @@ export function financials({node,records,rows,estimate,money,drill,unassigned,ho
       pdfLink(item,id);
     };
   }
+  if(!upload){add(box,'p','Read-only financial view · invoice imports are restricted to the portal owner.');return;}
   add(box,'h3','Import NexusTek invoice');
   add(box,'p','Select a text-based Dell invoice. Review each service tag before saving to SharePoint.');
   const file=add(box,'input');file.type='file';file.accept='application/pdf';file.setAttribute('aria-label','NexusTek invoice PDF');

@@ -3,7 +3,7 @@ const fetch=makeAuditedFetch("Asset Management");
 import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,unavailableLifecycle,lifecycleStatuses} from './asset-audit.mjs?v=eid261229b';
 import {mountStockReturn,canReturnToStock,verifyStockReturnRows} from './return-to-stock.mjs?v=stock261229a';
 import {mountBranchMap} from './branch-map.mjs?v=card-jump261229';
-import {financials,portfolioMetrics} from './financials.mjs?v=portfolio261228a';
+import {financials,portfolioMetrics} from './financials.mjs?v=universal261231a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
 import {extractRows} from '../knowbe4/report.mjs?v=4';
@@ -1376,6 +1376,9 @@ export async function mountRoster(view, signal, {
   const admin=fold(account)==='thumphrey@tritonstone.com';
   const permissions=Array.isArray(assetGrants)?assetGrants:[];
   const canReviewDelta=admin||(assetOperator&&permissions.includes('asset:delta'));
+  const canViewFinancials=admin||(assetOperator&&permissions.includes('asset:financials'));
+  const canViewAutomation=admin||(assetOperator&&permissions.includes('asset:automation'));
+  const canEditAsset=admin||(assetOperator&&permissions.includes('asset:assets'));
   let purchaseRows=null;
   const purchasesFrom=next=>{
     const primary=next.find(t=>t.name==='Purchase Costs')?.purchases;
@@ -1387,7 +1390,7 @@ export async function mountRoster(view, signal, {
   const vendorArchive='/NexusTek/Device%20Invoices/';
   const invoicePath=id=>sharedPath('NexusTek-'+id+'.pdf');
   async function openPDF(id){
-    if(!admin||!/^\d+$/.test(id))throw Error('Invalid invoice number.');
+    if(!canViewFinancials||!/^\d+$/.test(id))throw Error('Invalid invoice number.');
     const headers={Authorization:'Bearer '+await getToken(false)};
     for(const path of [driveRoot+'/root:'+vendorArchive+id+'.pdf',invoicePath(id)]){
       const response=await fetch(path+'?$select=webUrl,name,file',{signal,cache:'no-store',headers});
@@ -1450,7 +1453,8 @@ export async function mountRoster(view, signal, {
     financials({node,records,rows:purchaseRows||[],estimate,money,host,ready:!!purchaseRows&&coreComplete&&!preview&&!loading&&!demo,openPDF,group:detailsGroup,...opts});
   }
   const routes=['dashboard','equipment','locations','lifecycle','assets','sources'];
-  if(admin){sections.push('Financials');routes.push('financials','automation');sections.push('Automation Center')}
+  if(canViewFinancials){sections.push('Financials');routes.push('financials');}
+  if(canViewAutomation){sections.push('Automation Center');routes.push('automation');}
   if(admin){sections.push('Audit log');routes.push('audit');}
   if(canReviewDelta){sections.push('Delta');routes.push('delta');}
   const allowedSection=i=>admin||(assetOperator&&permissions.includes('asset:'+routes[i]));
@@ -1500,7 +1504,7 @@ export async function mountRoster(view, signal, {
   }
   const hardware=['tag','serial','imei','eid','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status'];
   const assignment=['person','location'];
-  const allowed=admin?[...assignment,...hardware]:assetOperator?[...assignment,'status']:[];
+  const allowed=admin?[...assignment,...hardware]:canEditAsset?[...assignment,'status']:[];
   const uniqueKey=r=>['serial','imei','tag','device'].filter(k=>valid(r[k])&&!/contact|guest|warehouse|reception/i.test(r[k])).map(k=>k+'='+compact(r[k])).join('|');
   let edits=Object.create(null),ready=false,workbookId,auditRows=[],assetEvents=[],historyNotice='',refreshOpenHistory=null,refreshOpenConfiguration=null;
   const auditViewState={query:'',kind:''};
@@ -1685,7 +1689,7 @@ export async function mountRoster(view, signal, {
     if(Object.hasOwn(changes,'location')&&!assignmentLocations().has(changes.location)){
       throw Error('Select a current location from the Branch Directory.');
     }
-    if((!admin&&!assetOperator)||!ready||preview||loading||!r.key||Object.keys(changes).some(k=>!allowed.includes(k)))throw Error('Refresh the inventory and check the asset identifier.');
+    if((!canEditAsset)||!ready||preview||loading||!r.key||Object.keys(changes).some(k=>!allowed.includes(k)))throw Error('Refresh the inventory and check the asset identifier.');
     const event=makeAssetEvent(r,changes,reason,account,new Date().toISOString(),crypto.randomUUID());
     const latest=await client.readPrimary(await getToken(false));
     const rows=latest.next.find(t=>t.name===portalSheet)?.changes||[];
@@ -1846,7 +1850,7 @@ export async function mountRoster(view, signal, {
   function remember(){
     if(!owner||preview||!coreComplete||!ready||loading||!records.length||!primaryAt||signal.aborted)return;
     lastInventory={owner,time:primaryAt,items:structuredClone(records),purchases:structuredClone(purchaseRows)};
-    const m=admin&&purchaseRows!==null?portfolioMetrics(records,purchaseRows,estimate):null;
+    const m=canViewFinancials&&purchaseRows!==null?portfolioMetrics(records,purchaseRows,estimate):null;
     cachedSummary={owner,admin,time:primaryAt,total:records.length,stock:records.filter(available).length,
       types:counts(records,'category'),brands:counts(records,'manufacturer'),
       locations:new Set(records.map(r=>r.location).filter(Boolean)).size,
@@ -2827,6 +2831,13 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         if(cfg.enabled){const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric',hourCycle:'h23'}).formatToParts(new Date()).filter(p=>p.type!=='literal').map(p=>[p.type,Number(p.value)]));const wallNow=Date.UTC(parts.year,parts.month-1,parts.day,parts.hour,parts.minute,parts.second),anchor=Date.UTC(2026,11,16,5),period=14*86400000,next=anchor+(Math.floor((wallNow-anchor)/period)+1)*period;box.append(node('p','Next scheduled sync · '+new Date(next).toLocaleString('en-US',{timeZone:'UTC',dateStyle:'medium',timeStyle:'short'})+' ET'));}
         if(Date.parse(s.success)>Number(dellData?.time||0))box.append(node('strong','Select Refresh inventory to load the latest Dell records.'));
       }
+      if(!admin){
+        box.append(node('p','Read-only automation status. Only the portal owner can modify schedules or run private GitHub workflows.'));
+        const reload=node('button','Refresh status');reload.onclick=()=>dashboard();box.append(reload,node('h3','Run history'));
+        for(const row of s.history||[])box.append(node('p',when(row.at)+' · '+row.message));
+        if(!s.history?.length)box.append(node('p','No fleet runs recorded.'));
+        return;
+      }
       if(cfg.tags&&JSON.stringify(tags)!==JSON.stringify(cfg.tags))box.append(node('strong','Inventory changed. Save settings to refresh the service tag list.'));
       const check=node('input');check.type='checkbox';check.checked=!!cfg.enabled;
       const label=node('label');label.append(check,' Enable recurring updates');
@@ -2968,7 +2979,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const root=node('div','','fleet');
     overview.replaceChildren(root);
     if(canReviewDelta&&!demo&&section==='Delta'){renderDelta(root);return}
-    if(admin&&!demo&&section==='Automation Center'){automation(root);return}
+    if(canViewAutomation&&!demo&&section==='Automation Center'){automation(root);return}
     const add=(parent,tag,txt='',cls='')=>{const el=node(tag,txt,cls);parent.append(el);return el};
     const button=(parent,label,fn,cls='')=>{const b=add(parent,'button',label,cls);b.onclick=fn;return b};
     const drill=(title,items)=>{
@@ -3272,7 +3283,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     }
     if(section==='Audit log'){cards.remove();const panel=add(root,'div','','directory');add(panel,'h2','Global asset audit log');add(panel,'p','Administrator view across equipment. For the complete history of one device, open its equipment record or use Audit history in the asset list.');if(!ready)add(panel,'p','Refresh inventory to load shared history.');else {if(historyNotice)add(panel,'p',historyNotice,'asset-history-access');renderAssetAudit(panel,assetEvents,{node,records,filter:true,state:auditViewState,openAsset:record=>showDetails(record,'Audit history')});}return}
     if(section==='Locations'){cards.remove();sites(root,true);return}
-    if(admin&&!demo&&section==='Financials'){cards.remove();finance(root,{drill,unassigned,upload:uploadPurchase});return}
+    if(canViewFinancials&&!demo&&section==='Financials'){cards.remove();finance(root,{drill,unassigned,upload:admin?uploadPurchase:undefined});return}
     if(section==='Dashboard'){
       cards.remove();
       renderRecentDashboard(root);
@@ -3316,7 +3327,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       else add(brandsBox,'div',inventoryMessage,'dashboard-chart-loading');
       // Only the Financials-authorized account sees these cards; retain the
       // layout through refreshes without displaying incomplete purchase totals.
-      if(admin&&!demo){
+      if(canViewFinancials&&!demo){
         const currentReady=coreComplete&&(preview||!loading&&ready)&&records.length>0&&purchaseRows!==null;
         const sourceReady=currentReady||!!aggregate?.finance;
         const purchaseMessage=waiting?'Loading purchase records…':'Purchase records unavailable';
@@ -3331,14 +3342,14 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         const metrics=[
           {label:sourceReady&&paidCount===m.total?'Total Equipment Investment':'Verified Equipment Investment',
             value:sourceReady?(m.investment===null?'Unavailable':money(m.investment)):placeholder,note:paidCount+' of '+m.total+' devices priced',
-            coverage:paidCount,detail:'Reconciled original invoice cost',accent:'#54d8ff',icon:'investment',open:()=>go(6)},
+            coverage:paidCount,detail:'Reconciled original invoice cost',accent:'#54d8ff',icon:'investment',open:()=>go(routes.indexOf('financials'))},
           {label:'Average Equipment Age',value:age,note:datedCount+' of '+m.total+' devices dated',
             coverage:datedCount,detail:'Age measured from verified invoice dates',accent:'#b7a8ff',icon:'age',
-            open:()=>currentReady&&datedCount?drill('Equipment age · verified invoice dates',m.dated):go(6)},
+            open:()=>currentReady&&datedCount?drill('Equipment age · verified invoice dates',m.dated):go(routes.indexOf('financials'))},
           {label:'Purchase Documentation Gaps',value:sourceReady?gapCount.toLocaleString():placeholder,
             note:sourceReady?gapCount+' of '+m.total+' devices need review':'Purchase records unavailable',
             coverage:sourceReady?gapCount:null,detail:'Missing verified invoice cost or valid date',accent:sourceReady&&!gapCount?'#68e3bb':'#ffc879',icon:'documents',
-            open:()=>currentReady?drill('Purchase documentation gaps',gaps):go(6)}
+            open:()=>currentReady?drill('Purchase documentation gaps',gaps):go(routes.indexOf('financials'))}
         ];
         for(const {label,value,note,coverage,detail,accent,icon,open} of metrics){
           const b=button(row,'',open,'tech-kpi');
@@ -3848,7 +3859,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const inputs=new Map(),panes=new Map();
     const eligibleEmployees = new Set();
     let stockPanel=null;
-    const labels=['Equipment','Audit history','Assignment','Warranty & lifecycle',...(admin&&!demo?['Financials']:[]),'Device configuration'];
+    const labels=['Equipment','Audit history','Assignment','Warranty & lifecycle',...(canViewFinancials&&!demo?['Financials']:[]),'Device configuration'];
     const buttons=labels.map((name,i)=>{
       const tab=node('button',name),panel=node('div','','asset-pane');
       tab.type='button';tab.id='asset-tab-'+i;panel.id='asset-panel-'+i;
@@ -3906,7 +3917,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       }
     }
     fields('Assignment',[['person','Assigned employee'],['location','Location'],['status','Device status']]);
-    if((admin||assetOperator)&&!demo&&canReturnToStock(record)){
+    if(canEditAsset&&!demo&&canReturnToStock(record)){
       const returned=node('button','Return to Stock','primary');
       returned.type='button';
       returned.disabled=preview||loading||!ready;
@@ -3920,7 +3931,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         stockPanel=mountStockReturn({node,record,locations:assignmentLocations(),
           onCancel:()=>{stockPanel?.remove();stockPanel=null;returned.hidden=false;edit.disabled=preview||loading||!ready;},
           onSave:async ({changes,reason})=>{
-            if(signal.aborted||!dialog.open||openedVersion!==version||loading||preview||!ready||(!admin&&!assetOperator)){
+            if(signal.aborted||!dialog.open||openedVersion!==version||loading||preview||!ready||(!canEditAsset)){
               const error=Error('Inventory changed. Reopen the asset to review the latest values.');error.requiresRefresh=true;throw error;
             }
             await persist(record,changes,reason,{verifyReturn:true});
@@ -3986,8 +3997,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     refreshOpenHistory=refreshHistory;refreshHistory();
     form.append(actions);
     select(startTab==='Dell configuration'?'Device configuration':panes.has(startTab)?startTab:'Equipment');
-    edit.disabled=preview||loading||!ready||!record.key||(!admin&&!assetOperator);
-    message.textContent=preview||loading?'Read-only during refresh. Reopen after the update to edit.':!record.key?'A unique identifier is required for editing.':!ready?'Shared editing unavailable. Refresh inventory to retry.':admin?'Web administrator access':assetOperator?'Asset operator access · assignment, location, status and notes. Audit reason required.':'Read-only asset access.';
+    edit.disabled=preview||loading||!ready||!record.key||(!canEditAsset);
+    message.textContent=preview||loading?'Read-only during refresh. Reopen after the update to edit.':!record.key?'A unique identifier is required for editing.':!ready?'Shared editing unavailable. Refresh inventory to retry.':admin?'Web administrator access':canEditAsset?'Asset operator access · assignment, location, status and notes. Audit reason required.':'Read-only asset access.';
     edit.onclick=async()=>{
       edit.hidden=true;save.hidden=false;reasonField.hidden=false;reason.required=true;
       const locations=assignmentLocations();
@@ -4482,7 +4493,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       activeFolderPath=result.activeFolderPath;
       activeFolderId=result.activeFolderId;
       workbookId=result.itemId;
-      const nextPurchases=admin?purchasesFrom(result.next):null;
+      const nextPurchases=canViewFinancials?purchasesFrom(result.next):null;
       loadWorkbookEdits(result.next);
       const fresh=setTabs(result.next,result.name);
       const oldAtt=tabs.filter(t=>fold(t.name)==='at&t list');
