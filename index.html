@@ -494,6 +494,21 @@ body.triton-working .mobile-primary-brand .brand-globe{animation:original-globe-
 .module-construction-display strong{display:block;text-align:center;font:900 clamp(1rem,4.4vw,2.55rem)/1.15 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;text-shadow:0 0 12px #469cfea0}
 .module-construction-ticker{display:none;width:max-content;min-width:100%;white-space:nowrap}
 .module-construction-ticker span{display:block;min-width:50cqw;padding:0 clamp(24px,6vw,95px)}
+/* Compact, seamless caution ticker; keep the portal's existing hazard-banner design. */
+.module-construction .construction-loop-window{container-type:inline-size;flex:1;min-width:0;overflow:hidden}
+.module-construction .construction-loop-static{display:block;white-space:nowrap;font-weight:750}
+.module-construction .construction-loop-track{display:none;white-space:nowrap;width:max-content;will-change:transform}
+.module-construction .construction-loop-group{display:flex;justify-content:space-around;align-items:center;flex:none;width:100cqw}
+.module-construction .construction-loop-group span{padding-inline:12px;font-weight:750;font-size:.82rem;white-space:nowrap}
+@keyframes construction-loop-scroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media screen and (prefers-reduced-motion:no-preference){
+ .module-construction .construction-loop-static{display:none}
+ .module-construction .construction-loop-track{display:flex;animation:construction-loop-scroll 16s linear infinite}
+ .module-construction:hover .construction-loop-track{animation-play-state:paused}
+}
+@container(max-width:760px){.module-construction .construction-loop-group span:nth-child(3){display:none}}
+@container(max-width:420px){.module-construction .construction-loop-group span:nth-child(2){display:none}.module-construction .construction-loop-track{animation-duration:8s}}
+
 @keyframes construction-scroll{to{transform:translateX(-50%)}}
 @media screen and (prefers-reduced-motion:no-preference){
   .module-construction-display strong{display:none}
@@ -3153,7 +3168,18 @@ function appendConstructionNotice(view){
     notice.classList.add('hazard-notice');
     notice.setAttribute('role', 'group');
     notice.setAttribute('aria-label', 'Under construction');
-    notice.append(node('strong', 'Under construction'));
+    const window = node('div', '', 'construction-loop-window');
+    const fallback = node('strong', 'Under construction', 'construction-loop-static');
+    fallback.setAttribute('aria-hidden','true');
+    const track = node('div', '', 'construction-loop-track');
+    track.setAttribute('aria-hidden','true');
+    for(let copy=0;copy<2;copy++){
+      const group=node('div','','construction-loop-group');
+      for(let label=0;label<3;label++)group.append(node('span','Under construction'));
+      track.append(group);
+    }
+    window.append(fallback,track);
+    notice.append(window);
     view.append(notice);
 }
 function renderTritonPulse(view, signal) {
