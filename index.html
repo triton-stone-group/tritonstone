@@ -1311,12 +1311,35 @@ function mergeWwexNotifications(records,messages,makeId){
 }
 let wwexSyncJob=null;
 let wwexSyncNotice='';
+let wwexCloudNotice='';
+async function readWwexCloudSnapshot(account,signal){
+  const token=await operationsToken(false,false);
+  const endpoint=operationsEndpoint('Shipment Tracker','wwex-cloud-snapshot.json');
+  const response=await fetch(endpoint,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});
+  if(!response.ok)throw Error('Cloud shipment capture unavailable ('+response.status+').');
+  const metadata=await response.json();
+  const age=Date.now()-Date.parse(metadata.lastModifiedDateTime||'');
+  if(!Number.isFinite(age)||age< -300000||age>75*60000)throw Error('Cloud shipment capture is stale; check the Power Automate flow.');
+  if(account!==microsoftAccount||signal.aborted)throw Error('Portal sign-in changed.');
+  const file=await fetch(metadata['@microsoft.graph.downloadUrl'],{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal});
+  if(!file.ok)throw Error('Cloud shipment snapshot could not be read.');
+  const snapshot=await file.json();
+  if(!Array.isArray(snapshot.value)||snapshot['@odata.nextLink'])throw Error('Cloud shipment snapshot is incomplete; check for pagination.');
+  if(snapshot.value.some(message=>message.from?.emailAddress?.address?.toLowerCase()!=='support@wwex.com'))throw Error('Unexpected sender in cloud shipment snapshot.');
+  if(account!==microsoftAccount||signal.aborted)throw Error('Portal sign-in changed.');
+  wwexCloudNotice='Cloud capture verified '+new Date(metadata.lastModifiedDateTime).toLocaleString()+' · '+snapshot.value.length+' notices.';
+  return snapshot.value;
+}
 const wwexPreference=account=>'triton.speedship.outlook.'+account.homeAccountId;
 async function syncWwexOutlook(account,signal,interactive=false){
   if(!account||account!==microsoftAccount||signal.aborted)throw Error('Sign in to Triton first.');
   if(wwexSyncJob)return wwexSyncJob;
   const request={scopes:['Mail.Read'],account};
   let job=(async()=>{
+    let cloudMessages=null;
+    try{cloudMessages=await readWwexCloudSnapshot(account,signal);}catch(error){wwexCloudNotice='Cloud capture needs attention: '+(error.message||'Unavailable.');}
+    let liveMessages=null,liveError='';
+    try{
     let authorization;
     try{authorization=await microsoft.acquireTokenSilent(request);}
     catch(error){if(!interactive||error.name!=='InteractionRequiredAuthError')throw error;authorization=await microsoft.acquireTokenPopup(request);}
@@ -1334,6 +1357,10 @@ async function syncWwexOutlook(account,signal,interactive=false){
       messages.push(...(data.value||[]));page=data['@odata.nextLink'];
     }
     if(page)throw Error('More shipment emails than the safe import limit. No changes were made.');
+    liveMessages=messages;
+    }catch(error){liveError=error.message||'Outlook read unavailable.';}
+    if(!cloudMessages&&!liveMessages)throw Error('Neither Outlook nor the cloud capture could be read. '+liveError);
+    const messages=[...new Map([...(cloudMessages||[]),...(liveMessages||[])].map(message=>[message.id||JSON.stringify([message.subject,message.receivedDateTime]),message])).values()];
     const token=await operationsToken(true,interactive);
     for(let attempt=0;attempt<3;attempt++){
       signal.throwIfAborted();if(account!==microsoftAccount)throw Error('Portal sign-in changed.');
@@ -1348,13 +1375,14 @@ async function syncWwexOutlook(account,signal,interactive=false){
         if(remaining.changed)throw Error('Shipment feed write could not be verified.');
       }
       localStorage.setItem(wwexPreference(account),'on');
-      wwexSyncNotice=(result.changed?result.changed+' shipment event(s) saved and verified.':'No new shipment events.')+' '+result.recognized+' matching notifications checked.'+(result.skipped?' Duplicate tracking records need review.':'')+' Checks run while the portal is open.';
+      wwexSyncNotice=(result.changed?result.changed+' shipment event(s) saved and verified.':'No new shipment events.')+' '+result.recognized+' matching notifications checked. '+(liveMessages?'Live Outlook checked.':'Using cloud capture; live Outlook needs attention.')+' '+wwexCloudNotice+(result.skipped?' Duplicate tracking records need review.':'');
+      document.dispatchEvent(new CustomEvent('wwex-sync-status',{detail:{changed:result.changed}}));
       return result;
     }
     throw Error('Shipment feed was changed by another session. Retry sync.');
   })();
   wwexSyncJob=job;
-  try{return await job;}catch(error){wwexSyncNotice='Outlook connection needs attention: '+(error.message||'Retry the connection.');throw error;}finally{if(wwexSyncJob===job)wwexSyncJob=null;}
+  try{return await job;}catch(error){wwexSyncNotice='Shipment synchronization needs attention: '+(error.message||'Retry the connection.')+' '+wwexCloudNotice;document.dispatchEvent(new CustomEvent('wwex-sync-status',{detail:{changed:0}}));throw error;}finally{if(wwexSyncJob===job)wwexSyncJob=null;}
 }
 
 function startSpeedShipAlerts(account) {
@@ -1462,7 +1490,7 @@ function renderSpeedShip(panel, signal) {
   website.rel = 'noopener noreferrer';
   const sync = node('button','Connect / sync Outlook','primary');
   const pauseSync=node('button','Pause Outlook sync');
-  const syncStatus=node('p',wwexSyncNotice||'Connect Outlook to import Worldwide Express UPS notifications. No mail is moved or marked read.','operations-status');
+  const syncStatus=node('p',wwexSyncNotice||'Worldwide Express cloud capture checks every 30 minutes. Connect to reconcile the private feed and live Outlook. No mail is moved or marked read.','operations-status');
   syncStatus.setAttribute('role','status');
   pauseSync.hidden=localStorage.getItem(wwexPreference(microsoftAccount))!=='on';
   controls.append(incoming, outgoing, review, refresh, add, sync, pauseSync, website);
@@ -1606,7 +1634,8 @@ function renderSpeedShip(panel, signal) {
     catch{/* Display verified connection error below. */}
     finally{if(!signal.aborted){syncStatus.textContent=wwexSyncNotice;sync.disabled=false;pauseSync.disabled=false;}}
   };
-  pauseSync.onclick=()=>{localStorage.removeItem(wwexPreference(microsoftAccount));pauseSync.hidden=true;wwexSyncNotice='Outlook sync paused.';syncStatus.textContent=wwexSyncNotice;};
+  pauseSync.onclick=()=>{localStorage.removeItem(wwexPreference(microsoftAccount));pauseSync.hidden=true;wwexSyncNotice='Portal reconciliation paused. The independent cloud capture continues.';syncStatus.textContent=wwexSyncNotice;};
+  document.addEventListener('wwex-sync-status',event=>{if(!signal.aborted){syncStatus.textContent=wwexSyncNotice;if(event.detail?.changed&&!sync.disabled)void load();}},{signal});
   draw();
   void load();
 }
