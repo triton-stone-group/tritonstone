@@ -1,4 +1,4 @@
-import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=access261231d';
+import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=entra-history261231h';
 const fetch=makeAuditedFetch("Asset Management");
 import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,currentLifecycleStatus,lifecycleStatuses} from './asset-audit.mjs?v=stock261231b';
 import {isUnassignedStock,availableInventory} from './stock-classification.mjs?v=stock261231b';

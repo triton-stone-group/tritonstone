@@ -1,4 +1,4 @@
-import {makeAuditedFetch,auditedFileUpload} from '../portal-audit.mjs?v=access261231d';
+import {makeAuditedFetch,auditedFileUpload} from '../portal-audit.mjs?v=entra-history261231h';
 const fetch=makeAuditedFetch("Contract Management");
 const DAY=86400000;
 const ROOT='https://graph.microsoft.com/v1.0';
