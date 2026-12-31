@@ -1967,7 +1967,7 @@ async function renderContracts(view,signal,interactive=false){
  const account=microsoftAccount;
  const loading=node('div','Opening Contract Management…','module-documents');view.replaceChildren(loading);
  try{
-  const {mountContractWorkspace}=await import(new URL('contracts/readiness-workspace.mjs?v=audit261222c',portalRoot));
+  const {mountContractWorkspace}=await import(new URL('contracts/readiness-workspace.mjs?v=access261231c',portalRoot));
   if(signal.aborted||account!==microsoftAccount)return;
   await mountContractWorkspace(view,{signal,account,isCurrent:()=>account===microsoftAccount,getSharePointToken,getWorkbookWriteToken,portalRoot,initialQuery:portalQueryFor('Contract Management'),onRefresh:()=>render(),cache:contractTextCache,pdfPageLines,readPdfPage,appendHighlights,interactive});
  }catch(err){if(!signal.aborted){loading.textContent='Contract Management could not load. Refresh the portal and try again.';if(!loading.isConnected)view.replaceChildren(loading);console.error('Contract workspace load failed',err)}}
@@ -2087,7 +2087,7 @@ function renderDashboard(view) {
     const key=add(training,'div','','ops-key');
     for(const [name,n,color] of parts)if(n||name!=='Unknown'){const label=add(key,'span');add(label,'i').style.backgroundColor=color;add(label,'span',name+' '+n)}
   },failed(training,trainingStat));
-  track(after(350,()=>import(new URL('devices/roster.mjs?v=operator261231',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
+  track(after(350,()=>import(new URL('devices/roster.mjs?v=access261231c',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
     fleet.replaceChildren();deviceStat(data.total,'MDL · '+data.locations+' inventory labels');
     const top=data.families;
     for(const [name,n] of top){
@@ -3525,7 +3525,7 @@ function render() {
   if (hrSection === 'Executive Vision') {
     if (!canViewToddFiles) { go('HR: Overview'); return; }
     const signal=resourceRequest.signal;
-    import(new URL('hr/vision.mjs?v=audit261222c',portalRoot))
+    import(new URL('hr/vision.mjs?v=access261231c',portalRoot))
       .then(({mountHRVision})=>{if(!signal.aborted)mountHRVision(view,{signal,getToken:operationsToken});})
       .catch(()=>{if(!signal.aborted)view.append(node('p','The HR executive vision player could not load. Refresh the portal to retry.'));});
     return;
@@ -3559,7 +3559,7 @@ function render() {
         if (signal.aborted) return;
         mountHR(view, hrSection, section => go('HR: ' + section));
         if(hrSection==='Overview'&&canViewToddFiles){
-          import(new URL('hr/vision.mjs?v=audit261222c',portalRoot))
+          import(new URL('hr/vision.mjs?v=access261231c',portalRoot))
             .then(({mountHRVision})=>{if(!signal.aborted)mountHRVision(view,{signal,getToken:operationsToken,overview:true});})
             .catch(()=>{if(!signal.aborted)view.append(node('p','Executive Vision could not load. Select Executive Vision in the HR navigation to retry.'));});
         }
@@ -3598,7 +3598,7 @@ function render() {
       portalAuditReady.then(audit=>{if(!signal.aborted)return audit.mountPortalAudit(view,signal,{node,assetLink:()=>go('Asset Management',new URLSearchParams({inventory:'audit'}))})}).catch(()=>{if(!signal.aborted)view.append(node('p','Audit journal could not load.'))});
     }else if(new URLSearchParams(location.search).get('section')==='inventory'){
       const back=node('button','← Admin Center','records-hub-back');back.onclick=()=>go('Admin Center');view.append(back);
-      import(new URL('inventory/dashboard.mjs?v=audit261222c',portalRoot)).then(({mountInventoryCalendarAdmin})=>{
+      import(new URL('inventory/dashboard.mjs?v=access261231c',portalRoot)).then(({mountInventoryCalendarAdmin})=>{
         if(!signal.aborted&&microsoftAccount?.username?.toLowerCase()==='thumphrey@tritonstone.com')mountInventoryCalendarAdmin(view,signal,portalRoot,{getReadToken:getSharePointToken,onViewChange:saveInventoryView,getWriteToken:async()=>{if(microsoftAccount?.username?.toLowerCase()!=='thumphrey@tritonstone.com')throw Error('Admin access required.');return getWorkbookWriteToken();}});
       }).catch(()=>{if(!signal.aborted)view.append(node('p','Inventory administration could not load. Refresh the portal to retry.'));});
     }else{
@@ -3617,7 +3617,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount,key=current;
     const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('operations/workspace.css?v=alerts261223',portalRoot).href;view.append(stylesheet);
     const scopedRead=async(name,signal,file)=>{const token=await operationsToken(false,false);signal.throwIfAborted();const r=await readOperations(name,token,signal,file);if(!r.etag&&!r.notCreated)throw Error('Source unavailable');return r.records;};
-    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=operator261231',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
+    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=access261231c',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
     const getDirectoryToken=async interactive=>{
       if(account!==microsoftAccount||!await approvedAccount(account))throw Error('Owner account required');
       const request={scopes:['User.ReadBasic.All'],account};
@@ -3705,13 +3705,13 @@ function render() {
   }
   else if(current==='Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('inventory/dashboard.mjs?v=audit261222c', portalRoot))
+    import(new URL('inventory/dashboard.mjs?v=access261231c', portalRoot))
       .then(({mountInventory}) => { if (!signal.aborted) return mountInventory(view, signal, operationsToken, portalRoot, {getReadToken:getSharePointToken,getWriteToken:getWorkbookWriteToken,onViewChange:saveInventoryView}); })
       .catch(() => { if (!signal.aborted) view.append(node('p', 'Inventory comparison could not load.')); });
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=operator261231', portalRoot))
+    import(new URL('devices/roster.mjs?v=access261231c', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
         let term=portalQueryFor('Device Inventory');
@@ -3728,7 +3728,7 @@ function render() {
   else if(current==='Device Setup Queue') void renderOperations(view,'Device Inventory',resourceRequest.signal);
   else if(current==='Outbound Mail') {
     const signal = resourceRequest.signal;
-    import(new URL('outbound-mail/mail.js?v=audit261222c', portalRoot))
+    import(new URL('outbound-mail/mail.js?v=access261231c', portalRoot))
       .then(({renderMail}) => { if (!signal.aborted) return renderMail(view, signal, {node, hero: operationHero, getToken: operationsToken}); })
       .catch(error => { if (!signal.aborted) view.append(node('p', 'Outbound Mail could not load. Please try again.')); });
   }
@@ -4954,7 +4954,7 @@ async function runPortalSearch(term){
  }
  async function searchAssets(){
   try{
-   const {searchFleet}=await import(new URL('devices/roster.mjs?v=operator261231',portalRoot));
+   const {searchFleet}=await import(new URL('devices/roster.mjs?v=access261231c',portalRoot));
    const result=await searchFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},term,signal);
    if(!active())return;
    if(result.total>result.matches.length)limited=true;
