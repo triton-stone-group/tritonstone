@@ -501,9 +501,11 @@ body.triton-working .mobile-primary-brand .brand-globe{animation:original-globe-
 .module-construction .construction-loop-group{display:flex;justify-content:space-around;align-items:center;flex:none;width:100cqw}
 .module-construction .construction-loop-group span{padding-inline:12px;font-weight:750;font-size:.82rem;white-space:nowrap}
 @keyframes construction-loop-scroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
-@media screen and (prefers-reduced-motion:no-preference){
- .module-construction .construction-loop-static{display:none}
- .module-construction .construction-loop-track{display:flex;animation:construction-loop-scroll 16s linear infinite}
+.module-construction .construction-loop-control{flex:none;display:grid;place-items:center;min-height:26px;width:28px;padding:0;margin-left:8px;background:transparent;color:inherit;border:1px solid #946e2b;border-radius:4px;font-size:12px;line-height:1;cursor:pointer}
+.module-construction .construction-loop-control:hover{background:#946e2b33}
+@media screen{
+ .module-construction.construction-loop-running .construction-loop-static{display:none}
+ .module-construction.construction-loop-running .construction-loop-track{display:flex;animation:construction-loop-scroll 16s linear infinite}
  .module-construction:hover .construction-loop-track{animation-play-state:paused}
 }
 @container(max-width:760px){.module-construction .construction-loop-group span:nth-child(3){display:none}}
@@ -3179,7 +3181,20 @@ function appendConstructionNotice(view){
       track.append(group);
     }
     window.append(fallback,track);
-    notice.append(window);
+    const control=node('button','','construction-loop-control');
+    control.type='button';
+    let savedMotion=null;
+    try{savedMotion=localStorage.getItem('triton-construction-motion')}catch{}
+    let running=savedMotion==='play'||(savedMotion!=='pause'&&!matchMedia('(prefers-reduced-motion: reduce)').matches);
+    function updateMotion(){
+      notice.classList.toggle('construction-loop-running',running);
+      control.textContent=running?'Ⅱ':'▶';
+      control.title=running?'Pause scrolling banner':'Play scrolling banner';
+      control.setAttribute('aria-label',control.title);
+    }
+    control.onclick=()=>{running=!running;try{localStorage.setItem('triton-construction-motion',running?'play':'pause')}catch{}updateMotion()};
+    updateMotion();
+    notice.append(window,control);
     view.append(notice);
 }
 function renderTritonPulse(view, signal) {
