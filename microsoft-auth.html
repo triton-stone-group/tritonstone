@@ -18,8 +18,9 @@
       tenantId: '55bb229b-0a24-496b-bc7d-cf904d95086a',
       clientId: '24b7adfe-8225-4789-8449-67b5b0056f11'
     });
-    const sessionKey = 'triton.microsoft.session.v1';
-    const sessionDuration = 15 * 60 * 1000;
+    const sessionKey = 'triton.microsoft.session.v2';
+    const sessionDuration = 60 * 60 * 1000;
+    const maximumSessionDuration = 8 * 60 * 60 * 1000;
     const redirectPendingKey = 'triton.microsoft.redirect.pending';
     const status = document.getElementById('status');
     const retry = document.getElementById('retry');
@@ -48,7 +49,8 @@
             // The portal validates the cached work account before opening any resources.
             sessionStorage.setItem(sessionKey,JSON.stringify({
               accountId:result.account.homeAccountId,
-              expires:Date.now() + sessionDuration
+              expires:Date.now() + sessionDuration,
+              absoluteExpires:Date.now() + maximumSessionDuration
             }));
             sessionStorage.removeItem(redirectPendingKey);
             location.replace(new URL('./',location.href).href);
