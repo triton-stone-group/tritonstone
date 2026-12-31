@@ -299,7 +299,7 @@ footer{padding-bottom:96px}
 .login .login-logo{filter:brightness(0) invert(1)!important}
 
 /* High-resolution source at native aspect ratio; keep the tagline outside the sidebar frame. */
-#nav .brand-logo-frame{height:47px}
+#nav .admin-nav-menu{display:grid;gap:4px;margin:0 5px 6px}#nav .admin-nav-menu summary{cursor:pointer;color:#e9f2fe;font-weight:700;padding:12px 10px;border-radius:8px;background:#233e64;font-size:14px}#nav .admin-nav-menu .nav-module{margin-left:9px;width:calc(100% - 9px);font-size:14px}#nav .brand-logo-frame{height:47px}
 #nav .brand img{position:static;display:block;width:100%;height:auto;transform:none;mix-blend-mode:normal;filter:brightness(0) invert(1)!important}
 
 .hr-cover-logo{display:block;width:min(100%,340px);height:auto;margin:0 auto 30px;filter:none}
@@ -1157,6 +1157,7 @@ const operationModules = {
 };
 const operationsEndpoint = (name, fileName = 'operations-'+operationModules[name].path.replace('/','')+'.json') => 'https://graph.microsoft.com/v1.0/me/drive/root:/' + ['Triton Management Portal','_System Administration',fileName].map(encodeURIComponent).join('/');
 async function operationsToken(write=false,interactive=true) {
+  if(portalAccessMode==='asset-operator'&&write)throw Error('Read-only asset access.');
   const account=microsoftAccount;if(!account)throw Error('Sign in to Triton first.');
   const request={scopes:write?['Files.ReadWrite']:graphScope,account};let result;
   try {result=await microsoft.acquireTokenSilent(request);}
@@ -2086,7 +2087,7 @@ function renderDashboard(view) {
     const key=add(training,'div','','ops-key');
     for(const [name,n,color] of parts)if(n||name!=='Unknown'){const label=add(key,'span');add(label,'i').style.backgroundColor=color;add(label,'span',name+' '+n)}
   },failed(training,trainingStat));
-  track(after(350,()=>import(new URL('devices/roster.mjs?v=delta261231',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
+  track(after(350,()=>import(new URL('devices/roster.mjs?v=operator261231',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
     fleet.replaceChildren();deviceStat(data.total,'MDL · '+data.locations+' inventory labels');
     const top=data.families;
     for(const [name,n] of top){
@@ -2139,6 +2140,7 @@ const routes = new Map([
   ['Contract Management','?contracts=1'],
   ['Rock-It CRM','?crm=1'],
   ['Admin Center','?admin=1'],
+  ['User Access','?admin=1&section=user-access'],
   ['Asset Management','devices/?inventory=dashboard'],
   // Employee 360 and Branch 360 are temporarily disabled; retain their modules.
   ['IT Operations Center','?portal-section=IT%20Operations%20Center'],
@@ -2344,6 +2346,8 @@ function saveInventoryView(patch){
   pushPortalState(url);rememberWorkspace();updatePageControls();
 }
 let current;
+let portalAccessMode='owner';
+let portalAccessCheckTimer;
 let resourceIndex;
 let newsletterActive;
 
@@ -2360,7 +2364,8 @@ function selectRoute() {
   if(location.pathname===portalRoot.pathname&&location.hash.startsWith('#asset='))route='Device Inventory';
   if(location.pathname===portalRoot.pathname&&new URLSearchParams(location.search).get('contracts')==='1') route='Contract Management';
   if(location.pathname===portalRoot.pathname&&new URLSearchParams(location.search).get('crm')==='1') route='Rock-It CRM';
-  if(location.pathname===portalRoot.pathname&&new URLSearchParams(location.search).get('admin')==='1') route='Admin Center';
+  if(location.pathname===portalRoot.pathname&&new URLSearchParams(location.search).get('admin')==='1') route=new URLSearchParams(location.search).get('section')==='user-access'?'User Access':'Admin Center';
+  if(portalAccessMode==='asset-operator'&&route!=='Device Inventory'){route='Device Inventory';history.replaceState({...history.state},'',portalUrl('Asset Management'));}
   rotateWorkspacePhoto(route);
   newsletterActive = route === 'Triton 360' || route === 'HR: Triton 360';
   current = newsletterActive && !hrRoutes.has(route) || route === 'Handbook' || route === 'Onboarding'
@@ -2370,6 +2375,7 @@ function selectRoute() {
 }
 
 function go(name,params,searchTerm) {
+  if(portalAccessMode==='asset-operator'&&!['Asset Management','Device Inventory'].includes(name)){name='Asset Management';params=undefined;searchTerm=undefined;}
   const destination = ['Employee 360','Branch 360'].includes(name)?'Dashboard':hrRoutes.has(current) ? hrResourceRoutes.get(name) ?? name : name;
   portalDestinationQuery=searchTerm?{route:destination,term:searchTerm}:null;
   const url = portalUrl(destination);
@@ -2395,6 +2401,7 @@ window.addEventListener('popstate',() => {
 });
 
 async function getWorkbookWriteToken() {
+  if(portalAccessMode==='asset-operator'&&!await verifyViewer(microsoftAccount))throw Error('Your asset operator access could not be verified. Sign in again.');
   const account = microsoftAccount;
   const request = {scopes:['Files.ReadWrite.All'],account};
   let result;
@@ -3343,7 +3350,7 @@ header .pulse-tools-toggle[aria-expanded="true"]::before{content:"›"}
 }
 
 function renderMobileTabs(hrSection, activeModule) {
-  const shortcuts = hrSection
+  const shortcuts = portalAccessMode==='asset-operator'?[['Asset Management','Assets','device']]:hrSection
     ? [['Dashboard','Home','home'], ['HR: Overview','HR','people'],
        ['HR: People Directory','Roster','people'], ['HR: Employee Resources','Resources','folder']]
     : [['Dashboard','Home','home'], ...(microsoftAccount?.username?.toLowerCase()==='thumphrey@tritonstone.com'?[['Files - Todd','Todd Files','folder']]:[['Task Tracker','Tasks','list']]),
@@ -3419,7 +3426,9 @@ function render() {
     'Club Records':'Standard Operating Procedures', 'Device Setup Queue':'Device Inventory', 'Shipping ETA':'Shipment Tracker'
   }[current] || current;
   const resourcesLink=['Employee Resources','Standard Operating Procedures'].includes(collectionRoute);
-  const canViewToddFiles = microsoftAccount?.username?.toLowerCase() === 'thumphrey@tritonstone.com';
+  const canViewToddFiles = microsoftAccount?.username?.toLowerCase() === 'thumphrey@tritonstone.com'&&portalAccessMode==='owner';
+  const assetViewer=portalAccessMode==='asset-operator';
+  portalSearchForm.hidden=assetViewer;portalSearchForm.style.display=assetViewer?'none':'';
   const personalFiles = !resourcesLink&&(current==='Files - Todd'||toddFilesHub.folders.some(([,route])=>route===current&&(route!=='Task Tracker'||canViewToddFiles)));
   const assetChild=collectionRoute==='Device Inventory';
   const activeModule=personalFiles||(resourcesLink&&canViewToddFiles)?'Files - Todd':assetChild?'Asset Management':collectionRoute;
@@ -3444,6 +3453,7 @@ function render() {
       'Contract Management':['#086a94','M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h6'],
       'Asset Management':['#1266e5','M2 4h15v4M2 4v13h10M9 17v3m-4 0h7m3-10h7v11h-7z M18 18h1'],
       Inventory:['#b76a0e','M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v4'],
+      'User Access':['#6676be','M16 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M9.5 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8M17 12h5m-2.5-2.5v5'],
       'Admin Center':['#6676be','M12 2l8 3v6q0 7-8 11-8-4-8-11V5z M8 12l3 3 5-6'],
       'Files - Todd':['#087fae','M3 18V5h7l2 3h8v3M3 19l3-8h16l-3 8z'],
       'Rock-It CRM':['#00816b','M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h4'],
@@ -3474,7 +3484,9 @@ function render() {
     if (activeLink === name) button.setAttribute('aria-current', 'page');
     return button;
   }
-  if (hrSection) {
+  if(assetViewer){
+    nav.replaceChildren(drawerClose,brand,navButton('Asset Management'));
+  } else if (hrSection) {
     const groups = [
       ['People & Insights',['Overview',...(canViewToddFiles?['Executive Vision']:[]),'People Directory','Org Chart','ADP']],
       ['Benefits & Payroll',['Benefits & Leave','Open Enrollment','Payroll & Job Changes']],
@@ -3495,7 +3507,8 @@ function render() {
     };
     nav.replaceChildren(drawerClose,brand,navButton('Dashboard'),groupLabel('Company'),
       ...[(canViewToddFiles?null:'Task Tracker'),'Shipment Tracker','Employee Onboarding & Offboarding','KnowBe4','Asset Management',...(canViewToddFiles?['IT Operations Center']:[]),'Contract Management','Inventory'].filter(Boolean).map(navButton),
-      groupLabel('My Workspace'),...(canViewToddFiles?[navButton('Files - Todd')]:[]),navButton('HR: Overview'),...(canViewToddFiles?[navButton('Rock-It CRM'),groupLabel('Admin'),navButton('Admin Center')]:[]));
+      groupLabel('My Workspace'),...(canViewToddFiles?[navButton('Files - Todd')]:[]),navButton('HR: Overview'),...(canViewToddFiles?[navButton('Rock-It CRM'),groupLabel('Admin')]:[]));
+    if(canViewToddFiles){const adminMenu=node('details','','admin-nav-menu');adminMenu.open=true;const toggle=node('summary','Admin Center');const overview=navButton('Admin Center');overview.lastChild.textContent='Overview';adminMenu.append(toggle,overview,navButton('User Access'));nav.append(adminMenu);}
   }
   closePortalSearch();
   renderMobileTabs(hrSection, activeModule);
@@ -3564,7 +3577,14 @@ function render() {
   if (construction.has(current)) {
     appendConstructionNotice(view);
   }
-  if(current==='Admin Center') {
+  if(current==='User Access') {
+    if(!canViewToddFiles){go('Dashboard');return;}
+    const signal=resourceRequest.signal,account=microsoftAccount;
+    const isCurrent=()=>!signal.aborted&&current==='User Access'&&microsoftAccount===account&&portalAccessMode==='owner'&&foldAccessOwner(account);
+    const getDirectoryToken=async()=>{if(!isCurrent()||!await approvedAccount(account))throw Error('Owner access required.');const request={scopes:['User.ReadBasic.All'],account};let result;try{result=await microsoft.acquireTokenSilent(request)}catch(e){if(e.name!=='InteractionRequiredAuthError')throw e;result=await microsoft.acquireTokenPopup(request)}if(!isCurrent()||result.account?.homeAccountId!==account.homeAccountId)throw Error('Choose the same Triton owner account.');return result.accessToken;};
+    import(new URL('admin/user-access.mjs?v=access261231',portalRoot)).then(({mountUserAccess})=>{if(isCurrent())return mountUserAccess(view,{account,signal,isCurrent,getReadToken:()=>operationsToken(false,false),getWriteToken:()=>operationsToken(true,true),getDirectoryToken});}).catch(()=>{if(isCurrent())view.append(node('p','User Access could not load. Refresh the portal to retry.'));});
+  }
+  else if(current==='Admin Center') {
     const auditPage=new URLSearchParams(location.search).get('section')==='audit';
     if(!canViewToddFiles){go('Dashboard');return;}
     const signal=resourceRequest.signal;
@@ -3578,7 +3598,7 @@ function render() {
       }).catch(()=>{if(!signal.aborted)view.append(node('p','Inventory administration could not load. Refresh the portal to retry.'));});
     }else{
       const page=node('section','','records-hub'),hero=node('header','','records-hub-heading'),grid=node('div','','records-hub-grid');hero.append(node('h1','Admin Center'));
-      const card=node('button','','records-hub-card');card.type='button';card.append(node('span','','records-hub-photo records-photo-reference'));const copy=node('span','','records-hub-copy');copy.append(node('strong','Inventory'),node('span','Calendar imports, original source files and source discrepancies.'));card.append(copy);card.onclick=()=>go('Admin Center',new URLSearchParams({section:'inventory'}));grid.append(card);const assets=node('button','','records-hub-card');assets.type='button';assets.append(node('span','','records-hub-photo records-photo-devices'));const assetsCopy=node('span','','records-hub-copy');assetsCopy.append(node('strong','Asset Management'),node('span','Source and specifications administration'));assets.append(assetsCopy);assets.onclick=()=>go('Device Inventory',new URLSearchParams({inventory:'sources'}));grid.append(assets);const audit=node('button','','records-hub-card');audit.type='button';audit.append(node('span','','records-hub-photo records-photo-reference'));const auditCopy=node('span','','records-hub-copy');auditCopy.append(node('strong','Portal audit log'),node('span','Shared operation history and asset activity'));audit.append(auditCopy);audit.onclick=()=>go('Admin Center',new URLSearchParams({section:'audit'}));grid.append(audit);page.append(hero,grid);view.append(page);
+      const card=node('button','','records-hub-card');card.type='button';card.append(node('span','','records-hub-photo records-photo-reference'));const copy=node('span','','records-hub-copy');copy.append(node('strong','Inventory'),node('span','Calendar imports, original source files and source discrepancies.'));card.append(copy);card.onclick=()=>go('Admin Center',new URLSearchParams({section:'inventory'}));grid.append(card);const assets=node('button','','records-hub-card');assets.type='button';assets.append(node('span','','records-hub-photo records-photo-devices'));const assetsCopy=node('span','','records-hub-copy');assetsCopy.append(node('strong','Asset Management'),node('span','Source and specifications administration'));assets.append(assetsCopy);assets.onclick=()=>go('Device Inventory',new URLSearchParams({inventory:'sources'}));grid.append(assets);const audit=node('button','','records-hub-card');audit.type='button';audit.append(node('span','','records-hub-photo records-photo-reference'));const auditCopy=node('span','','records-hub-copy');auditCopy.append(node('strong','Portal audit log'),node('span','Shared operation history and asset activity'));audit.append(auditCopy);audit.onclick=()=>go('Admin Center',new URLSearchParams({section:'audit'}));grid.append(audit);const access=node('button','','records-hub-card');access.type='button';access.append(node('span','','records-hub-photo records-photo-reference'));const accessCopy=node('span','','records-hub-copy');accessCopy.append(node('strong','User Access'),node('span','Approved accounts and portal access permissions'));access.append(accessCopy);access.onclick=()=>go('User Access');grid.append(access);page.append(hero,grid);view.append(page);
     }
   }
   else if (current === 'Rock-It CRM') {
@@ -3592,7 +3612,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount,key=current;
     const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('operations/workspace.css?v=alerts261223',portalRoot).href;view.append(stylesheet);
     const scopedRead=async(name,signal,file)=>{const token=await operationsToken(false,false);signal.throwIfAborted();const r=await readOperations(name,token,signal,file);if(!r.etag&&!r.notCreated)throw Error('Source unavailable');return r.records;};
-    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=delta261231',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
+    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=operator261231',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
     const getDirectoryToken=async interactive=>{
       if(account!==microsoftAccount||!await approvedAccount(account))throw Error('Owner account required');
       const request={scopes:['User.ReadBasic.All'],account};
@@ -3686,14 +3706,14 @@ function render() {
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=delta261231', portalRoot))
+    import(new URL('devices/roster.mjs?v=operator261231', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
         let term=portalQueryFor('Device Inventory');
         let qrTag='';try{if(location.hash.startsWith('#asset='))qrTag=decodeURIComponent(location.hash.slice(7)).slice(0,60);}catch{}
         if(qrTag)term=qrTag;
         const detail=new URLSearchParams(location.search).get('detail');
-        await mountRoster(view, signal, {node, loadBranches:inventoryBranches, manageLocations,locationDocuments:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getPersonalToken: operationsToken, getWorkbookWriteToken, account: microsoftAccount?.username, userId: microsoftAccount?.localAccountId,initialQuery:term,initialDetail:qrTag?'Equipment':detail,exactTag:!!qrTag,portalRoot,initialNavigation:history.state?.assetView,onAssetNavigate:saveAssetView,registerNavigation:controller=>registerAssetNavigation(controller,signal),loadRecentShipments:async()=> (await readOperations('Shipment Tracker',await operationsToken(false,false),signal,speedShipFile)).records,openRecentShipment:tracking=>go('Shipment Tracker',new URLSearchParams({feed:'speedship',activity:'1'}),tracking)});
+        await mountRoster(view, signal, {node, loadBranches:assetViewer?async()=>[]:inventoryBranches, manageLocations:assetViewer?undefined:manageLocations,locationDocuments:assetViewer?undefined:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getPersonalToken: assetViewer?undefined:operationsToken, getWorkbookWriteToken,assetOperator:assetViewer, account: microsoftAccount?.username, userId: microsoftAccount?.localAccountId,initialQuery:term,initialDetail:qrTag?'Equipment':detail,exactTag:!!qrTag,portalRoot,initialNavigation:history.state?.assetView,onAssetNavigate:saveAssetView,registerNavigation:controller=>registerAssetNavigation(controller,signal),loadRecentShipments:assetViewer?undefined:async()=> (await readOperations('Shipment Tracker',await operationsToken(false,false),signal,speedShipFile)).records,openRecentShipment:assetViewer?undefined:tracking=>go('Shipment Tracker',new URLSearchParams({feed:'speedship',activity:'1'}),tracking)});
       })
       .catch(() => { if (!signal.aborted) view.append(node('p', 'IT Assets could not load. Refresh the portal to retry.')); });
   }
@@ -4827,7 +4847,7 @@ function portalResult(parent,title,detail,action,url){
 }
 function portalSearchNavigation(term){
  const terms=portalSearchWords(term),personal=microsoftAccount?.username?.toLowerCase()==='thumphrey@tritonstone.com';
- const privateRoutes=new Set(['Files - Todd','Todd Documents','My Certificates','Rock-It CRM','HR: Executive Vision','Employee 360','Branch 360','IT Operations Center']);
+ const privateRoutes=new Set(['User Access','Admin Center','Files - Todd','Todd Documents','My Certificates','Rock-It CRM','HR: Executive Vision','Employee 360','Branch 360','IT Operations Center']);
  const candidates=searchModules.filter(([route])=>routes.has(route)&&(!privateRoutes.has(route)||personal));
  const matched=candidates.filter(([,title,keywords])=>portalSearchMatched(title+' '+keywords,terms));
  const ranked=matched.map(m=>({m,score:portalSearchMatched(m[1],terms)?10:0})).sort((a,b)=>b.score-a.score).slice(0,8);
@@ -4853,6 +4873,7 @@ function preparePortalSearch(){
  if(term.length>=2)portalSearchDelay=setTimeout(()=>runPortalSearch(term),750);
 }
 async function runPortalSearch(term){
+ if(portalAccessMode==='asset-operator')return;
  if(term!==portalSearchInput.value.trim()||!microsoftAccount||!el('login').hidden||term.length<2||portalSearchRun===term)return;
  clearTimeout(portalSearchDelay);portalSearchController?.abort();
  const controller=new AbortController(),signal=controller.signal,account=microsoftAccount;
@@ -4928,7 +4949,7 @@ async function runPortalSearch(term){
  }
  async function searchAssets(){
   try{
-   const {searchFleet}=await import(new URL('devices/roster.mjs?v=delta261231',portalRoot));
+   const {searchFleet}=await import(new URL('devices/roster.mjs?v=operator261231',portalRoot));
    const result=await searchFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},term,signal);
    if(!active())return;
    if(result.total>result.matches.length)limited=true;
@@ -4976,6 +4997,7 @@ function setLocked(locked) {
   syncPortalNavigation();
 }
 
+const foldAccessOwner=account=>account?.username?.toLowerCase()==='thumphrey@tritonstone.com';
 async function approvedAccount(account) {
   const tenant = oneDriveConfig.tenantId.toLowerCase();
   if (account?.tenantId?.toLowerCase() !== tenant || !account.username) return false;
@@ -4985,6 +5007,7 @@ async function approvedAccount(account) {
 }
 
 function endSession(message = '') {
+  clearInterval(portalAccessCheckTimer);portalAccessMode='owner';
   try{sessionStorage.removeItem('triton.asset-dashboard.summary.v1')}catch{}
   operationsReadCache.clear();
   contractTextCache.clear();
@@ -5005,14 +5028,16 @@ function endSession(message = '') {
   setLocked(true);
   if (microsoft) {
     signIn.disabled = true;
-    void microsoft.clearCache().catch(() => {}).finally(() => { signIn.disabled = false; });
+    void microsoft.clearCache().catch(() => {}).finally(() => { signIn.disabled = viewerSignIn.disabled = false; });
   }
 }
 
 function persistSession(){sessionStorage.setItem(sessionKey,JSON.stringify({accountId:microsoftAccount.homeAccountId,expires:sessionExpires,absoluteExpires:sessionAbsoluteExpires}));}
 function armSessionTimer(){clearTimeout(sessionTimer);sessionTimer=setTimeout(checkExpiry,Math.max(0,sessionExpires-Date.now()));}
-function startSession(account, expires, absoluteExpires) {
-  microsoftAccount = account;
+function startSession(account, expires, absoluteExpires, accessMode='owner') {
+  portalAccessMode=accessMode;microsoftAccount = account;
+  clearInterval(portalAccessCheckTimer);
+  if(accessMode==='asset-operator')selectRoute();
   // Retire only the former personal vault on Todd's signed-in browser profile.
   if(account.username.toLowerCase()==='thumphrey@tritonstone.com'){
     try{localStorage.removeItem('triton.accounts.vault.v1')}catch{console.warn('Unable to remove retired portal data from this browser.')}
@@ -5029,7 +5054,8 @@ function startSession(account, expires, absoluteExpires) {
   render();
   // Inventory is requested by Home's visible fleet card or Asset Management, not by unrelated sections.
   // The newsletter loads only when opened; alert polling runs after Home has painted.
-  startSpeedShipAlerts(account);
+  if(accessMode==='owner')startSpeedShipAlerts(account);
+  else portalAccessCheckTimer=setInterval(async()=>{if(microsoftAccount!==account||portalAccessMode!=='asset-operator')return;const valid=await verifyViewer(account);if(microsoftAccount===account&&portalAccessMode==='asset-operator'&&!valid)endSession('Your asset operator access could not be verified. Sign in again or contact the portal owner.');},300000);
 }
 
 function checkExpiry() {
@@ -5051,22 +5077,30 @@ const redirectPendingKey = 'triton.microsoft.redirect.pending';
 const mobileSignIn = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
+async function verifyViewer(account,result){
+  try{
+    if(!account||account.tenantId?.toLowerCase()!==oneDriveConfig.tenantId.toLowerCase())return false;
+    const auth=result?.scopes?.some(s=>s.toLowerCase()==='sites.read.all')?result:await microsoft.acquireTokenSilent({scopes:['Sites.Read.All'],account});
+    if(!auth?.accessToken||auth.account?.homeAccountId!==account.homeAccountId)return false;
+    const {resolveViewerAccess}=await import(new URL('admin/user-access.mjs?v=access261231',portalRoot));
+    return await resolveViewerAccess(account,auth.accessToken);
+  }catch{return false;}
+}
 async function completeMicrosoftSignIn(result) {
   if (!result?.accessToken) {
     endSession('Microsoft sign-in did not complete. Try signing in again.');
     return;
   }
-  if (!(await approvedAccount(result.account))) {
-    endSession('Choose your Triton work account to sign in.');
-    return;
-  }
+  const owner=await approvedAccount(result.account);
+  const viewer=!owner&&await verifyViewer(result.account,result);
+  if(!owner&&!viewer){endSession('Your account is not approved for this portal. Approved asset operators should use the Asset operator sign-in button.');return;}
   const now = Date.now();
   const expires = now + sessionDuration, absoluteExpires=now+maximumSessionDuration;
 
   // Preserve the requested workspace after the validated sign-in.
   selectRoute();
-  startSession(result.account,expires,absoluteExpires);
-  signIn.disabled=false;
+  startSession(result.account,expires,absoluteExpires,owner?'owner':'asset-operator');
+  signIn.disabled=viewerSignIn.disabled=false;
   return;
 }
 
@@ -5076,13 +5110,14 @@ function reportMicrosoftSignInError(error) {
   endSession('Microsoft sign-in did not complete.' + (code ? ' Error code: ' + code + '.' : '') + ' Try signing in again.');
 }
 
-signIn.onclick = async () => {
-  signIn.disabled = true;
+const viewerSignIn=node('button','Asset operator sign-in','microsoft-login');viewerSignIn.disabled=true;viewerSignIn.style.marginTop='10px';el('signin').append(viewerSignIn);
+async function signInWithScope(viewer=false) {
+  signIn.disabled = viewerSignIn.disabled = true;
   el('authMessage').textContent = '';
   el('authStatus').textContent = mobileSignIn ? 'Opening Microsoft sign-in…'
     : 'Complete verification in Microsoft, then return to this tab.';
   try {
-    const request = {scopes:graphScope, prompt:'select_account'};
+    const request = {scopes:viewer?['Sites.Read.All']:graphScope, prompt:'select_account'};
     if (mobileSignIn) {
       sessionStorage.setItem(redirectPendingKey,'1');
       await microsoft.acquireTokenRedirect({...request,redirectStartPage:location.href});
@@ -5093,9 +5128,10 @@ signIn.onclick = async () => {
     sessionStorage.removeItem(redirectPendingKey);
     reportMicrosoftSignInError(error);
   } finally {
-    el('authStatus').textContent = '';
+    el('authStatus').textContent = '';viewerSignIn.disabled=signIn.disabled;
   }
-};
+}
+signIn.onclick=()=>signInWithScope(false);viewerSignIn.onclick=()=>signInWithScope(true);
 
 async function initializeMicrosoft() {
   if (!oneDriveReady) {
@@ -5127,13 +5163,10 @@ async function initializeMicrosoft() {
     sessionStorage.removeItem('triton.microsoft.session.v1');
     const session = JSON.parse(sessionStorage.getItem(sessionKey));
     const account = session && microsoft.getAccount({homeAccountId:session.accountId});
-    if (await approvedAccount(account) && Number.isFinite(session.expires) && Number.isFinite(session.absoluteExpires) && Math.min(session.expires,session.absoluteExpires)>Date.now()) {
-      const auth = await microsoft.acquireTokenSilent({scopes:graphScope,account});
-      if (await approvedAccount(auth.account) && auth.accessToken && Math.min(session.expires,session.absoluteExpires)>Date.now()) {
-        startSession(auth.account,session.expires,session.absoluteExpires);
-        signIn.disabled = false;
-        return;
-      }
+    if (account && Number.isFinite(session.expires) && Number.isFinite(session.absoluteExpires) && Math.min(session.expires,session.absoluteExpires)>Date.now()) {
+      const owner=await approvedAccount(account);const auth=await microsoft.acquireTokenSilent({scopes:owner?graphScope:['Sites.Read.All'],account});
+      const authorized=owner?await approvedAccount(auth.account):await verifyViewer(auth.account,auth);
+      if(authorized&&auth.accessToken&&Math.min(session.expires,session.absoluteExpires)>Date.now()){startSession(auth.account,session.expires,session.absoluteExpires,owner?'owner':'asset-operator');signIn.disabled=viewerSignIn.disabled=false;return;}
     }
     endSession();
   } catch {
