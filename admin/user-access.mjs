@@ -1,3 +1,4 @@
+import {assetTabs,moduleChoices,availableGrants,defaultGrants,normalizeGrants} from './permissions.mjs?v=perm261231a';
 const GRAPH='https://graph.microsoft.com/v1.0';
 const TENANT='55bb229b-0a24-496b-bc7d-cf904d95086a';
 const OWNER='thumphrey@tritonstone.com';
@@ -62,24 +63,36 @@ async function readPrivateRoster(item,signal){
   if(!download.ok)throw Error('ROSTER_DOWNLOAD_'+download.status);
   const data=await download.json();
   if(data.schema!==2||data.tenant!==TENANT||!Array.isArray(data.operatorIds)||!data.operatorIds.every(guid))throw Error('ROSTER_FORMAT');
-  return new Set(data.operatorIds.map(fold));
+  const ids=new Set(data.operatorIds.map(fold)),grants=new Map();
+  if(data.grants!==undefined){
+    if(!data.grants||typeof data.grants!=='object'||Array.isArray(data.grants))throw Error('ROSTER_FORMAT');
+    for(const [id,value] of Object.entries(data.grants)){
+      if(!guid(id)||!ids.has(fold(id)))throw Error('ROSTER_FORMAT');
+      grants.set(fold(id),normalizeGrants(value));
+    }
+  }
+  ids.grants=grants;return ids;
 }
-export async function resolveViewerAccess(account,token,signal){
+export async function resolveViewerAccess(account,token,signal,{details=false}={}){
   if(fold(account?.tenantId)!==TENANT||!workEmail(account?.username)||!guid(account?.localAccountId))return false;
   const response=await graph(accessPath,token,signal);
   if(!response.ok)throw Error('ROSTER_ACCESS_'+response.status);
   const item=await response.json();
   if(item.name!==FILE||!item.file||item.id!==ACCESS_ITEM||item.parentReference?.driveId!==OWNER_DRIVE)throw Error('ROSTER_IDENTITY');
-  return (await readPrivateRoster(item,signal)).has(fold(account.localAccountId));
+  const roster=await readPrivateRoster(item,signal),id=fold(account.localAccountId);
+  if(!roster.has(id))return false;
+  return details?{grants:roster.grants.get(id)||defaultGrants(account.username)}:true;
 }
-async function syncPrivateRoster(token,signal,{item,viewers}){
+async function syncPrivateRoster(token,signal,{item,viewers,manifest},update){
   ensureOwned(item);
   const ids=viewers.map(v=>v.id);
   if(!ids.every(guid)||!item.eTag)throw Error('The Microsoft roster contains an unverified employee or version.');
-  const body=JSON.stringify({schema:2,tenant:TENANT,operatorIds:[...new Set(ids.map(fold))].sort()});
+  if(!manifest)throw Error('The current sign-in roster must be verified before changing permissions.');
+  const grants=Object.fromEntries(viewers.map(v=>[fold(v.id),normalizeGrants(update?.id===fold(v.id)?update.grants:manifest.grants?.get(fold(v.id))||defaultGrants(v.email))]));
+  const body=JSON.stringify({schema:2,tenant:TENANT,operatorIds:[...new Set(ids.map(fold))].sort(),grants});
   await json(ownItem(item.id)+'/content',token,signal,{method:'PUT',headers:{'Content-Type':'application/json','If-Match':item.eTag},body});
   const fresh=await readAccess(token,signal), actual=fresh.manifest;
-  if(!actual||actual.size!==ids.length||ids.some(id=>!actual.has(fold(id))))throw Error('The private sign-in roster update could not be verified.');
+  if(!actual||actual.size!==ids.length||ids.some(id=>!actual.has(fold(id))||JSON.stringify(actual.grants?.get(fold(id)))!==JSON.stringify(grants[fold(id)])))throw Error('The private sign-in roster update could not be verified.');
   return fresh;
 }
 function safeRoster(permissions){
@@ -115,6 +128,10 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
   style.textContent=`
   .access-workspace{display:grid;gap:16px;max-width:1300px;margin:0 auto;color:#152f4c;font-size:14px}
   .access-workspace [hidden]{display:none!important}
+  .access-entra,.access-workspace .access-name{font-size:.93rem;font-weight:700;color:#174d82;background:transparent;border:0;border-radius:4px;text-decoration:underline;text-underline-offset:3px;padding:2px 0;min-height:0;text-align:left}
+  .grant-panel{border:1px solid #c9d5e4;padding:14px;border-radius:9px;background:#f7faff;margin:12px 0;color:#18324d}
+  .grant-panel summary{cursor:pointer;font-weight:700;color:#174d82;padding:4px 0}.grant-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+  .grant-module{border:1px solid #d4e0ec;border-radius:7px;padding:12px;background:white}.grant-option{display:flex;gap:8px;align-items:center;padding:5px 0;font-size:.93rem;color:#18324d}.grant-option input{width:16px;height:16px;accent-color:#2463aa;flex:none}.grant-option small{color:#64748b;margin-left:auto;font-size:.73rem;white-space:nowrap}.grant-tabs{padding-left:18px}.grant-all{border-bottom:1px solid #dce4ed;margin-bottom:6px}.grant-module>strong{display:block;margin:4px 0 8px}@media(max-width:720px){.grant-grid{grid-template-columns:1fr}}
   .access-workspace h1,.access-workspace h2,.access-workspace h3,.access-workspace p{margin:0;color:inherit}
   .access-workspace .access-header{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#f1f7ff}.access-header p{font-size:15px;color:#c6d9f6!important;margin-top:8px;max-width:720px}
   .access-workspace .access-panel{background:#f7fbff;border:1px solid #d1deed;border-radius:12px;padding:18px 20px;display:grid;gap:12px;min-width:0}
@@ -172,6 +189,8 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     const copy=ui(d,'div','','access-stat-copy');const v=ui(copy,'strong','—');ui(copy,'span',t);return v;});
   const roster=ui(sheet,'section','','access-panel'),toolbar=ui(roster,'div','','access-toolbar');
   ui(toolbar,'h2','Access roster');const actions=ui(toolbar,'div','','access-toolbar'),refresh=ui(actions,'button','Refresh'),addToggle=ui(actions,'button','Add employee','primary');
+  const entra=ui(actions,'a','Microsoft approvals','access-entra');entra.href='https://entra.microsoft.com/';entra.target='_blank';entra.rel='noopener noreferrer';entra.title='Open Entra: Enterprise apps > Admin consent requests';
+  ui(roster,'p','Microsoft approval: open Entra → Enterprise apps → Admin consent requests. Choose portal permissions separately on the employee record.','access-muted');
   const status=ui(roster,'p','Reading Microsoft access permissions…','access-status');status.setAttribute('role','status');
   const activityStatus=ui(roster,'p','Checking session activity…','access-muted');
   const results=ui(roster,'div');
@@ -182,6 +201,17 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
   const email=ui(field,'input');email.type='email';email.placeholder='employee@tritonstone.com';email.id='portal-access-email';emailLabel.htmlFor=email.id;email.autocomplete='off';
   const find=ui(form,'button','Find employee','primary'),candidateBox=ui(add,'div'),notice=ui(add,'p','','access-status');notice.setAttribute('role','status');
   let candidate=null,busy=false,snapshot=null,verified=false,activity=null,activityState='loading',activityBusy=false,selectedId='',historyRange='today',historyLimit=40,lastRosterCheck=0;
+  const grantDrafts=new Map(),grantMessages=new Map(),grantOpen=new Set();
+  const currentGrants=person=>snapshot?.manifest?.grants?.get(fold(person.id))||defaultGrants(person.email);
+  async function saveGrants(person,values,original){
+    if(busy||!verified||person.owner)return;busy=true;const id=fold(person.id);
+    try{check();const grants=normalizeGrants(values);const token=await getWriteToken();check();const fresh=await readAccess(token,signal);
+      if(!fresh.manifest?.has(id)||!fresh.viewers.some(v=>fold(v.id)===id))throw Error('Employee access changed. Refresh and try again.');
+      const actual=fresh.manifest.grants?.get(id)||defaultGrants(person.email);
+      if(JSON.stringify(normalizeGrants(actual))!==JSON.stringify(original))throw Error('Permissions changed in another session. Refresh and review.');
+      snapshot=await syncPrivateRoster(token,signal,fresh,{id,grants});verified=true;grantDrafts.delete(id);grantMessages.set(id,'Permissions saved and verified. Active sessions recheck within five minutes.');
+    }catch(e){grantMessages.set(id,e.message||'Permissions could not be verified.');}finally{busy=false;render();}
+  }
   const setStatus=(t,error=false)=>{status.textContent=t;status.classList.toggle('error',error);};
   const setNotice=(t,error=false)=>{notice.textContent=t;notice.classList.toggle('error',error);};
   const formatTime=at=>at?new Intl.DateTimeFormat('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:'America/New_York'}).format(new Date(at))+' ET':'—';
@@ -212,6 +242,29 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
       snapshot=await syncPrivateRoster(token,signal,after);verified=true;selectedId='';setStatus('Access removed. Current operator sessions recheck access periodically.');
     }catch(e){setStatus(e.message||'Access removal failed.',true);verified=false;}finally{busy=false;render();}
   }
+  function renderPermissions(parent,person){
+    if(person.owner)return;
+    const id=fold(person.id),stored=normalizeGrants(currentGrants(person));
+    const panel=ui(parent,'details','','grant-panel');panel.open=grantOpen.has(id);
+    panel.ontoggle=()=>{if(panel.open)grantOpen.add(id);else grantOpen.delete(id);};
+    ui(panel,'summary','Portal permissions');ui(panel,'p','Choose the sections this employee can open. Microsoft still enforces the underlying SharePoint and file permissions. Unavailable modules require separate integration.','access-muted');
+    const draft=grantDrafts.get(id)||{original:stored,values:[...stored]},grid=ui(panel,'div','','grant-grid'),boxes=new Map();
+    const update=()=>{draft.values=availableGrants.filter(k=>boxes.get(k)?.checked);grantDrafts.set(id,draft);allAsset.checked=assetTabs.every(([k])=>boxes.get('asset:'+k).checked);allAsset.indeterminate=!allAsset.checked&&assetTabs.some(([k])=>boxes.get('asset:'+k).checked);save.disabled=busy||!verified||!draft.values.length||JSON.stringify(draft.values)===JSON.stringify(draft.original);};
+    const option=(host,key,name,enabled=true)=>{const label=ui(host,'label','','grant-option'),box=ui(label,'input');box.type='checkbox';box.disabled=!enabled||busy||!verified;box.checked=enabled&&draft.values.includes(key);ui(label,'span',name);if(enabled){boxes.set(key,box);box.onchange=update;}else ui(label,'small','Owner only');return box;};
+    const asset=ui(grid,'div','','grant-module'),allLabel=ui(asset,'label','','grant-option grant-all'),allAsset=ui(allLabel,'input');allAsset.type='checkbox';allAsset.disabled=busy||!verified;ui(allLabel,'strong','Asset Management');
+    const tabs=ui(asset,'div','','grant-tabs');for(const [key,name] of assetTabs)option(tabs,'asset:'+key,name);
+    for(const name of ['Financials','Automation Center','Audit log','Sources & specifications'])option(tabs,'',name,false);
+    allAsset.onchange=()=>{for(const [key] of assetTabs)boxes.get('asset:'+key).checked=allAsset.checked;update();};
+    const other=ui(grid,'div','','grant-module');ui(other,'strong','Other modules');for(const [key,name] of moduleChoices)option(other,key,name);
+    for(const name of ['Shipment Tracker','KnowBe4','Contract Management','IT Operations Center','HR','Rock-It CRM','Admin Center','Todd Files'])option(other,'',name,false);
+    ui(other,'p','Additional modules remain locked until their data and actions can be safely delegated.','access-muted');
+    const foot=ui(panel,'div','','access-toolbar'),save=ui(foot,'button','Save permissions','primary');
+    save.onclick=()=>void saveGrants(person,draft.values,draft.original);
+    const reset=ui(foot,'button','Reset');reset.onclick=()=>{grantDrafts.delete(id);grantMessages.delete(id);renderDetail();};
+    if(grantMessages.has(id))ui(panel,'p',grantMessages.get(id),'access-status');
+    allAsset.checked=assetTabs.every(([k])=>boxes.get('asset:'+k).checked);allAsset.indeterminate=!allAsset.checked&&assetTabs.some(([k])=>boxes.get('asset:'+k).checked);
+    save.disabled=busy||!verified||!draft.values.length||JSON.stringify(draft.values)===JSON.stringify(draft.original);
+  }
   const eventsLabel={login:'Signed in',resume:'Existing session confirmed',logout:'Signed out',timeout:'Session timed out',legacy:'Earlier portal access'};
   function renderDetail(){
     const person=people().find(x=>fold(x.id)===selectedId);
@@ -220,6 +273,7 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     detail.replaceChildren();const head=ui(detail,'div','','access-title-row'),copy=ui(head,'div');
     ui(copy,'h2',person.name||person.email);ui(copy,'p',(person.email||'')+' · '+(person.owner?'Portal owner':'Asset operator'),'access-muted');
     const close=ui(head,'button','Close');close.onclick=()=>{selectedId='';render();};
+    renderPermissions(detail,person);
     const grid=ui(detail,'div','','activity-stats');
     const items=[['Recorded logins',known?counts.loginCount||0:'—'],['Recorded logouts',known?counts.logoutCount||0:'—'],['Recorded timeouts',known?counts.timeoutCount||0:'—'],['Last recorded login',formatTime(counts.lastLogin)],['Last recorded logout',formatTime(counts.lastLogout)],['Last confirmed activity',formatTime(counts.at)]];
     for(const [label,value] of items){const box=ui(grid,'div','','activity-stat');ui(box,'strong',String(value));ui(box,'span',label);}
@@ -239,7 +293,7 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     for(const label of ['Person','Role','Approval','Session','Last recorded login','History'])ui(hdr,'strong',label);
     for(const person of people()){
       const row=ui(results,'div','','access-row'+(fold(person.id)===selectedId?' selected':''));
-      const info=ui(row,'div','','access-person');ui(info,'strong',person.name||person.email||'Microsoft user');ui(info,'small',person.email||'Verified Microsoft identity');
+      const info=ui(row,'div','','access-person');const nameButton=ui(info,'button',person.name||person.email||'Microsoft user','access-name');nameButton.type='button';nameButton.onclick=()=>{selectedId=fold(person.id);if(!person.owner)grantOpen.add(selectedId);render();detail.scrollIntoView({behavior:'smooth',block:'nearest'});};ui(info,'small',person.email||'Verified Microsoft identity');
       ui(row,'span',person.owner?'Portal owner':'Asset operator','access-cell');
       const allowed=verified&&snapshot?.manifest?.has(fold(person.id));
       ui(row,'span',person.owner?'Protected':allowed?'Approved':'Not verified','access-badge'+(person.owner||allowed?'':' pending'));

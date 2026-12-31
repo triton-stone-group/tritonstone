@@ -1203,7 +1203,7 @@ function takeWarm(owner){
 export async function mountRoster(view, signal, {
   node,
   getToken,
-  getPersonalToken, getWorkbookWriteToken, account, userId, loadBranches, manageLocations, locationDocuments, assetOperator=false, initialQuery='',initialDetail='',exactTag=false,portalRoot,initialNavigation=null,onAssetNavigate,registerNavigation,loadRecentShipments,openRecentShipment
+  getPersonalToken, getWorkbookWriteToken, account, userId, loadBranches, manageLocations, locationDocuments, assetOperator=false, assetGrants, initialQuery='',initialDetail='',exactTag=false,portalRoot,initialNavigation=null,onAssetNavigate,registerNavigation,loadRecentShipments,openRecentShipment
 }) {
   const ui = node('section', '', 'mdl-roster night');
   const header = node('header', '', 'mdl-header');
@@ -1374,7 +1374,8 @@ export async function mountRoster(view, signal, {
   let section='Dashboard',scope=null,equipmentPath=null,selectedLocation='',pendingFilters=null,navGeneration=0,restoringNavigation=false;
   let startCategory=new URL(location.href).searchParams.get('category');
   const admin=fold(account)==='thumphrey@tritonstone.com';
-  const canReviewDelta=admin||(assetOperator&&fold(account)==='bbarnard@tritonstone.com');
+  const permissions=Array.isArray(assetGrants)?assetGrants:[];
+  const canReviewDelta=admin||(assetOperator&&permissions.includes('asset:delta'));
   let purchaseRows=null;
   const purchasesFrom=next=>{
     const primary=next.find(t=>t.name==='Purchase Costs')?.purchases;
@@ -1452,10 +1453,12 @@ export async function mountRoster(view, signal, {
   if(admin){sections.push('Financials');routes.push('financials','automation');sections.push('Automation Center')}
   if(admin){sections.push('Audit log');routes.push('audit');}
   if(canReviewDelta){sections.push('Delta');routes.push('delta');}
+  const allowedSection=i=>admin||(assetOperator&&permissions.includes('asset:'+routes[i]));
+  const firstAllowed=()=>routes.findIndex((_,i)=>allowedSection(i));
   const navButtons=sections.map((name,i)=>{
     const btn=node('button',name);
     btn.onclick=()=>go(i);
-    if(i!==5)nav.append(btn);return btn;
+    if(i!==5&&allowedSection(i))nav.append(btn);return btn;
   });
   function snapshotNavigation(){
     const i=Math.max(0,sections.indexOf(section));
@@ -1477,7 +1480,7 @@ export async function mountRoster(view, signal, {
       draw();header.scrollIntoView({block:'start'});
     }finally{restoringNavigation=false;}
   }
-  function go(i,save=true,subset=null,selectedEquipment=null,skipDraw=false){if(i===5&&!admin)i=0;
+  function go(i,save=true,subset=null,selectedEquipment=null,skipDraw=false){if(!allowedSection(i)||(i===5&&!admin)){i=firstAllowed();subset=null;selectedEquipment=null;}if(i<0)return;
     if(save)saveNavigation(false);navGeneration++;pendingFilters=null;selectedLocation='';
     if(demo)setDemo(false);
     demoButton.hidden=sections[i]!=='Lifecycle';
@@ -4571,7 +4574,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   if(!initialQuery&&!exactTag&&!startCategory)saveNavigation(false);
   registerNavigation?.({restore:restoreNavigation,refresh:()=>{saveNavigation(false);void load();}});
   await load();
-  if(!signal.aborted&&initialQuery){
+  if(!signal.aborted&&initialQuery&&allowedSection(4)){
     if(exactTag)go(4,false);
     search.value=initialQuery;draw();saveNavigation(false);
     if(['Equipment','Audit history','Assignment'].includes(initialDetail)){
