@@ -1270,7 +1270,7 @@ async function inventoryBranches(signal){
  return result.records.map(branchCardInfo);
 }
 async function refreshSharedLocationsMap(token,signal,view){
- try{const {publishLocationsMap}=await import(new URL('admin/user-access.mjs?v=access-console261231d',portalRoot));await publishLocationsMap(token,signal);}
+ try{const {publishLocationsMap}=await import(new URL('admin/user-access.mjs?v=permissions-layout261231g',portalRoot));await publishLocationsMap(token,signal);}
  catch(e){if(!signal.aborted){const warning=node('p','Branch saved, but the shared map could not be refreshed. Use Admin Center → User Access → Sync Locations map.','access-status');warning.setAttribute('role','status');view.prepend(warning);}}
 }
 async function manageLocations(view,signal,action,id,refreshLocations){
@@ -2130,7 +2130,7 @@ function renderDashboard(view) {
     const key=add(training,'div','','ops-key');
     for(const [name,n,color] of parts)if(n||name!=='Unknown'){const label=add(key,'span');add(label,'i').style.backgroundColor=color;add(label,'span',name+' '+n)}
   },failed(training,trainingStat));
-  track(after(350,()=>import(new URL('devices/roster.mjs?v=stock-finder261231f',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
+  track(after(350,()=>import(new URL('devices/roster.mjs?v=stock-scroll261231g',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
     fleet.replaceChildren();deviceStat(data.total,'MDL · '+data.locations+' inventory labels');
     const top=data.families;
     for(const [name,n] of top){
@@ -3701,7 +3701,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount;
     const isCurrent=()=>!signal.aborted&&current==='User Access'&&microsoftAccount===account&&portalAccessMode==='owner'&&!impersonator&&foldAccessOwner(account);
     const getDirectoryToken=async()=>{if(!isCurrent()||!await approvedAccount(account))throw Error('Owner access required.');const request={scopes:['User.ReadBasic.All'],account};let result;try{result=await microsoft.acquireTokenSilent(request)}catch(e){if(e.name!=='InteractionRequiredAuthError')throw e;result=await microsoft.acquireTokenPopup(request)}if(!isCurrent()||result.account?.homeAccountId!==account.homeAccountId)throw Error('Choose the same Triton owner account.');return result.accessToken;};
-    import(new URL('admin/user-access.mjs?v=access-console261231d',portalRoot)).then(({mountUserAccess})=>{if(isCurrent())return mountUserAccess(view,{account,signal,isCurrent,getReadToken:()=>operationsToken(false,false),getWriteToken:()=>operationsToken(true,true),getDirectoryToken,getActivity:async signal=>(await portalAuditReady).readPortalActivity(signal),startImpersonator:details=>beginImpersonator(details,isCurrent)});}).catch(()=>{if(isCurrent())view.append(node('p','User Access could not load. Refresh the portal to retry.'));});
+    import(new URL('admin/user-access.mjs?v=permissions-layout261231g',portalRoot)).then(({mountUserAccess})=>{if(isCurrent())return mountUserAccess(view,{account,signal,isCurrent,getReadToken:()=>operationsToken(false,false),getWriteToken:()=>operationsToken(true,true),getDirectoryToken,getActivity:async signal=>(await portalAuditReady).readPortalActivity(signal),startImpersonator:details=>beginImpersonator(details,isCurrent)});}).catch(()=>{if(isCurrent())view.append(node('p','User Access could not load. Refresh the portal to retry.'));});
   }
   else if(current==='Admin Center') {
     const auditPage=new URLSearchParams(location.search).get('section')==='audit';
@@ -3731,7 +3731,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount,key=current;
     const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('operations/workspace.css?v=alerts261223',portalRoot).href;view.append(stylesheet);
     const scopedRead=async(name,signal,file)=>{const token=await operationsToken(false,false);signal.throwIfAborted();const r=await readOperations(name,token,signal,file);if(!r.etag&&!r.notCreated)throw Error('Source unavailable');return r.records;};
-    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=stock-finder261231f',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
+    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=stock-scroll261231g',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
     const getDirectoryToken=async interactive=>{
       if(account!==microsoftAccount||!await approvedAccount(account))throw Error('Owner account required');
       const request={scopes:['User.ReadBasic.All'],account};
@@ -3825,7 +3825,7 @@ function render() {
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=stock-finder261231f', portalRoot))
+    import(new URL('devices/roster.mjs?v=stock-scroll261231g', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
         let term=portalQueryFor('Device Inventory');
@@ -5071,7 +5071,7 @@ async function runPortalSearch(term){
  }
  async function searchAssets(){
   try{
-   const {searchFleet}=await import(new URL('devices/roster.mjs?v=stock-finder261231f',portalRoot));
+   const {searchFleet}=await import(new URL('devices/roster.mjs?v=stock-scroll261231g',portalRoot));
    const result=await searchFleet({...previewIdentity(),getToken:getSharePointToken},term,signal);
    if(!active())return;
    if(result.total>result.matches.length)limited=true;
@@ -5276,7 +5276,7 @@ async function verifyViewer(account,result,reportFailure=false){
     if(!account||account.tenantId?.toLowerCase()!==oneDriveConfig.tenantId.toLowerCase())return false;
     const auth=result?.scopes?.some(s=>['sites.read.all','files.read.all'].includes(s.toLowerCase()))?result:await microsoft.acquireTokenSilent({scopes:['Files.Read.All'],account});
     if(!auth?.accessToken||auth.account?.homeAccountId!==account.homeAccountId)return false;
-    const [{resolveViewerAccess},policy]=await Promise.all([import(new URL('admin/user-access.mjs?v=access-console261231d',portalRoot)),import(new URL('admin/permissions.mjs?v=locations261231c',portalRoot))]);
+    const [{resolveViewerAccess},policy]=await Promise.all([import(new URL('admin/user-access.mjs?v=permissions-layout261231g',portalRoot)),import(new URL('admin/permissions.mjs?v=locations261231c',portalRoot))]);
     portalPermissionPolicy=policy;
     const decision=await resolveViewerAccess(account,auth.accessToken,undefined,{details:true});
     if(!decision||!Array.isArray(decision.grants)||!decision.grants.length)return false;

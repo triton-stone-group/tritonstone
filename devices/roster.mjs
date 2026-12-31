@@ -2257,6 +2257,20 @@ export async function mountRoster(view, signal, {
   .night .inventory-availability-dialog .branch-info-button{min-height:44px;padding:10px 14px;text-align:left}
   .mdl-roster dialog.stock-finder{width:min(1050px,95vw);max-width:1050px}
   .mdl-roster .stock-finder-body{display:grid;gap:17px;background:#f6f9fd;color:#18334e}
+
+  /* The inventory dialog has exactly one vertical scroll container. Its sections must
+     retain their intrinsic height instead of shrinking and clipping table rows. */
+  #view .mdl-roster dialog.stock-finder[open]{display:flex;flex-direction:column;box-sizing:border-box;width:min(1050px,calc(100vw - 24px));max-width:calc(100vw - 24px);height:min(860px,calc(100dvh - 24px));max-height:calc(100dvh - 24px);max-block-size:calc(100dvh - 24px);padding:0;overflow:hidden}
+  #view .mdl-roster dialog.stock-finder>.mdl-detail-heading{flex:0 0 auto;position:relative}
+  #view .mdl-roster dialog.stock-finder>.stock-finder-body{display:flex;flex:1 1 0;flex-direction:column;min-height:0;height:auto;max-height:none;min-width:0;overflow-x:hidden;overflow-y:scroll;scrollbar-gutter:stable;overscroll-behavior-y:contain;scroll-padding-bottom:24px;-webkit-overflow-scrolling:touch;gap:14px;padding:18px 24px 26px;box-sizing:border-box}
+  #view .mdl-roster dialog.stock-finder>.stock-finder-body>*{flex:0 0 auto;min-width:0}
+  #view .mdl-roster dialog.stock-finder .stock-local:empty,#view .mdl-roster dialog.stock-finder .stock-devices:empty{display:none}
+  #view .mdl-roster dialog.stock-finder .stock-transfer,#view .mdl-roster dialog.stock-finder .stock-devices{height:auto;max-height:none;overflow:visible}
+  #view .mdl-roster dialog.stock-finder .stock-table-scroll{height:auto;max-height:none;overflow-x:auto;overflow-y:visible}
+  #view .mdl-roster dialog.stock-finder .stock-table{min-width:570px;height:auto}
+  #view .mdl-roster dialog.stock-finder .stock-finder-body:focus-visible{outline:2px solid #699be0;outline-offset:-3px}
+  @media(max-width:600px){#view .mdl-roster dialog.stock-finder[open]{width:calc(100vw - 16px);max-width:calc(100vw - 16px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px);max-block-size:calc(100dvh - 16px)}#view .mdl-roster dialog.stock-finder>.stock-finder-body{padding:12px 12px 20px;gap:12px}}
+
   .mdl-roster .stock-finder-filters{display:grid;grid-template-columns:1.5fr 1fr;gap:14px}
   .mdl-roster .stock-finder-filters label{display:grid;gap:6px;font-size:13px;font-weight:700;color:#2b4965}
   .mdl-roster .stock-finder-filters select{min-height:43px;width:100%;background:#fff;border:1px solid #bdcde0;border-radius:6px;color:#173653;padding:8px 10px}
@@ -2919,7 +2933,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const heading=node('div','','mdl-detail-heading');
     const close=node('button','Close');close.onclick=()=>dialog.close();
     heading.append(node('h2','Available inventory'),close);
-    const body=node('div','','mdl-detail-body stock-finder-body');
+    const body=node('div','','mdl-detail-body stock-finder-body');body.tabIndex=0;body.setAttribute('role','region');body.setAttribute('aria-label','Scrollable available inventory results');
     const add=(p,t,v='',c='')=>{const el=node(t,v,c);p.append(el);return el;};
     const byId=new Map();
     const groupRecord=(asset)=>{
@@ -3011,7 +3025,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       if(selected&&inspect===selected)body.insertBefore(devices,transfer);else body.append(devices);
       showDevices(inspect);
     }
-    destination.onchange=()=>{inspected='';render();};category.onchange=()=>{inspected='';render();};
+    destination.onchange=()=>{inspected='';render();body.scrollTop=0;};category.onchange=()=>{inspected='';render();body.scrollTop=0;};
     if(loading)add(body,'small','Inventory is refreshing; reopen this view after the refresh for the latest counts.','stock-subtle');
     render();
     dialog.append(heading,body);dialog.setAttribute('aria-label','Available inventory');

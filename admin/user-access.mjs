@@ -277,7 +277,7 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
   .access-workspace .activity-entry:last-child{border-bottom:0}
   .access-workspace .activity-entry time{font-size:13px;color:#3d5773}
   .access-workspace select{background:white;color:#183758;border:1px solid #b7c9de;border-radius:6px;padding:8px 10px;font-size:13px}
-  .access-workspace input{background:white;color:#142e4d;border:1px solid #a5bbd4;border-radius:9px;padding:10px 12px;font-size:15px;min-width:0;width:100%}
+  .access-workspace input:not([type=checkbox]):not([type=radio]){background:white;color:#142e4d;border:1px solid #a5bbd4;border-radius:9px;padding:10px 12px;font-size:15px;min-width:0;width:100%}
   .access-workspace .access-field{display:grid;gap:6px;flex:1 1 260px}.access-field label{font-size:14px;font-weight:700}
   .access-workspace .access-form-row{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}.access-workspace .access-toolbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
   .access-workspace .access-status{font-size:14px;line-height:1.5;color:#244660;white-space:pre-wrap}.access-workspace .access-status.error{color:#962e35!important}
@@ -348,6 +348,28 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
   .access-workspace .grant-panel{border-radius:5px;margin:0;background:#fff}
   .access-workspace .grant-module{border-radius:4px}
   .access-workspace .grant-option input{min-height:0}
+
+  /* Permission controls are intentionally excluded from the full-width text-input styles. */
+  #view .access-workspace .grant-panel{min-width:0;max-width:100%;box-sizing:border-box;padding:14px 16px}
+  #view .access-workspace .grant-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));align-items:start;gap:12px;margin:12px 0;min-width:0;max-width:100%}
+  #view .access-workspace .grant-module{min-width:0;max-width:100%;padding:10px 12px;box-sizing:border-box;background:#fff;border:1px solid #d2deeb;border-radius:7px}
+  #view .access-workspace .grant-option{box-sizing:border-box;display:grid;grid-template-columns:20px minmax(0,1fr);align-items:center;gap:3px 10px;min-height:36px;min-width:0;max-width:100%;width:100%;padding:5px 6px;margin:0;color:#1c3a56;font-size:14px;line-height:1.35;cursor:pointer;border-radius:4px;text-align:left}
+  #view .access-workspace .grant-option:has(input:checked){background:#eef5fc}
+  #view .access-workspace .grant-option:hover{background:#e8f0fa}
+  #view .access-workspace .grant-option input[type=checkbox]{appearance:auto;box-sizing:border-box;display:block;grid-column:1;grid-row:1;width:18px!important;min-width:18px!important;max-width:18px!important;height:18px!important;min-height:18px!important;max-height:18px!important;flex:none;justify-self:start;align-self:center;margin:0!important;padding:0!important;border:0;border-radius:2px;accent-color:#2762a8;color-scheme:light;cursor:pointer}
+  #view .access-workspace .grant-option>span,#view .access-workspace .grant-option>strong{grid-column:2;min-width:0;max-width:100%;display:block;white-space:normal;overflow-wrap:anywhere;text-align:left}
+  #view .access-workspace .grant-option>small{grid-column:2;align-self:start;justify-self:start;display:block;margin:0;min-width:0;max-width:100%;white-space:normal;color:#536e85;font-size:11px;line-height:1.3}
+  #view .access-workspace .grant-tabs{display:grid;gap:3px;padding:4px 0 0;min-width:0}
+  #view .access-workspace .grant-all{grid-template-columns:20px minmax(0,1fr) auto;padding:7px 6px 10px;border-bottom:1px solid #d6e2f0;border-radius:0;margin-bottom:4px;min-height:42px;font-weight:700}
+  #view .access-workspace .grant-all>small{grid-column:3;grid-row:1;align-self:center;justify-self:end;font-size:11px;padding:3px 6px;border:1px solid #ccdcec;border-radius:4px;color:#345672;background:#f4f8fc;white-space:nowrap;font-variant-numeric:tabular-nums}
+  #view .access-workspace .grant-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:9px;padding:10px 12px;margin:12px 0 0;border:1px solid #d5e1ed;border-radius:5px;background:#f5f8fc}
+  #view .access-workspace .grant-toolbar .grant-summary-count{font-weight:650;font-size:13px;color:#244d77}
+  #view .access-workspace .grant-toolbar-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  #view .access-workspace .grant-module.grant-protected{background:#f5f8fc;color:#405972}
+  #view .access-workspace .grant-protected h3{font-size:13px;font-weight:700;margin:7px 0 2px}
+  #view .access-workspace .grant-protected p{font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+  @media(max-width:650px){#view .access-workspace .grant-panel{padding:10px}#view .access-workspace .grant-grid{grid-template-columns:minmax(0,1fr)}#view .access-workspace .grant-toolbar{padding:9px}#view .access-workspace .grant-option{min-height:42px}}
+
   .access-workspace .access-no-results{padding:22px;color:#58718a;font-size:.86rem}
   @media(max-width:850px){.access-workspace .access-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.access-workspace .access-stat{padding:15px;min-height:86px}.access-workspace .access-stat:nth-child(2){border-right:0}.access-workspace .access-stat:nth-child(-n+2){border-bottom:1px solid #4a6281}.access-workspace .access-roster-heading,.access-workspace .access-roster-controls,.access-workspace .access-roster-status,.access-workspace .access-admin-note{padding-inline:12px}.access-workspace .access-stat strong{font-size:26px}}
   `;
@@ -442,21 +464,23 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     panel.ontoggle=()=>{if(panel.open)grantOpen.add(id);else grantOpen.delete(id);};
     ui(panel,'summary','Portal permissions');ui(panel,'p','Choose a whole section or individual tabs. Read-only business views use each employee’s Microsoft permissions. The portal never grants access to an entire OneDrive or mailbox.','access-muted');
     const draft=grantDrafts.get(id)||{original:stored,values:[...stored]},grid=ui(panel,'div','','grant-grid'),boxes=new Map(),groups=[];
-    const update=()=>{draft.values=availableGrants.filter(k=>boxes.get(k)?.checked);grantDrafts.set(id,draft);for(const {all,keys} of groups){all.checked=keys.every(k=>boxes.get(k).checked);all.indeterminate=!all.checked&&keys.some(k=>boxes.get(k).checked);}save.disabled=busy||!verified||!draft.values.length||JSON.stringify(draft.values)===JSON.stringify(draft.original);};
+    const refreshSelection=()=>{for(const {all,keys,counter} of groups){const checked=keys.filter(k=>boxes.get(k).checked).length;all.checked=checked===keys.length;all.indeterminate=checked>0&&checked!==keys.length;counter.textContent=checked+' / '+keys.length;}selectionCount.textContent=draft.values.length+' of '+availableGrants.length+' permissions selected';save.disabled=busy||!verified||!draft.values.length||JSON.stringify(draft.values)===JSON.stringify(draft.original);};
+    const update=()=>{draft.values=availableGrants.filter(k=>boxes.get(k)?.checked);grantDrafts.set(id,draft);refreshSelection();};
     const option=(host,key,name)=>{const label=ui(host,'label','','grant-option'),box=ui(label,'input');box.type='checkbox';box.disabled=busy||!verified;box.checked=draft.values.includes(key);ui(label,'span',name);if(Object.hasOwn(sharedFiles,key))ui(label,'small','Named file read');boxes.set(key,box);box.onchange=update;};
     for(const [title,choices] of groupDefinitions){
-      const group=ui(grid,'div','','grant-module'),allLabel=ui(group,'label','','grant-option grant-all'),all=ui(allLabel,'input');all.type='checkbox';all.disabled=busy||!verified;ui(allLabel,'strong',title);
-      const keys=choices.map(([key])=>key);groups.push({all,keys});
+      const group=ui(grid,'div','','grant-module'),allLabel=ui(group,'label','','grant-option grant-all'),all=ui(allLabel,'input');all.type='checkbox';all.disabled=busy||!verified;ui(allLabel,'strong',title);all.setAttribute('aria-label','Select all '+title+' permissions');const counter=ui(allLabel,'small','');
+      const keys=choices.map(([key])=>key);groups.push({all,keys,counter});
       const list=ui(group,'div','','grant-tabs');for(const [key,label] of choices)option(list,key,label);
       all.onchange=()=>{for(const key of keys)boxes.get(key).checked=all.checked;update();};
     }
-    const locked=ui(grid,'div','','grant-module');ui(locked,'strong','Protected owner functions');for(const [title,description] of protectedViews){ui(locked,'h3',title);ui(locked,'p',description,'access-muted');}
-    const foot=ui(panel,'div','','access-toolbar'),save=ui(foot,'button','Save permissions','primary');
+    const locked=ui(grid,'div','','grant-module grant-protected');ui(locked,'strong','Protected owner functions');for(const [title,description] of protectedViews){ui(locked,'h3',title);ui(locked,'p',description,'access-muted');}
+    const foot=ui(panel,'div','','grant-toolbar'),selectionCount=ui(foot,'span','','grant-summary-count');selectionCount.setAttribute('aria-live','polite');
+    const actions=ui(foot,'div','','grant-toolbar-actions'),reset=ui(actions,'button','Reset'),save=ui(actions,'button','Save permissions','primary');
+    panel.insertBefore(foot,grid);
     save.onclick=()=>void saveGrants(person,draft.values,draft.original);
-    const reset=ui(foot,'button','Reset');reset.onclick=()=>{grantDrafts.delete(id);grantMessages.delete(id);renderDetail();};
+    reset.onclick=()=>{grantDrafts.delete(id);grantMessages.delete(id);renderDetail();};
     if(grantMessages.has(id))ui(panel,'p',grantMessages.get(id),'access-status');
-    for(const {all,keys} of groups){all.checked=keys.every(k=>boxes.get(k).checked);all.indeterminate=!all.checked&&keys.some(k=>boxes.get(k).checked);}
-    save.disabled=busy||!verified||!draft.values.length||JSON.stringify(draft.values)===JSON.stringify(draft.original);
+    refreshSelection();
   }
   let previewPending=false;
   async function viewAsEmployee(person,diagnosticsOnly=false){
