@@ -58,12 +58,14 @@ export function deviceViewer(product, model, documentation) {
     hint.textContent='Drag to change view';
     viewer.append(hint);
   }
-  const specs=document.createElement('a');
-  specs.href=documentation||product.source;
-  specs.target='_blank';
-  specs.rel='noopener noreferrer';
-  specs.textContent='Product specs & support';
-  viewer.append(specs);
+  if(documentation?.url){
+    const specs=document.createElement('a');
+    specs.href=documentation.url;
+    specs.target='_blank';
+    specs.rel='noopener noreferrer';
+    specs.textContent='Manufacturer documentation · '+documentation.name;
+    viewer.append(specs);
+  }
   if(product.reference||/colors\./i.test(product.image)){const note=document.createElement('small');note.textContent=product.identifierReference?'Photo follows recorded model number; entered name differs':product.chassis?'Chassis example · exact form factor not recorded':product.family?'Family example · exact model not recorded':'Model reference photo · actual unit may vary';viewer.append(note);}
   show(0);
   return viewer;
