@@ -1353,9 +1353,11 @@ export async function mountRoster(view, signal, {
   manager.ontoggle=()=>{if(manager.open&&!docsLoaded&&locationDocuments){docsLoaded=true;void locationDocuments(locationFiles)}};
   const equipmentViews=node('div','','equipment-view-switch');equipmentViews.setAttribute('role','group');equipmentViews.setAttribute('aria-label','Equipment view');
   const browseModels=node('button','Browse models'),allDevices=node('button','All devices');
-  for(const b of [browseModels,allDevices])b.type='button';
+  const retiredDevices=node('button','Retired & disposed');
+  retiredDevices.onclick=()=>go(4,true,{title:'Retired & disposed',historical:true,items:new Set(),showAll:true});
+  for(const b of [browseModels,allDevices,retiredDevices])b.type='button';
   browseModels.onclick=()=>go(1);allDevices.onclick=()=>go(4);
-  equipmentViews.append(browseModels,allDevices);
+  equipmentViews.append(browseModels,allDevices,retiredDevices);
   const advanced=node('details','','advanced-filter');
   advanced.append(node('summary','Filters and sorting'),controls);
   ui.append(header,stickyControls,equipmentViews,advanced,status,manager,overview,explorer,sources);
@@ -2661,9 +2663,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   .night .fleet .fleet-dashboard-grid .fleet-pie-detail{grid-template-columns:minmax(0,1fr);gap:2px}
   .night .fleet .fleet-dashboard-grid .fleet-pie-detail button.fleet-pie-detail-item{min-height:18px;height:18px;padding:0 3px;font-size:10px}
 }
-#view .mdl-roster .equipment-view-switch{display:flex;align-items:center;gap:6px;width:max-content;max-width:100%;padding:4px;border:1px solid #476084;border-radius:7px;background:#142a46}
+#view .mdl-roster .equipment-view-switch{display:flex;flex-wrap:wrap;box-sizing:border-box;align-items:center;gap:6px;width:max-content;max-width:100%;padding:4px;border:1px solid #476084;border-radius:7px;background:#142a46}
 #view .mdl-roster .equipment-view-switch[hidden]{display:none!important}
-#view .mdl-roster .equipment-view-switch button{min-height:35px;min-width:116px;padding:7px 15px;background:transparent;color:#d6e3f5;border:1px solid transparent;border-radius:4px;font-weight:650;font-size:13px;white-space:nowrap;box-shadow:none}
+#view .mdl-roster .equipment-view-switch button{flex:1 1 auto;min-height:35px;min-width:0;padding:7px 15px;background:transparent;color:#d6e3f5;border:1px solid transparent;border-radius:4px;font-weight:650;font-size:13px;white-space:nowrap;box-shadow:none}
 #view .mdl-roster .equipment-view-switch button[aria-pressed=true]{color:#fff;background:#31588d;border-color:#6d91bd}
 #view .mdl-roster .equipment-view-switch button:hover{background:#28496f}
 #view .mdl-roster .advanced-filter:not([hidden]){margin:0}
@@ -3783,7 +3785,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     availableButton.setAttribute('aria-label',demo?'Available inventory disabled in demo':loading&&!records.length&&!cachedSummary?'Available inventory loading':'Available inventory · '+stock+' available devices');
     availableButton.dataset.inStock=String(stock>0);
     equipmentViews.hidden=section!=='Equipment'||demo;
-    browseModels.setAttribute('aria-pressed',String(mode!=='assets'));allDevices.setAttribute('aria-pressed',String(mode==='assets'));
+    browseModels.setAttribute('aria-pressed',String(mode!=='assets'));allDevices.setAttribute('aria-pressed',String(mode==='assets'&&!scope?.historical));
+    retiredDevices.setAttribute('aria-pressed',String(!!scope?.historical));
     advanced.hidden=mode!=='assets'||demo;
     const activeFilters=Object.entries(selectors).filter(([k,input])=>k!=='sort'&&input.value).length;
     advanced.firstChild.textContent='Filters and sorting'+(activeFilters?' · '+activeFilters+' active':'');
@@ -3791,7 +3794,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(canReviewDelta&&section==='Delta'){overview.hidden=false;explorer.hidden=controls.hidden=manager.hidden=sources.hidden=true;search.hidden=true;availableButton.hidden=true;status.textContent='';dashboard();return;}
     const searching=!!search.value.trim(),scoped=section==='Equipment'&&!!equipmentPath,results=searching||mode==='assets'||(scoped&&!!equipmentPath.model);
     overview.hidden=(!scoped&&searching)||mode!=='overview';
-    search.placeholder=scoped?'Search within selected equipment…':'Search IT assets…';
+    search.placeholder=scope?.historical?'Search retired and disposed devices…':scoped?'Search within selected equipment…':'Search IT assets…';
     availableButton.hidden=scoped;
     quickAccess.classList.toggle('equipment-scoped-search',scoped);
     sources.hidden=searching||mode!=='sources';
@@ -3803,12 +3806,17 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const match=filters();
     const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     const warrantyMatches=r=>{if(!match.warranty)return true;const end=coverage(r)?.end;return match.warranty===(end?(end<today?'expired':'active'):'unknown');};
-    const visible=filterAssets((scoped?equipmentScope():scope&&!searching?records.filter(r=>scope.items.has(rowId(r))):!searching&&section==='Equipment'?records.filter(inActiveInventory):records).filter(r=>
+    // Resolve lifecycle at draw time so refreshed and edited records move between views.
+    const candidates=scope?.historical?records.filter(r=>!inActiveInventory(r))
+      :scoped?equipmentScope()
+      :scope&&!searching?records.filter(r=>scope.items.has(rowId(r)))
+      :!searching&&section==='Equipment'?records.filter(inActiveInventory):records;
+    const visible=filterAssets(candidates.filter(r=>
       (!match.category||r.category===match.category)&&(!match.modelGroup||r.modelGroup===match.modelGroup)&&warrantyMatches(r)),match);
     if(visible.length&&limit>visible.length)limit=Math.ceil(visible.length/8)*8;
     const showAll=searching||!!scope?.showAll;
     const page=assetResultWindow(visible,limit,showAll);
-    status.textContent=results?(scope&&!searching?scope.title+' · ':'')+visible.length+' matching assets'+(match.warranty&&hardwarePending?' · Warranty data is still loading':''):'';
+    status.textContent=results?(scope&&(scope.historical||!searching)?scope.title+' · ':'')+visible.length+' matching assets'+(match.warranty&&hardwarePending?' · Warranty data is still loading':''):'';
     if(loading&&!records.length){
       status.textContent=searching?'Search ready. Matches will appear as inventory arrives.':'';
       if(section==='Dashboard'&&!overview.hidden){dashboard();return}
@@ -4689,7 +4697,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     }
   }
   refresh.onclick = () => {saveNavigation(false);void load();};
-  clear.onclick = () => {scope=null;
+  clear.onclick = () => {if(!scope?.historical)scope=null;
     search.value = '';
     for (const [key, input] of Object.entries(selectors)) input.value = key === 'sort' ? 'title' : '';
     limit = 8;
