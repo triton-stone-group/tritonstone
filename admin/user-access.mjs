@@ -1,4 +1,4 @@
-import {groupDefinitions,protectedViews,sharedFiles,availableGrants,defaultGrants,normalizeGrants} from './permissions.mjs?v=locations261231c';
+import {groupDefinitions,protectedViews,sharedFiles,availableGrants,defaultGrants,normalizeGrants} from './permissions.mjs?v=equipment-unified261231j';
 const GRAPH='https://graph.microsoft.com/v1.0';
 const TENANT='55bb229b-0a24-496b-bc7d-cf904d95086a';
 const OWNER='thumphrey@tritonstone.com';
@@ -509,7 +509,7 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
         }catch(e){check();sourceStatus[key]='Could not verify Microsoft file sharing. The employee’s actual data access remains unconfirmed.';}
       }
       if(!diagnosticsOnly){if(typeof startImpersonator!=='function')throw Error('Impersonator unavailable; refresh the portal.');await startImpersonator({person:target,grants,sources});return;}
-      const {openEmployeePreview}=await import('./employee-preview.mjs?v=locations261231c');check();
+      const {openEmployeePreview}=await import('./employee-preview.mjs?v=equipment-unified261231j');check();
       openEmployeePreview({person:target,grants,sourceStatus,checkedAt:new Date(),signal,isCurrent});
     }catch(e){if(!signal.aborted&&isCurrent())setStatus(e.message||'Employee permission preview unavailable.',true);}
     finally{previewPending=false;if(!signal.aborted&&isCurrent())renderDetail();}
