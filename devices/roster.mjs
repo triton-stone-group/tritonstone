@@ -10,6 +10,7 @@ import {extractRows} from '../knowbe4/report.mjs?v=4';
 import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=applepairs1';
 import {showProductPhoto} from './product-photo-render.mjs?v=applepairs1';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
+import {renderDeviceConfiguration} from './device-configuration.mjs?v=universal261231';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
 import {
   mergeAssets,
@@ -3587,7 +3588,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const inputs=new Map(),panes=new Map();
     const eligibleEmployees = new Set();
     let stockPanel=null;
-    const labels=['Equipment','Audit history','Assignment','Warranty & lifecycle',...(admin&&!demo?['Financials']:[]),...(record.manufacturer==='Dell'?['Dell configuration']:[])];
+    const labels=['Equipment','Audit history','Assignment','Warranty & lifecycle',...(admin&&!demo?['Financials']:[]),'Device configuration'];
     const buttons=labels.map((name,i)=>{
       const tab=node('button',name),panel=node('div','','asset-pane');
       tab.type='button';tab.id='asset-tab-'+i;panel.id='asset-panel-'+i;
@@ -3713,7 +3714,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const reasonField=node('label','Reason / note','asset-reason');const reason=node('textarea');reason.rows=3;reason.maxLength=2000;reason.placeholder='Explain why this asset is changing, or add a standalone note.';reasonField.append(reason);reasonField.hidden=true;
     actions.append(reasonField,message,edit,save);
     form.append(panes.get('Assignment'),panes.get('Equipment'),panes.get('Warranty & lifecycle'));
-    if(panes.has('Dell configuration'))form.append(panes.get('Dell configuration'));
+    form.append(panes.get('Device configuration'));
     if(panes.has('Financials')){
       const pane=panes.get('Financials');form.append(pane);finance(pane,{detail:record});
     }
@@ -3724,7 +3725,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const refreshHistory=()=>{historyHost.replaceChildren();renderDeviceHistory(historyHost,record,assetEvents,{node,privateHistory:historyNotice});};
     refreshOpenHistory=refreshHistory;refreshHistory();
     form.append(actions);
-    select(panes.has(startTab)?startTab:'Equipment');
+    select(startTab==='Dell configuration'?'Device configuration':panes.has(startTab)?startTab:'Equipment');
     edit.disabled=preview||loading||!ready||!record.key;
     message.textContent=preview||loading?'Read-only during refresh. Reopen after the update to edit.':!record.key?'A unique identifier is required for editing.':!ready?'Shared editing unavailable. Refresh inventory to retry.':admin?'Web administrator access':'You can edit the employee and location.';
     edit.onclick=async()=>{
@@ -3787,13 +3788,15 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     };
     const w=coverage(record),est=estimate(record);
     const life=panes.get('Warranty & lifecycle');
+    const configuration=panes.get('Device configuration');
+    renderDeviceConfiguration(configuration,record,fromDell(record),node,detailsGroup,dellTag(record)?factory[compact(record.serial)]:null);
     if(record.manufacturer==='Dell'){
       const plaque=node('button','','service-plaque');
       plaque.type='button';
       plaque.append(node('small','DELL  /  SERVICE TAG'),node('strong',dellTag(record)?record.serial.toUpperCase():'Check identifier'),node('span','View configuration'));
       panes.get('Equipment').append(plaque);
-      plaque.onclick=()=>{select('Dell configuration');buttons[labels.indexOf('Dell configuration')].focus()};
-      const content=panes.get('Dell configuration');
+      plaque.onclick=()=>{select('Device configuration');buttons[labels.indexOf('Device configuration')].focus()};
+      const content=node('details');content.append(node('summary','Advanced Dell factory records & support'));configuration.append(content);
       if(!dellTag(record))content.append(node('p','A seven-character Dell service tag is required.'));
       else{
         const spec=factory[compact(record.serial)];
