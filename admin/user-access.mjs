@@ -336,6 +336,34 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     for(const {all,keys} of groups){all.checked=keys.every(k=>boxes.get(k).checked);all.indeterminate=!all.checked&&keys.some(k=>boxes.get(k).checked);}
     save.disabled=busy||!verified||!draft.values.length||JSON.stringify(draft.values)===JSON.stringify(draft.original);
   }
+  let previewPending=false;
+  async function viewAsEmployee(person){
+    if(previewPending||!verified||person.owner)return;
+    previewPending=true;renderDetail();
+    const id=fold(person.id);
+    try{
+      check();const token=await getReadToken(false);check();
+      const fresh=await readAccess(token,signal);check();
+      const target=fresh.viewers.find(v=>fold(v.id)===id);
+      if(!target||!fresh.manifest?.has(id))throw Error('The employee no longer has verified portal access. Refresh the roster.');
+      const grants=normalizeGrants(fresh.manifest.grants?.get(id)||defaultGrants(target.email));
+      const entries=fresh.manifest.shares?.get(id)||{},sourceStatus={};
+      for(const key of grants.filter(k=>Object.hasOwn(sharedFiles,k))){
+        try{
+          const item=await sourceItem(key,token,signal);
+          const named=(await pages(ownItem(item.id)+'/permissions',token,signal)).find(p=>sourcePermission(p,id));
+          check();
+          sourceStatus[key]=named&&entries[key]?.itemId===item.id&&entries[key]?.permissionId===named.id
+            ?'Named read-only file grant and saved source reference verified.'
+            :named?'Named read-only grant exists, but the saved source reference is missing or different. Review and save permissions.'
+            :'No exact named read-only file grant was confirmed. Review file sharing.';
+        }catch(e){check();sourceStatus[key]='Could not verify Microsoft file sharing. The employee’s actual data access remains unconfirmed.';}
+      }
+      const {openEmployeePreview}=await import('./employee-preview.mjs?v=viewas261231a');check();
+      openEmployeePreview({person:target,grants,sourceStatus,checkedAt:new Date(),signal,isCurrent});
+    }catch(e){if(!signal.aborted&&isCurrent())setStatus(e.message||'Employee permission preview unavailable.',true);}
+    finally{previewPending=false;if(!signal.aborted&&isCurrent())renderDetail();}
+  }
   const eventsLabel={login:'Signed in',resume:'Existing session confirmed',logout:'Signed out',timeout:'Session timed out',legacy:'Earlier portal access'};
   function renderDetail(){
     const person=people().find(x=>fold(x.id)===selectedId);
@@ -343,7 +371,14 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     const actual=profile(person),known=activityState==='ready'||!!activity,counts=actual||{};
     detail.replaceChildren();const head=ui(detail,'div','','access-title-row'),copy=ui(head,'div');
     ui(copy,'h2',person.name||person.email);ui(copy,'p',(person.email||'')+' · '+(person.owner?'Portal owner':'Portal employee'),'access-muted');
-    const close=ui(head,'button','Close');close.onclick=()=>{selectedId='';render();};
+    const profileActions=ui(head,'div','','access-toolbar');
+    if(!person.owner){
+      const preview=ui(profileActions,'button',previewPending?'Checking permissions…':'View as employee','primary');
+      preview.type='button';preview.disabled=previewPending||!verified||!snapshot?.manifest?.has(fold(person.id));
+      preview.title='Preview this employee’s saved navigation and check permissions without signing in as them.';
+      preview.onclick=()=>void viewAsEmployee(person);
+    }
+    const close=ui(profileActions,'button','Close');close.onclick=()=>{selectedId='';render();};
     renderPermissions(detail,person);
     const grid=ui(detail,'div','','activity-stats');
     const items=[['Recorded logins',known?counts.loginCount||0:'—'],['Recorded logouts',known?counts.logoutCount||0:'—'],['Recorded timeouts',known?counts.timeoutCount||0:'—'],['Last recorded login',formatTime(counts.lastLogin)],['Last recorded logout',formatTime(counts.lastLogout)],['Last confirmed activity',formatTime(counts.at)]];

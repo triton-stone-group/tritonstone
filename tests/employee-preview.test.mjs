@@ -1,0 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {previewModel} from '../admin/employee-preview.mjs';
+import {defaultGrants,grantedRoutes,availableGrants} from '../admin/permissions.mjs';
+test('employee preview uses saved permissions, excludes owner-only actions',()=>{const grants=['asset:equipment','asset:delta','employee:new'];const p=previewModel(grants);assert.deepEqual(p.routes,grantedRoutes(grants));assert.deepEqual(p.modules.filter(m=>m.allowed).map(m=>m.route),['Employee Onboarding & Offboarding','Asset Management']);const asset=p.modules.find(x=>x.route==='Asset Management');assert.deepEqual(asset.tabs.filter(x=>x.allowed).map(x=>x.label),['Equipment','Delta']);assert.ok(!p.modules.some(x=>x.route==='User Access'));assert.ok(p.protectedRoutes.includes('Admin Center'));});
+test('Brittany defaults include Delta but not financials or automation',()=>{const p=previewModel(defaultGrants('bbarnard@tritonstone.com'));const visible=p.modules.find(x=>x.route==='Asset Management').tabs.filter(x=>x.allowed).map(x=>x.key);assert.ok(visible.includes('asset:delta'));assert.ok(!visible.includes('asset:financials'));assert.ok(!visible.includes('asset:automation'));});
+test('all employee grants include every grant exactly once',()=>{const p=previewModel(availableGrants);const keys=p.modules.flatMap(x=>x.tabs.map(t=>t.key));assert.deepEqual(new Set(keys),new Set(availableGrants));assert.equal(keys.length,availableGrants.length);assert.throws(()=>previewModel(['admin']));assert.throws(()=>previewModel([]));});

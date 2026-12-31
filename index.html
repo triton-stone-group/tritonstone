@@ -3615,7 +3615,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount;
     const isCurrent=()=>!signal.aborted&&current==='User Access'&&microsoftAccount===account&&portalAccessMode==='owner'&&foldAccessOwner(account);
     const getDirectoryToken=async()=>{if(!isCurrent()||!await approvedAccount(account))throw Error('Owner access required.');const request={scopes:['User.ReadBasic.All'],account};let result;try{result=await microsoft.acquireTokenSilent(request)}catch(e){if(e.name!=='InteractionRequiredAuthError')throw e;result=await microsoft.acquireTokenPopup(request)}if(!isCurrent()||result.account?.homeAccountId!==account.homeAccountId)throw Error('Choose the same Triton owner account.');return result.accessToken;};
-    import(new URL('admin/user-access.mjs?v=universal261231a',portalRoot)).then(({mountUserAccess})=>{if(isCurrent())return mountUserAccess(view,{account,signal,isCurrent,getReadToken:()=>operationsToken(false,false),getWriteToken:()=>operationsToken(true,true),getDirectoryToken,getActivity:async signal=>(await portalAuditReady).readPortalActivity(signal)});}).catch(()=>{if(isCurrent())view.append(node('p','User Access could not load. Refresh the portal to retry.'));});
+    import(new URL('admin/user-access.mjs?v=viewas261231a',portalRoot)).then(({mountUserAccess})=>{if(isCurrent())return mountUserAccess(view,{account,signal,isCurrent,getReadToken:()=>operationsToken(false,false),getWriteToken:()=>operationsToken(true,true),getDirectoryToken,getActivity:async signal=>(await portalAuditReady).readPortalActivity(signal)});}).catch(()=>{if(isCurrent())view.append(node('p','User Access could not load. Refresh the portal to retry.'));});
   }
   else if(current==='Admin Center') {
     const auditPage=new URLSearchParams(location.search).get('section')==='audit';
@@ -5189,7 +5189,7 @@ async function verifyViewer(account,result,reportFailure=false){
     if(!account||account.tenantId?.toLowerCase()!==oneDriveConfig.tenantId.toLowerCase())return false;
     const auth=result?.scopes?.some(s=>['sites.read.all','files.read.all'].includes(s.toLowerCase()))?result:await microsoft.acquireTokenSilent({scopes:['Files.Read.All'],account});
     if(!auth?.accessToken||auth.account?.homeAccountId!==account.homeAccountId)return false;
-    const [{resolveViewerAccess},policy]=await Promise.all([import(new URL('admin/user-access.mjs?v=universal261231a',portalRoot)),import(new URL('admin/permissions.mjs?v=universal261231a',portalRoot))]);
+    const [{resolveViewerAccess},policy]=await Promise.all([import(new URL('admin/user-access.mjs?v=viewas261231a',portalRoot)),import(new URL('admin/permissions.mjs?v=universal261231a',portalRoot))]);
     portalPermissionPolicy=policy;
     const decision=await resolveViewerAccess(account,auth.accessToken,undefined,{details:true});
     if(!decision||!Array.isArray(decision.grants)||!decision.grants.length)return false;
