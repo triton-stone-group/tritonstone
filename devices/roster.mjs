@@ -3789,7 +3789,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const w=coverage(record),est=estimate(record);
     const life=panes.get('Warranty & lifecycle');
     const configuration=panes.get('Device configuration');
-    renderDeviceConfiguration(configuration,record,fromDell(record),node,detailsGroup);
+    renderDeviceConfiguration(configuration,record,fromDell(record),node,detailsGroup,dellTag(record)?factory[compact(record.serial)]:null);
     if(record.manufacturer==='Dell'){
       const plaque=node('button','','service-plaque');
       plaque.type='button';
