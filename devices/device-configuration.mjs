@@ -82,7 +82,7 @@ add('dell',/\bQCM1250\b/i,'Dell Pro Micro (QCM1250)','https://www.dell.com/en-us
 
 
 iphoneModel('iPhone 18 Pro',['A3472','A3713','A3714','A3715'],true,{source:apple+'148590',usbC:'1 (USB 3 up to 10 Gb/s; charging and DisplayPort)',charge:'USB-C; MagSafe or Qi2 wireless charging',display:'6.3-inch touch display',wireless:'Wi-Fi 7 and cellular where supported',sim:'Dual eSIM (US model; verify regional variant)',watts:'Compatible USB-C power adapter; sold separately'});
-ipadModel('iPad mini (A20 Pro)',['A3595','A3596','A3597'],true,'149482',{usbC:'1 (USB 3 up to 10 Gb/s; charging and DisplayPort)',watts:'35 W or higher for fastest supported charging',display:'8.3-inch touch display',chip:'Apple A20 Pro',video:'One external display up to 4K at 60 Hz',wireless:'Wi-Fi 7; 5G/LTE on cellular model',sim:'eSIM on cellular model (no physical SIM)'});
+ipadModel('iPad mini (A20 Pro)',['A3595','A3596','A3597'],true,'149482',{usbC:'1 (USB 3 up to 10 Gb/s; charging and DisplayPort)',watts:'20 W USB-C adapter included; 35 W or higher for fast charging',display:'8.5-inch OLED, 2316 × 1512, touch',chip:'Apple A20 Pro',graphics:'Apple 7-core GPU',storageOptions:'128 GB, 256 GB or 512 GB',battery:'18.9 Wh',other:'Magnetic accessory connector',video:'One external display up to 4K at 60 Hz',wireless:'Wi-Fi 7; 5G/LTE on cellular model',sim:'eSIM on cellular model (no physical SIM)'});
 add('microsoft',/^surface laptop go(?:\s*\(1st gen\))?$/i,'Surface Laptop Go (1st generation)',surface+'surface-laptop-go-1st-gen-specs-and-features',{...surfaceLaptop,chip:'Intel Core i5-1035G1',watts:'39 W Surface power supply'});
 add('microsoft',/\bsurface laptop 4\b/i,'Surface Laptop 4',surface+'surface-laptop-4-features',{usbA:'1 full-size USB-A',usbC:'1 USB-C',other:'Surface Connect',charge:'Surface Connect or compatible USB-C PD',audio:'3.5 mm headset jack',display:'13.5-inch or 15-inch touch display depending on exact model'});
 add('dell',/\bPB13255\b/i,'Dell Pro 13 Plus (PB13255)','https://www.dell.com/en-us/shop/Laptop/spd/DellProPlus13LaptopPB13255/pb13255_reg_01',{usbA:'2 (USB 3.2 Gen 1)',usbC:'2 (Thunderbolt 4; charging, data and display)',charge:'USB-C Power Delivery 3.1',video:'HDMI 2.1; DisplayPort over USB-C',audio:'1 headset jack',dock:'Compatible USB-C / Thunderbolt dock',other:'Optional SIM and smart card',display:'13.3-inch; touch and clamshell/convertible options vary'});
@@ -207,6 +207,94 @@ export function findDeviceProfile(record,apiRecord){
  }
  return current||exactFactory;
 }
+// Exact manufacturer destinations independently opened and checked against the named model on 2026-12-31.
+// Never expose catalog image-source URLs, unreviewed profile sources, family links or web search fallbacks.
+const checkedDocumentation=Object.freeze({
+  "OptiPlex 3040 Tower": "https://dl.dell.com/topicspdf/optiplex-3040m-desktop_owners-manual3_en-us.pdf",
+  "MacBook Air (M2, 2022)": "https://support.apple.com/en-us/111867",
+  "iPhone 13": "https://support.apple.com/en-us/111872",
+  "iPad mini (6th generation)": "https://support.apple.com/en-us/111886",
+  "iPad mini (A17 Pro)": "https://support.apple.com/en-us/121456",
+  "iPad (10th generation)": "https://support.apple.com/en-us/111840",
+  "Surface Pro 7+": "https://www.microsoft.com/en-us/d/surface-pro-7-para-empresas/8P43N3K93409/3T65",
+  "HP Fortis G1i 14-inch Chromebook Enterprise": "https://www.hp.com/us-en/shop/pdp/hp-fortis-g1i-14-inch-chromebook-enterprise",
+  "iPhone 17 Pro Max": "https://support.apple.com/en-us/125091",
+  "iPhone 17 Pro": "https://support.apple.com/en-us/125090",
+  "iPhone 16 Pro Max": "https://support.apple.com/en-us/121032",
+  "iPhone 16 Pro": "https://support.apple.com/en-us/121031",
+  "iPhone 16 Plus": "https://support.apple.com/en-us/121030",
+  "iPhone 15 Pro Max": "https://support.apple.com/en-us/111828",
+  "iPhone 15 Pro": "https://support.apple.com/en-us/111829",
+  "iPhone 14 Pro Max": "https://support.apple.com/en-us/111846",
+  "iPhone 14 Pro": "https://support.apple.com/en-us/111849",
+  "iPhone 13 Pro": "https://support.apple.com/en-us/111871",
+  "iPhone 12": "https://support.apple.com/en-us/111876",
+  "iPad Pro 12.9-inch (4th generation)": "https://support.apple.com/en-us/111977",
+  "iPad Pro 12.9-inch (2nd generation)": "https://support.apple.com/en-us/111964",
+  "iPad Pro (9.7-inch)": "https://support.apple.com/en-us/111965",
+  "iPad Air (3rd generation)": "https://support.apple.com/en-us/111939",
+  "iPad Air 2": "https://support.apple.com/en-us/112017",
+  "iPad mini 2": "https://support.apple.com/en-us/112019",
+  "iPad (8th generation)": "https://support.apple.com/en-us/118451",
+  "Surface Laptop Go 2": "https://support.microsoft.com/en-us/surface/models/surface-laptop-go-2-features",
+  "Surface Laptop Go 3": "https://support.microsoft.com/en-us/surface/models/surface-laptop-go-3-features",
+  "Surface Go 3": "https://support.microsoft.com/en-us/surface/models/surface-go-3-features",
+  "OptiPlex 3040 Small Form Factor": "https://dl.dell.com/topicspdf/optiplex-3040m-desktop_owners-manual_en-us.pdf",
+  "Dell Pro 16 Plus (PB16250)": "https://www.dell.com/en-us/shop/Laptop/spd/DellProPlus16LaptopPB16250/pb16250_so_28",
+  "Dell Pro 14 Plus (PB14250)": "https://www.dell.com/en-us/shop/laptop-computers/spd/dellproplus14laptoppb14250/pb14250_so_3",
+  "Dell Pro 14 (PC14250)": "https://www.dell.com/en-us/shop/laptop-computers/spd/dellpro14laptoppc14250/pc14250_so_51",
+  "iPhone 18 Pro": "https://support.apple.com/en-us/148590",
+  "iPad mini (A20 Pro)": "https://support.apple.com/en-us/149482",
+  "Surface Laptop Go (1st generation)": "https://support.microsoft.com/en-us/surface/models/surface-laptop-go-1st-gen-specs-and-features",
+  "Surface Laptop 4": "https://support.microsoft.com/en-us/surface/models/surface-laptop-4-features",
+  "Dell Pro 13 Plus (PB13255)": "https://www.dell.com/en-us/shop/Laptop/spd/DellProPlus13LaptopPB13255/pb13255_reg_01",
+  "OptiPlex 3020 Small Form Factor": "https://dl.dell.com/topicspdf/optiplex-3020-desktop_owners-manual2_en-us.pdf",
+  "OptiPlex 9020 Small Form Factor": "https://dl.dell.com/manuals/all-products/esuprt_desktop/esuprt_optiplex_desktop/optiplex-9020-desktop_setup%20guide_en-us.pdf",
+  "Telit LM960A18 LTE module": "https://www.telit.com/wp-content/uploads/2024/10/TC_LM960A18_Product_Brief.pdf",
+  "Cisco NIM-4G-LTE-NA": "https://www.cisco.com/c/en/us/products/collateral/routers/4000-series-integrated-services-routers-isr/datasheet-C78-734341.pdf",
+  "Galaxy Tab A9+ 5G (SM-X218U)": "https://image-us.samsung.com/SamsungUS/samsungbusiness/pdf/spec-sheets/NCM449612_Tab_A9_5G_B2B_Spec_Sheet_r3Lc.pdf",
+  "Dell Pro 24 All-in-One (QC24250)": "https://www.dell.com/en-us/shop/Desktop/spd/DellPro24AllinOne65WQC24250/qc24250_so_1",
+  "Dell Pro 24 All-in-One Plus (QB24250)": "https://www.dell.com/en-us/shop/desktop-computers/spd/dellpro24allinoneplusqb24250",
+  "Inspiron 3847": "https://dl.dell.com/manuals/all-products/esuprt_desktop/esuprt_inspiron_desktop/inspiron-3847-desktop_reference%20guide_en-us.pdf",
+  "Precision 3540 mobile workstation": "https://dl.dell.com/topicspdf/precision-15-3540-laptop_Owners-Manual2_en-us.pdf",
+  "Latitude E5450": "https://dl.dell.com/topicspdf/latitude-e5450-laptop_owners-manual_en-us.pdf",
+  "Latitude 3340 (earlier generation)": "https://dl.dell.com/topicspdf/latitude-3340-laptop_owners-manual_en-us.pdf",
+  "Latitude 3330 (earlier generation)": "https://i.dell.com/sites/csdocuments/Shared-Content_data-Sheets_Documents/en/au/APJ-Dell-Latitude-3330-Technical-Guidebook.pdf",
+  "Latitude 3350 (earlier generation)": "https://dl.dell.com/topicspdf/latitude-3350-laptop_owners-manual_en-us.pdf",
+  "iPhone 12 Pro Max": "https://support.apple.com/en-us/111874",
+  "iPad Pro 11-inch (3rd generation)": "https://support.apple.com/en-us/111897",
+  "Surface Go 2": "https://support.microsoft.com/en-us/surface/models/surface-go-2-specs-and-features",
+  "Dell Pro Micro (QCM1250)": "https://www.dell.com/en-us/shop/desktop-computers/spd/dellpromicroqcm1250",
+  "Dell Pro 16 (PC16255)": "https://www.dell.com/en-us/shop/laptop-computers/spd/dellpro16laptoppc16255",
+  "Dell Pro 16 (PC16250)": "https://www.dell.com/en-us/shop/dell-laptops/spd/dellpro16laptoppc16250",
+  "OptiPlex Micro 7020": "https://www.dell.com/support/product-details/en-us/product/optiplex-7020-micro/overview",
+  "OptiPlex 3280 All-in-One": "https://www.dell.com/support/product-details/en-us/product/optiplex-3280-aio/resources/manuals",
+  "OptiPlex 5400 All-in-One": "https://www.dell.com/support/manuals/en-us/optiplex-5400-aio/opti-5400-aio-setupandspecs/memory-matrix?guid=guid-dccdc68a-e27e-458d-9f3a-27e2e619155b",
+  "Latitude 5350": "https://www.dell.com/support/product-details/en-us/product/latitude-13-5350-2-in-1-laptop/resources/manuals",
+  "Latitude 3520": "https://www.dell.com/support/product-details/en-us/product/latitude-15-3520-laptop/resources/manuals",
+  "OptiPlex 3000 Micro": "https://www.dell.com/support/product-details/en-us/product/optiplex-3000-micro/resources/manuals",
+  "OptiPlex 3080 Micro": "https://www.dell.com/support/product-details/en-us/product/optiplex-3080-micro/resources/manuals",
+  "OptiPlex Micro 7010": "https://www.dell.com/support/product-details/en-us/product/optiplex-7010-micro/",
+  "Latitude 3330 (2022 generation)": "https://www.dell.com/support/product-details/en-us/product/latitude-13-3330-laptop/resources/manuals",
+  "Latitude 5440": "https://www.dell.com/support/product-details/en-us/product/latitude-14-5440-laptop/manuals",
+  "Latitude 7450 (2024)": "https://www.dell.com/support/product-details/en-us/product/latitude-14-7450-2-in-1-laptop/manuals",
+  "Latitude 3340 (2023 generation)": "https://www.dell.com/support/product-details/en-us/product/latitude-13-3340-2-in-1-laptop/resources/manuals",
+  "Latitude 3540 (2023 generation)": "https://www.dell.com/support/product-details/en-us/product/latitude-15-3540-laptop/resources/manuals",
+  "Latitude 5450": "https://www.dell.com/support/product-details/en-vg/product/latitude-14-5450-laptop/resources/manuals",
+  "Latitude 5550": "https://www.dell.com/support/product-details/en-ms/product/latitude-15-5550-laptop/resources/manuals",
+  "Latitude 5520": "https://www.dell.com/support/product-details/en-us/product/latitude-15-5520-laptop",
+  "Cradlepoint W1850 wideband adapter": "https://cradlepoint.ericsson.com/products/endpoints/w1850-series/"
+});
+export function verifiedModelDocumentation(record,apiRecord){
+ const p=findDeviceProfile(record,apiRecord);
+ if(!p||p.family||!Object.hasOwn(checkedDocumentation,p.name))return null;
+ // An explicit Apple model number must match the same profile, even if the marketing name matches.
+ if(clean(record.manufacturer).toLowerCase()==='apple'){
+  const ids=clean(record.model).match(/\bA\d{4}\b/gi)||[];
+  if(ids.some(id=>!p.match?.test(id)))return null;
+ }
+ return {name:p.name,url:checkedDocumentation[p.name]};
+}
 // Unknown model fields stay unknown. Remove irrelevant fields based on explicit equipment classification.
 export function configurationKind(record){
  const type=[record.category,record.type,record.model].map(clean).join(' ').toLowerCase();
@@ -309,9 +397,9 @@ export function deviceConfiguration(record,apiRecord,imported){
  return {profile:p,kind,identity,ports,power,hardware,display,wireless};
 }
 export function renderDeviceConfiguration(body,record,apiRecord,node,details,imported){
- const c=deviceConfiguration(record,apiRecord,imported),p=c.profile;
+ const c=deviceConfiguration(record,apiRecord,imported),p=c.profile,documentation=verifiedModelDocumentation(record,apiRecord);
  const heading=node('div');heading.style.cssText='display:grid;gap:5px;padding:12px 0;';
- heading.append(node('h3',p?p.name:'Device capabilities'),node('p',p?(p.family?'Manufacturer family reference — exact variant has not been verified.':'Verified model reference • options and upgrades may differ on this individual device.'):'No verified model reference yet. Unknown fields are not assumed absent. Check exact model/SKU or manufacturer documentation.'));
+ heading.append(node('h3',p?p.name:'Device capabilities'),node('p',p?(p.family?'Manufacturer family reference — exact variant has not been verified.':(documentation?'Verified manufacturer model reference • options and upgrades may differ on this individual device.':'Model reference • exact manufacturer documentation link not verified.')):'No verified model reference yet. Unknown fields are not assumed absent. Check exact model/SKU or manufacturer documentation.'));
  body.append(heading);
  const cards=node('div');cards.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:10px;margin:0 0 12px;';
  const cardFields=['printer','network'].includes(c.kind)?[c.power[0],c.ports.find(x=>x[0]==='Ethernet'),c.ports[1]]:[c.ports[0],c.ports[1],c.power[0]];
@@ -328,8 +416,7 @@ export function renderDeviceConfiguration(body,record,apiRecord,node,details,imp
  if(c.display.length)details(body,'Display',c.display);
  if(c.wireless.length)details(body,'Wireless & cellular',c.wireless);
  details(body,'Device identity',c.identity);
- if(p){const a=node('a','Specification source');a.href=p.source;a.target='_blank';a.rel='noopener noreferrer';body.append(a);for(const [label,url] of p.references||[]){const extra=node('a',label);extra.href=url;extra.target='_blank';extra.rel='noopener noreferrer';body.append(extra);}}
- else if(clean(record.model)){const a=node('a','Find manufacturer specifications');a.href='https://www.google.com/search?q='+encodeURIComponent(clean(record.manufacturer)+' '+clean(record.model)+' official specifications ports charging');a.target='_blank';a.rel='noopener noreferrer';body.append(a);}
+ if(documentation){const a=node('a','Manufacturer documentation · '+documentation.name);a.href=documentation.url;a.target='_blank';a.rel='noopener noreferrer';body.append(a);}
  body.append(node('p','Port totals describe built-in connections, not which ones are physically free today. Factory data is as shipped, not a measurement of current installed hardware.'));
 }
 
