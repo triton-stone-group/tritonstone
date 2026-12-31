@@ -1500,6 +1500,9 @@ function renderSpeedShip(panel, signal) {
   panel.append(controls, syncStatus, status, results);
   let records = [];
   let direction = 'Incoming';
+  let requestedTracking=new URLSearchParams(location.search).get('activity')==='1'?String(portalQueryFor('Shipment Tracker')||'').trim().toUpperCase():'';
+  const clearTracking=node('button','Show all shipments');clearTracking.hidden=!requestedTracking;controls.append(clearTracking);
+  clearTracking.onclick=()=>{requestedTracking='';draw();};
   let feedAvailable = false;
   let lastRefresh = '';
   const directions = [[incoming, 'Incoming'], [outgoing, 'Outgoing'], [review, 'Needs direction']];
@@ -1514,13 +1517,15 @@ function renderSpeedShip(panel, signal) {
       status.textContent = 'No SpeedShip records yet. Log a tracking number or open SpeedShip to view your account activity.';
       return;
     }
+    clearTracking.hidden=!requestedTracking;
     const rows = records.filter(({values}) => {
+      if(requestedTracking)return String(values['Tracking / PRO']||'').trim().toUpperCase()===requestedTracking;
       const current = String(values.Direction || '').trim().toLowerCase();
       return direction === 'Needs direction'
         ? current !== 'incoming' && current !== 'outgoing'
         : current === direction.toLowerCase();
     });
-    status.textContent = rows.length + ' shipments · Portal checked ' + lastRefresh;
+    status.textContent = rows.length + (requestedTracking?' matching shipment records':' shipments') + ' · Portal checked ' + lastRefresh;
     if (!rows.length) results.append(node('p', 'No shipments in this view.', 'operations-empty'));
     for (const {values,wwexEvents} of rows) {
       const card = node('article', '', 'operation-record');
@@ -1626,7 +1631,7 @@ function renderSpeedShip(panel, signal) {
     panel.append(dialog);
     dialog.showModal();
   };
-  for (const [button, label] of directions) button.onclick = () => { direction = label; draw(); };
+  for (const [button, label] of directions) button.onclick = () => { requestedTracking='';direction = label; draw(); };
   refresh.onclick = load;
   sync.onclick=async()=>{
     sync.disabled=true;pauseSync.disabled=true;syncStatus.textContent='Reading Worldwide Express notifications…';
@@ -2081,7 +2086,7 @@ function renderDashboard(view) {
     const key=add(training,'div','','ops-key');
     for(const [name,n,color] of parts)if(n||name!=='Unknown'){const label=add(key,'span');add(label,'i').style.backgroundColor=color;add(label,'span',name+' '+n)}
   },failed(training,trainingStat));
-  track(after(350,()=>import(new URL('devices/roster.mjs?v=verifieddocs261231',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
+  track(after(350,()=>import(new URL('devices/roster.mjs?v=recentactivity261231',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
     fleet.replaceChildren();deviceStat(data.total,'MDL · '+data.locations+' inventory labels');
     const top=data.families;
     for(const [name,n] of top){
@@ -3587,7 +3592,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount,key=current;
     const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('operations/workspace.css?v=alerts261223',portalRoot).href;view.append(stylesheet);
     const scopedRead=async(name,signal,file)=>{const token=await operationsToken(false,false);signal.throwIfAborted();const r=await readOperations(name,token,signal,file);if(!r.etag&&!r.notCreated)throw Error('Source unavailable');return r.records;};
-    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=verifieddocs261231',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
+    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=recentactivity261231',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
     const getDirectoryToken=async interactive=>{
       if(account!==microsoftAccount||!await approvedAccount(account))throw Error('Owner account required');
       const request={scopes:['User.ReadBasic.All'],account};
@@ -3681,14 +3686,14 @@ function render() {
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=verifieddocs261231', portalRoot))
+    import(new URL('devices/roster.mjs?v=recentactivity261231', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
         let term=portalQueryFor('Device Inventory');
         let qrTag='';try{if(location.hash.startsWith('#asset='))qrTag=decodeURIComponent(location.hash.slice(7)).slice(0,60);}catch{}
         if(qrTag)term=qrTag;
         const detail=new URLSearchParams(location.search).get('detail');
-        await mountRoster(view, signal, {node, loadBranches:inventoryBranches, manageLocations,locationDocuments:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getPersonalToken: operationsToken, getWorkbookWriteToken, account: microsoftAccount?.username, userId: microsoftAccount?.localAccountId,initialQuery:term,initialDetail:qrTag?'Equipment':detail,exactTag:!!qrTag,portalRoot,initialNavigation:history.state?.assetView,onAssetNavigate:saveAssetView,registerNavigation:controller=>registerAssetNavigation(controller,signal)});
+        await mountRoster(view, signal, {node, loadBranches:inventoryBranches, manageLocations,locationDocuments:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getPersonalToken: operationsToken, getWorkbookWriteToken, account: microsoftAccount?.username, userId: microsoftAccount?.localAccountId,initialQuery:term,initialDetail:qrTag?'Equipment':detail,exactTag:!!qrTag,portalRoot,initialNavigation:history.state?.assetView,onAssetNavigate:saveAssetView,registerNavigation:controller=>registerAssetNavigation(controller,signal),loadRecentShipments:async()=> (await readOperations('Shipment Tracker',await operationsToken(false,false),signal,speedShipFile)).records,openRecentShipment:tracking=>go('Shipment Tracker',new URLSearchParams({feed:'speedship',activity:'1'}),tracking)});
       })
       .catch(() => { if (!signal.aborted) view.append(node('p', 'IT Assets could not load. Refresh the portal to retry.')); });
   }
@@ -4923,7 +4928,7 @@ async function runPortalSearch(term){
  }
  async function searchAssets(){
   try{
-   const {searchFleet}=await import(new URL('devices/roster.mjs?v=verifieddocs261231',portalRoot));
+   const {searchFleet}=await import(new URL('devices/roster.mjs?v=recentactivity261231',portalRoot));
    const result=await searchFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},term,signal);
    if(!active())return;
    if(result.total>result.matches.length)limited=true;
