@@ -94,19 +94,118 @@ add('cradlepoint',/\bW1850(?:-5GB)?\b/i,'Cradlepoint W1850 wideband adapter','ht
 add('cradlepoint',/\bLM960A18\b/i,'Telit LM960A18 LTE module','https://www.telit.com/wp-content/uploads/2024/10/TC_LM960A18_Product_Brief.pdf',{usbA:'No external full-size port on module',usbC:'No external USB-C port on module',other:'Mini PCIe host interface; USB 2.0/3.0 electrical interface',charge:'Powered by compatible host equipment',network:'LTE Cat 18 cellular data-only module',wireless:'4G LTE Advanced Pro',note:'This is an internal cellular module, not a standalone hotspot; host connectors vary.'});
 add('cisco',/\bNIM-4G-LTE-NA\b/i,'Cisco NIM-4G-LTE-NA','https://www.cisco.com/c/en/us/products/collateral/routers/4000-series-integrated-services-routers-isr/datasheet-C78-734341.pdf',{network:'4G LTE North America router network interface module',charge:'Powered through compatible Cisco router module slot',wireless:'Multimode LTE / WWAN',other:'Router network interface module; antenna connectors',note:'This is a router add-in module. Connector availability depends on the host router, not this asset alone.'});
 
+/* Fleet audit: manufacturer specifications and explicit model-family boundaries.
+   Model options are never reported as installed hardware. */
+const enrich=(name,props)=>{const p=profiles.find(p=>p.name===name);if(!p)throw Error('Missing profile '+name);Object.assign(p,props)};
+const proPhone={usbC:'1 USB-C (USB 3 up to 10 Gb/s, charging, DisplayPort; USB 3 cable required)',video:'DisplayPort over USB-C; compatible adapter required for HDMI',audio:'No 3.5 mm jack',charge:'USB-C, MagSafe, Qi/Qi2 wireless charging',wireless:'5G/LTE; Wi-Fi; Bluetooth (regional and carrier support varies)'};
+const phone16={...proPhone,chip:'Apple A18 Pro',graphics:'Apple 6-core GPU',wireless:'5G/LTE; Wi-Fi 7; Bluetooth 5.3',watts:'20 W or higher USB-C adapter for fast charge; MagSafe up to 25 W with compatible 30 W adapter',sim:'US model: eSIM only; other regions vary'};
+const phone17={...proPhone,chip:'Apple A19 Pro',graphics:'Apple 6-core GPU',wireless:'5G/LTE; Wi-Fi 7; Bluetooth 6',watts:'40 W or higher USB-C adapter for fastest supported charging',sim:'US model: eSIM only; other regions vary'};
+enrich('iPhone 16 Pro',{...phone16,source:apple+'121031',display:'6.3-inch OLED, 2622 × 1206, up to 120 Hz',storageOptions:'128 GB, 256 GB, 512 GB or 1 TB'});
+enrich('iPhone 16 Pro Max',{...phone16,source:apple+'121032',display:'6.9-inch OLED, 2868 × 1320, up to 120 Hz',storageOptions:'256 GB, 512 GB or 1 TB'});
+enrich('iPhone 17 Pro',{...phone17,source:apple+'125090',display:'6.3-inch OLED, 2622 × 1206, up to 120 Hz',storageOptions:'256 GB, 512 GB or 1 TB'});
+enrich('iPhone 17 Pro Max',{...phone17,source:apple+'125091',display:'6.9-inch OLED, 2868 × 1320, up to 120 Hz',storageOptions:'256 GB, 512 GB, 1 TB or 2 TB'});
+const phone15={...proPhone,chip:'Apple A17 Pro',graphics:'Apple 6-core GPU',wireless:'5G/LTE; Wi-Fi 6E; Bluetooth 5.3',watts:'20 W or higher USB-C adapter for fast charge; MagSafe up to 15 W',sim:'US model: eSIM only; other regions vary'};
+enrich('iPhone 15 Pro',{...phone15,source:apple+'111829',display:'6.1-inch OLED, 2556 × 1179, up to 120 Hz',storageOptions:'128 GB, 256 GB, 512 GB or 1 TB'});
+enrich('iPhone 15 Pro Max',{...phone15,source:apple+'111828',display:'6.7-inch OLED, 2796 × 1290, up to 120 Hz',storageOptions:'256 GB, 512 GB or 1 TB'});
+const lightningPhone={audio:'No 3.5 mm jack',charge:'Lightning, MagSafe or Qi wireless charging',watts:'20 W or higher USB-C adapter with USB-C to Lightning cable for fast charge',wireless:'5G/LTE; Wi-Fi 6; Bluetooth (carrier support varies)'};
+const phone14={...lightningPhone,chip:'Apple A16 Bionic',graphics:'Apple 5-core GPU',sim:'US model: eSIM only; other regions vary',storageOptions:'128 GB, 256 GB, 512 GB or 1 TB'};
+enrich('iPhone 14 Pro',{...phone14,source:apple+'111849',display:'6.1-inch OLED, 2556 × 1179, up to 120 Hz'});
+enrich('iPhone 14 Pro Max',{...phone14,source:apple+'111846',display:'6.7-inch OLED, 2796 × 1290, up to 120 Hz'});
+enrich('iPhone 13 Pro',{...lightningPhone,source:apple+'111871',chip:'Apple A15 Bionic',graphics:'Apple 5-core GPU',display:'6.1-inch OLED, 2532 × 1170, up to 120 Hz',sim:'US model: nano-SIM and eSIM; region varies',storageOptions:'128 GB, 256 GB, 512 GB or 1 TB'});
+enrich('iPhone 12',{...lightningPhone,source:apple+'111876',chip:'Apple A14 Bionic',display:'6.1-inch OLED, 2532 × 1170',sim:'US model: nano-SIM and eSIM; region varies',storageOptions:'64 GB, 128 GB or 256 GB'});
+enrich('iPhone 12 Pro Max',{...lightningPhone,source:apple+'108044',display:'6.7-inch OLED',sim:'US model: nano-SIM and eSIM; region varies',storageOptions:'128 GB, 256 GB or 512 GB'});
+enrich('iPhone 16 Plus',{...phone16,source:apple+'121030',chip:'Apple A18',graphics:'Apple 5-core GPU',usbC:'1 USB-C (USB 2 up to 480 Mb/s, charging and DisplayPort)',display:'6.7-inch OLED',storageOptions:'128 GB, 256 GB or 512 GB'});
+enrich('Galaxy Tab A9+ (5G or Wi-Fi variant)',{source:'https://image-us.samsung.com/SamsungUS/samsungbusiness/pdf/spec-sheets/NCM449612_Tab_A9_5G_B2B_Spec_Sheet_r3Lc.pdf',references:[['Wi-Fi variant spec','https://image-us.samsung.com/SamsungUS/samsungbusiness/pdf/spec-sheets/NCM449612_Tab_A9_B2B_Spec_Sheet_r2Lc.pdf']],chip:'Qualcomm SM6375 (Snapdragon 695)',graphics:'Adreno 619',display:'11-inch TFT, 1920 × 1200, up to 90 Hz touchscreen',ramOptions:'4 GB or 8 GB',storageOptions:'64 GB or 128 GB; expandable by microSD',battery:'7,040 mAh typical (manufacturer specification)',wireless:'Wi-Fi 5; SM-X218U supports cellular service; other variants differ'});
+const samsung5g=profiles.find(p=>p.name==='Galaxy Tab A9+ (5G or Wi-Fi variant)');
+samsung5g.match=/\b(?:SM-X216B|galaxy\s+tab\s+a9(?:\+|\s+plus))(?=$|\s|\()/i;
+Object.assign(samsung5g,{source:'https://image-us.samsung.com/SamsungUS/samsungbusiness/pdf/spec-sheets/NCM449612_Tab_A9_B2B_Spec_Sheet_r2Lc.pdf',wireless:'Wi-Fi 5; cellular varies by model'});
+add('samsung',/\bSM-X218U\b/i,'Galaxy Tab A9+ 5G (SM-X218U)','https://image-us.samsung.com/SamsungUS/samsungbusiness/pdf/spec-sheets/NCM449612_Tab_A9_5G_B2B_Spec_Sheet_r3Lc.pdf',{...samsung5g,match:/\bSM-X218U\b/i,name:'Galaxy Tab A9+ 5G (SM-X218U)',source:'https://image-us.samsung.com/SamsungUS/samsungbusiness/pdf/spec-sheets/NCM449612_Tab_A9_5G_B2B_Spec_Sheet_r3Lc.pdf',ramOptions:'4 GB (documented US 5G configuration)',storageOptions:'64 GB (documented US 5G configuration); microSD expansion',wireless:'Wi-Fi 5 and carrier-dependent 5G/LTE',references:[],note:'Manufacturer 5G configuration; verify installed memory and storage separately.'});
+enrich('Surface Go 2',{source:'https://www.microsoft.com/en-us/d/product/919KXQWQ375S',chip:'Intel Pentium Gold 4425Y or 8th Gen Core m3 (options; individual processor unverified)',graphics:'Intel UHD Graphics 615',ramOptions:'4 GB or 8 GB',storageOptions:'64 GB eMMC or 128 GB SSD',display:'10.5-inch PixelSense touchscreen, 1920 × 1280',wireless:'Wi-Fi; optional LTE Advanced',sim:'Nano-SIM on LTE variant only',expand:'microSD storage expansion; internal RAM not user-upgradable'});
+enrich('Surface Laptop Go (1st generation)',{ramOptions:'4 GB or 8 GB',storageOptions:'64 GB eMMC or 128/256 GB SSD'});
+enrich('iPad Pro 12.9-inch (4th generation)',{source:apple+'111977',chip:'Apple A12Z Bionic',watts:'18 W USB-C adapter originally supplied',display:'12.9-inch Liquid Retina, 2732 × 2048, touch',storageOptions:'128 GB, 256 GB, 512 GB or 1 TB',other:'Smart Connector; magnetic accessory connector; nano-SIM on cellular variant'});
+enrich('MacBook Air (M2, 2022)',{ramOptions:'8 GB, 16 GB or 24 GB unified memory',storageOptions:'256 GB, 512 GB, 1 TB or 2 TB SSD'});
+enrich('Dell Pro 14 Plus (PB14250)',{ethernet:'Optional RJ45 on eligible clamshells; not on 2-in-1 or Core Ultra 200V models'});
+enrich('Dell Pro Micro (QCM1250)',{match:/\bQCM1250\b/i,video:'Built-in HDMI/DisplayPort; optional rear video module; verify chosen connector'});
+
+const family=(make,match,name,source,props)=>add(make,match,name,source,{family:true,...props});
+family('dell',/^pro micro desktop$/i,'Dell Pro Micro Desktop family (SKU pending)','https://www.dell.com/en-us/shop/cty/spd/DellProMicroQCM1250',{usbA:'5 standard on QCM1250; 2 additional optional',usbC:'1 front data port on QCM1250; optional rear USB-C module',charge:'Dedicated adapter; optional module may accept USB-C PD',ethernet:'1 RJ45 on documented QCM1250',audio:'1 headset jack',note:'Manufacturer family reference; verify exact SKU and rear option on factory record.'});
+const pro16Common={usbA:'2 USB-A',usbC:'2 USB-C with Power Delivery and display; Thunderbolt version varies by SKU',charge:'USB-C PD; standard Pro models may also have a 4.5 mm barrel jack',watts:'Verify exact factory adapter wattage',video:'HDMI and DisplayPort over USB-C',audio:'1 headset jack',ethernet:'RJ45 availability varies by Pro/Plus variant',dock:'Compatible USB-C / Thunderbolt dock',display:'16-inch; screen options vary',note:'Shared capabilities of Dell Pro 16 and Pro 16 Plus. Use the service-tag factory model for exact variant.'};
+family('dell',/^pro 16$/i,'Dell Pro 16 family (SKU pending)','https://www.dell.com/en-us/shop/Laptop/spd/DellPro16LaptopPC16250/pc16250_so_2',{...pro16Common,references:[['Pro 16 Plus specifications','https://www.dell.com/en-us/shop/Laptop/spd/DellProPlus16LaptopPB16250/pb16250_so_28'],['Pro 16 AMD specifications','https://www.delltechnologies.com/asset/en-us/products/laptops-and-2-in-1s/technical-support/dell-pro-14-16-laptop-product-brochure-amd.pdf']]});
+family('dell',/^pro 14 2[- ]?in[- ]?1$/i,'Dell Pro 14 convertible family (SKU pending)','https://www.dell.com/en-us/shop/Laptop/spd/DellProPlus14LaptopPB14250/pb14250_so_51',{usbA:'2 USB-A on documented Pro 14 Plus 2-in-1',usbC:'2 USB-C / Thunderbolt on documented Plus 2-in-1',charge:'USB-C Power Delivery on documented Plus model',video:'HDMI 2.1; DisplayPort via USB-C on documented Plus',ethernet:'No built-in RJ45 on documented Plus 2-in-1',audio:'1 headset jack',display:'14-inch touchscreen; exact resolution varies',dock:'Compatible USB-C / Thunderbolt dock',note:'Abbreviated inventory name; these specifications are for the documented Pro 14 Plus convertible. Confirm exact SKU on the factory record.'});
+add('dell',/\bPC16255\b/i,'Dell Pro 16 (PC16255)','https://www.delltechnologies.com/asset/en-us/products/laptops-and-2-in-1s/technical-support/dell-pro-14-16-laptop-product-brochure-amd.pdf',{...pro16Common,usbC:'2 USB-C / Thunderbolt 4 with PD and DisplayPort',charge:'USB-C PD or 4.5 mm barrel',watts:'65 W USB-C or barrel; 60 W regional option',ethernet:'1 RJ45',note:'CPU, battery and storage options vary.'});
+const aioPro={usbA:'6 (1 side + 5 rear)',usbC:'2 (1 display bottom + 1 rear); data ports',charge:'Dedicated mains power cable; not USB-C input',video:'DisplayPort++, HDMI input and HDMI output',ethernet:'1 gigabit RJ45',audio:'1 headset jack',other:'SD card slot',display:'23.8-inch FHD; touch option varies',expand:'Two M.2 SSD slots; separate WLAN M.2'};
+add('dell',/\bQC24250\b/i,'Dell Pro 24 All-in-One (QC24250)','https://www.dell.com/en-us/shop/Desktop/spd/DellPro24AllinOne65WQC24250/qc24250_so_1',{...aioPro,note:'Verify power supply and USB-C speeds for the 35W versus 65W system.'});
+add('dell',/\bQB24250\b|^pro (?:24 aio plus|plus 24 aio) desktop$/i,'Dell Pro 24 All-in-One Plus (QB24250)','https://www.dell.com/en-us/shop/desktop-computers/spd/dellpro24allinoneplusqb24250',{...aioPro,usbC:'2 USB-C (USB 3.2 Gen 2x2, 20 Gb/s)',charge:'C13 AC mains cable; internal PSU, no USB-C charging'});
+const optiAIO={ethernet:'1 gigabit RJ45',audio:'1 headset jack; rear line-out where equipped',display:'23.8-inch; configuration varies'};
+add('dell',/\boptiplex\s*(?:7420\s*(?:aio|all[- ]in[- ]one)\s*plus|all[- ]in[- ]one\s*plus\s*7420)\b/i,'OptiPlex 7420 All-in-One Plus','https://www.delltechnologies.com/asset/en-us/products/desktops-and-all-in-ones/technical-support/optiplex-aio-spec-sheet-7420.pdf.external',{...optiAIO,usbA:'6',usbC:'1 USB-C (20 Gb/s data)',charge:'Dedicated AC mains power cable; no USB-C charging',video:'DisplayPort 1.4a, HDMI 2.1',expand:'Up to 64 GB DDR5; up to two SSDs (model options)'});
+add('dell',/\boptiplex\s*7420\s*(?:aio|all[- ]in[- ]one)\s*35w\b/i,'OptiPlex 7420 All-in-One 35W','https://www.dell.com/en-ca/shop/dell-desktops-workstations/optiplex-all-in-one-35-watt-cpu/spd/optiplex-7420-35w-aio',{...optiAIO,usbA:'5',usbC:'1 USB-C (10 Gb/s data)',charge:'7.4 mm barrel AC adapter; no USB-C charging',watts:'130 W AC adapter',video:'DisplayPort 1.4a',expand:'Up to 64 GB DDR5; one SSD (model options)'});
+family('dell',/\boptiplex\s*(?:7420|all[- ]in[- ]one\s*7420)\b/i,'OptiPlex 7420 All-in-One family','https://www.delltechnologies.com/asset/en-us/products/desktops-and-all-in-ones/technical-support/optiplex-aio-spec-sheet-7420.pdf.external',{...optiAIO,usbA:'5 (35W) or 6 (65W/Plus)',usbC:'1 USB-C data port',charge:'35W: external barrel adapter; 65W/Plus: internal PSU; verify variant',video:'DisplayPort; HDMI on 65W/Plus variants',note:'Confirm 35W, 65W or Plus before relying on the adapter or port count.'});
+add('dell',/\boptiplex\s*(?:micro\s*3000|3000\s*micro)\b/i,'OptiPlex 3000 Micro','https://www.dell.com/support/kbdoc/en-mm/000199823/dell-optiplex-3000-desktops-system-guide',{usbA:'6 USB-A',usbC:'0 standard; verify optional rear connector',charge:'4.5 mm barrel adapter',watts:'65 W or 90 W AC adapter',video:'HDMI, DisplayPort; optional rear module',ethernet:'1 RJ45',audio:'1 headset jack',expand:'M.2 SSD; optional 2.5-inch SATA storage'});
+add('dell',/\boptiplex\s*3280\s*(?:aio|all[- ]in[- ]one)\b/i,'OptiPlex 3280 All-in-One','https://www.jarcomputers.com/images/custom/docs/optiplex-3280-aio_owners-manual_en-us-1621427119.pdf',{usbA:'5 USB-A',usbC:'1 USB-C (data)',charge:'Dedicated external power adapter; not USB-C',ethernet:'1 RJ45',audio:'Universal headset jack',other:'SD card slot',display:'21.5-inch',expand:'Two SO-DIMM slots; up to 64 GB DDR4'});
+add('dell',/\boptiplex\s*5400\s*(?:aio|all[- ]in[- ]one)\b/i,'OptiPlex 5400 All-in-One','https://doi-product-assets.s3.amazonaws.com/pub/User-Manual/1073775888.pdf',{...optiAIO,usbA:'5 USB-A',usbC:'1 USB-C (data)',charge:'Dedicated AC power; verify 35W/65W configuration',video:'DisplayPort++; HDMI in/out on supported 65W models',expand:'Up to 64 GB DDR4; verify SSD configuration'});
+add('dell',/\binspiron\s*3847\b/i,'Inspiron 3847','https://dl.dell.com/manuals/all-products/esuprt_desktop/esuprt_inspiron_desktop/inspiron-3847-desktop_reference%20guide_en-us.pdf',{usbA:'8 total (6 USB 2.0, 2 USB 3.0)',usbC:'0',charge:'AC mains power; no USB-C charging',video:'HDMI output, VGA',ethernet:'1 RJ45',audio:'Front mic/headphone and rear audio in/out',other:'8-in-1 media card reader'});
+add('dell',/\bprecision\s*3540\b/i,'Precision 3540 mobile workstation','https://dl.dell.com/topicspdf/precision-15-3540-laptop_Owners-Manual2_en-us.pdf',{usbA:'3 USB-A',usbC:'1 USB-C with DisplayPort/Thunderbolt (configuration varies)',charge:'Dedicated power connector; verify adapter',video:'HDMI, DisplayPort over USB-C',ethernet:'1 RJ45',audio:'1 headset jack',other:'microSD; optional smart card',display:'15.6-inch'});
+add('dell',/\blatitude\s*3590\b/i,'Latitude 3590','https://dl.dell.com/topicspdf/latitude-15-3590-laptop_owners-manual3_en-us.pdf',{usbA:'2 (USB 2.0 and USB 3.1 Gen 1)',usbC:'1 USB-C with DisplayPort and Power Delivery',charge:'DC-in or supported USB-C PD',video:'VGA, HDMI 1.4 and DisplayPort over USB-C',ethernet:'1 RJ45',audio:'1 headset jack',other:'SD card slot; optional WWAN SIM',display:'15.6-inch; HD/FHD options'});
+add('dell',/\blatitude\s*e5450\b/i,'Latitude E5450','https://dl.dell.com/topicspdf/latitude-e5450-laptop_owners-manual_en-us.pdf',{usbA:'3 USB 3.0 (one PowerShare)',usbC:'0',charge:'Dedicated DC adapter',ethernet:'1 RJ45',audio:'1 headset jack',other:'SD reader; optional dock',display:'14-inch'});
+add('dell',/\blatitude\s*7450\b/i,'Latitude 7450 (2024)','https://www.bhphotovideo.com/lit_files/1172752.pdf',{usbA:'2 USB 3.2 Gen 1',usbC:'2 Thunderbolt 4 / USB4, PD, DisplayPort',charge:'USB-C PD',watts:'60 W, 65 W or 100 W USB-C adapters',video:'HDMI 2.1 and DisplayPort over USB-C',audio:'1 headset jack',ethernet:'Adapter or dock required',other:'Optional SIM / smart card',expand:'M.2 2230 SSD; onboard memory, WWAN optional',ramOptions:'16 GB, 32 GB or 64 GB LPDDR5x',display:'14-inch; exact display varies'});
+const lat3340Source='https://www.delltechnologies.com/asset/en-us/products/laptops-and-2-in-1s/technical-support/latitude-3340-technical-guidebook.pdf';
+const lat3340={usbA:'2 USB 3.2 Gen 1',usbC:'1 USB-C with PD and DisplayPort',charge:'4.5 mm barrel or USB-C PD',watts:'60 W or 65 W USB-C; 65 W barrel option',video:'HDMI 1.4; DisplayPort over USB-C',ethernet:'Adapter or dock required',audio:'1 headset jack',display:'13.3-inch; touch/resolution depends on model',expand:'M.2 SSD and WLAN slots'};
+add('dell',/\blatitude\s*3340\b/i,'Latitude 3340 (2023 generation)',lat3340Source,{...lat3340,generation:2023,variant:/\b(?:2n1|2[- ]?in[- ]?1)\b/i});
+family('dell',/\blatitude\s*3340\b/i,'Latitude 3340 family (generation pending)',lat3340Source,{usbA:'2 USB-A',usbC:'2014 generation: 0; 2023 generation: 1 with PD and DisplayPort',charge:'Old generation: dedicated barrel; newer: 4.5 mm or USB-C PD. Verify before ordering.',video:'HDMI; mini DisplayPort on old model, USB-C DisplayPort on 2023 model',ethernet:'Older: RJ45; newer: adapter or dock',audio:'1 headset jack',display:'13.3-inch',note:'Dell reused this model number; the factory ship date will disambiguate.',references:[['Earlier generation manual','https://dl.dell.com/topicspdf/latitude-3340-laptop_owners-manual_en-us.pdf']]});
+family('dell',/\blatitude\s*3330\b/i,'Latitude 3330 family (generation pending)','https://www.dell.com/support/kbdoc/en-an/000200084/dell-latitude-3330-laptop-system-guide',{usbA:'2 newer model; 3 older model',usbC:'1 newer model with PD/DisplayPort; 0 older model',charge:'Newer USB-C PD; older dedicated adapter',video:'HDMI; other video connectors vary',ethernet:'Newer: no RJ45; older: RJ45',audio:'1 headset jack',display:'13.3-inch',note:'Dell reused the model number. Verify generation before purchase.'});
+family('dell',/\blatitude\s*3350\b/i,'Latitude 3350 (generation pending)','https://dl.dell.com/topicspdf/latitude-3350-laptop_owners-manual_en-us.pdf',{display:'13.3-inch on documented older model',note:'Exact generation must be established before using port or charger information; model name was reused.'});
+family('dell',/\blatitude\s*3540\b/i,'Latitude 3540 family (generation pending)','https://content.etilize.com/Additional-pdf2/1077187799.pdf',{usbA:'3 on 2023 generation; older generation varies',usbC:'2023: 1 USB-C with PD/DisplayPort; earlier generation: no USB-C',charge:'2023: DC-in or USB-C PD; verify exact generation',display:'15.6-inch; touch/resolution varies',audio:'1 headset jack',note:'Confirm generation from the service-tag factory record.'});
+family('apple',/^macbook pro 14(?:"|[- ]inch)?$/i,'MacBook Pro 14-inch family (chip/year pending)',apple+'111902',{usbA:'0',usbC:'2 or 3 Thunderbolt/USB-C ports (generation/chip dependent)',charge:'MagSafe 3 or compatible USB-C PD',video:'HDMI and DisplayPort over USB-C; external display limits vary',ethernet:'0 (adapter or dock needed)',audio:'3.5 mm headphone jack',other:'SDXC card slot',display:'14.2-inch Liquid Retina XDR',expand:'Memory and internal SSD not user-upgradable',note:'Exact year/chip and installed storage still need confirmation.',references:[['2023 M3 model','https://support.apple.com/en-gb/117735']]});
+
+const datedLatitude=[
+ {model:'3340',min:2023,name:'Latitude 3340 (2023 generation)',source:lat3340Source,...lat3340},
+ {model:'3340',max:2019,name:'Latitude 3340 (earlier generation)',source:'https://dl.dell.com/topicspdf/latitude-3340-laptop_owners-manual_en-us.pdf',usbA:'2 USB 3.0',usbC:'0',charge:'Dedicated AC adapter; not USB-C',watts:'65 W; regional 90 W option',video:'HDMI, mini DisplayPort',ethernet:'1 RJ45',audio:'1 headset jack',other:'SD card reader',display:'13.3-inch'},
+ {model:'3330',min:2022,name:'Latitude 3330 (2022 generation)',source:'https://www.dell.com/support/kbdoc/en-an/000200084/dell-latitude-3330-laptop-system-guide',usbA:'2 USB 3.2 Gen 1',usbC:'1 USB-C (20 Gb/s, PD, DisplayPort)',charge:'4.5 mm barrel or USB-C PD',watts:'60 W/65 W USB-C or 65 W barrel',video:'HDMI 1.4 and DisplayPort over USB-C',ethernet:'No native RJ45',audio:'1 headset jack',expand:'M.2 SSD and WLAN slots',display:'13.3-inch',references:[['Power adapter manual','https://doi-product-assets.s3.amazonaws.com/pub/User-Manual/1073764464.pdf']]},
+ {model:'3330',max:2019,name:'Latitude 3330 (earlier generation)',source:'https://i.dell.com/sites/csdocuments/Shared-Content_data-Sheets_Documents/en/au/APJ-Dell-Latitude-3330-Technical-Guidebook.pdf',usbA:'3 USB-A (2 USB 3.0, 1 USB 2.0)',usbC:'0',charge:'Dedicated AC adapter; not USB-C',watts:'65 W or 90 W',video:'VGA and HDMI',ethernet:'1 RJ45',audio:'1 headset jack',other:'Media card reader',display:'13.3-inch'},
+ {model:'3350',max:2019,name:'Latitude 3350 (earlier generation)',source:'https://dl.dell.com/topicspdf/latitude-3350-laptop_owners-manual_en-us.pdf',usbA:'3 USB 3.0',usbC:'0',charge:'Dedicated AC adapter; not USB-C',watts:'65 W; regional 90 W option',video:'HDMI and mini DisplayPort',ethernet:'1 RJ45',audio:'1 headset jack',other:'SD card reader',display:'13.3-inch'},
+ {model:'3540',min:2023,name:'Latitude 3540 (2023 generation)',source:'https://doi-product-assets.s3.amazonaws.com/pub/User-Manual/1077187786.pdf',usbA:'3 USB 3.2 Gen 1',usbC:'1 USB-C with PD and DisplayPort',charge:'4.5 mm DC-in or USB-C PD',video:'HDMI 1.4 and DisplayPort over USB-C',ethernet:'1 RJ45',audio:'1 headset jack',other:'Optional microSIM',display:'15.6-inch',expand:'M.2 SSD, WLAN, optional WWAN'},
+];
+
 const clean=v=>typeof v==='string'||typeof v==='number'?String(v).trim():'';
 const shown=v=>{const s=clean(v);return s&&!/^(?:n\/?a|none recorded|unknown|unclassified|unspecified|not recorded|-)$/i.test(s)?s:unknown};
 export function findDeviceProfile(record,apiRecord){
  const make=clean(record.manufacturer).toLowerCase();
- const model=clean(record.model),identity=(model||clean(record.device)||clean(record.title)).replace(new RegExp('^'+make.replace(/[^a-z0-9 ]/g,'')+'\\s+','i'),''),variant=[identity,clean(record.type)].join(' ');
- if(Array.isArray(record.conflicts)&&record.conflicts.some(c=>/model differs|conflicting.*model/i.test(c)))return null;
  const aliases=new Map([['ipad (10.2-inch, 8th generation)','iPad (8th generation)'],['ipad pro (12.9-inch) (4th generation)','iPad Pro 12.9-inch (4th generation)'],['ipad pro 11" 3rd generation','iPad Pro 11-inch (3rd generation)'],['ipad pro with wi-fi + cellular (9.7-inch, 1st generation) (128 gb space gray)','iPad Pro (9.7-inch)']]);
- const lookup=(id,v)=>profiles.filter(p=>make.includes(p.make)&&p.match.test(aliases.get(id.toLowerCase())||id)&&(!p.variant||p.variant.test(v)));
- const factoryModel=make==='dell'?clean(apiRecord?.productLineDescription):'';
- const precise=factoryModel?lookup(factoryModel,factoryModel+' '+clean(record.type)):[];
- const matches=lookup(identity,variant);
- if(precise.length===1)return matches.length===1&&matches[0]!==precise[0]?null:precise[0];
- return matches.length===1?matches[0]:null;
+ const identity=value=>clean(value).replace(/\s+/g,' ').replace(new RegExp('^'+make.replace(/[^a-z0-9 ]/g,'')+'\\s+','i'),'');
+ const lookup=(id,variant)=>{
+  const found=profiles.filter(p=>make.includes(p.make)&&p.match.test(aliases.get(id.toLowerCase())||id)&&(!p.variant||p.variant.test(variant)));
+  const precise=found.filter(p=>!p.family);
+  return precise.length===1?precise[0]:precise.length===0&&found.length===1?found[0]:null;
+ };
+ const model=identity(record.model||record.device||record.title),variant=model+' '+clean(record.type);
+ const matchingFactory=make==='dell'&&apiRecord&&clean(record.serial)&&clean(apiRecord.serviceTag).toUpperCase()===clean(record.serial).toUpperCase();
+ const factoryModel=matchingFactory?identity(apiRecord.productLineDescription):'';
+ // Factory ship dates legitimately distinguish reused Latitude model numbers.
+ const year=matchingFactory&&/^\d{4}-\d{2}-\d{2}/.test(clean(apiRecord.shipDate))?Number(clean(apiRecord.shipDate).slice(0,4)):0;
+ if(factoryModel&&year){
+  const generation=datedLatitude.find(p=>new RegExp('\\blatitude\\s*'+p.model+'\\b','i').test(factoryModel)&&(!p.min||year>=p.min)&&(!p.max||year<=p.max));
+  if(generation)return generation;
+ }
+ const exactFactory=factoryModel?lookup(factoryModel,factoryModel+' '+clean(record.type)) :null;
+ const current=lookup(model,variant);
+ const conflict=Array.isArray(record.conflicts)&&record.conflicts.some(c=>/model differs|conflicting.*model/i.test(c));
+ // A serial-verified exact factory model is stronger than an abbreviation or stale carrier model.
+ if(exactFactory&&!exactFactory.family)return exactFactory;
+ if(conflict){
+  // Equivalent Apple names/model numbers do not constitute conflicting hardware.
+  // A serial accidentally entered in the Model cell is not an alternate model.
+  if(make!=='apple'||!current||current.family)return null;
+  const normalized=v=>clean(v).toLowerCase().replace(/[^a-z0-9]/g,'');
+  const sourceModels=(record.sources||[]).flatMap(src=>(src.fields||[]).filter(f=>/^(model|device model)$/i.test(clean(f.label))).map(f=>clean(f.value))).filter(Boolean);
+  const credible=sourceModels.filter(v=>normalized(v)!==normalized(record.serial)&&!/^[a-z0-9]{12}$/i.test(v));
+  const confirmedModelNumber=(record.sources||[]).some(src=>{
+   const fields=src.fields||[],serial=fields.find(f=>/^(serial(?: number| #|\/ service tag)?|service tag)$/i.test(clean(f.label)))?.value;
+   const sourceModel=fields.find(f=>/^(model|device model)$/i.test(clean(f.label)))?.value;
+   return normalized(serial)&&normalized(serial)===normalized(record.serial)&&/\bA\d{4}\b/i.test(clean(sourceModel))&&lookup(identity(sourceModel),identity(sourceModel)+' '+clean(record.type))===current;
+  });
+  if(!confirmedModelNumber||!credible.length||credible.some(v=>lookup(identity(v),identity(v)+' '+clean(record.type))!==current))return null;
+ }
+ return current||exactFactory;
 }
 // Unknown model fields stay unknown. Remove irrelevant fields based on explicit equipment classification.
 export function configurationKind(record){
@@ -188,28 +287,31 @@ export function deviceConfiguration(record,apiRecord,imported){
   hardware.push(field('Processor',hardwareValue('Processor',['processor','cpu','processor model'],p?.chip&&p.chip+' (model specification)')),
    field('Memory (RAM)',hardwareValue('Memory',['memory','ram','installed ram','installed memory'])),
    field('Storage',hardwareValue('Storage',['storage','storage capacity','hard drive','ssd','disk capacity'])),
-   field('Graphics',hardwareValue('Graphics',['graphics','gpu','video card'])),
+   field('Graphics',hardwareValue('Graphics',['graphics','gpu','video card'],p?.graphics&&p.graphics+' (model specification)')),
    field('Upgrade / expansion options',p?.expand));
  }
+ if(p?.ramOptions)hardware.push(field('Supported memory options',p.ramOptions+' (model options; installed RAM may differ)'));
+ if(p?.storageOptions)hardware.push(field('Supported storage options',p.storageOptions+' (model options; installed storage may differ)'));
  if(kind==='printer')hardware.push(field('Print technology / color',p?.print),field('Duplex / scanning',p?.scan),field('Paper / media',p?.media),field('Supplies / cartridges',p?.supplies));
  if(kind==='network')hardware.push(field('Network role / standard',p?.network),field('Ethernet speed / port count',p?.ethernet),field('Cellular / SIM',p?.wireless),field('Power over Ethernet',p?.poe));
  if(kind==='dock')hardware.push(field('Supported host devices',p?.dock),field('Power delivery to host',p?.hostPower),field('External display limits',p?.video));
- const display=['display','laptop','tablet','phone','other'].includes(kind)?[
+ const display=(['display','laptop','tablet','phone','other'].includes(kind)||(kind==='desktop'&&p?.display))?[
   field('Display size / resolution',factoryValue('Display')||p?.display),
   field('Touchscreen (inventory)',record.touch),
+  ...((p&&['tablet','phone'].includes(kind))?[field('Touchscreen (model capability)','Yes — touchscreen')]:[]),
   field('External displays',p?.video)
  ]:[];
  const wireless=['laptop','desktop','tablet','phone','printer','network','other'].includes(kind)?[
   field('Wireless / cellular options',p?.wireless||factoryValue('Wireless')),
   ...(['phone','tablet','network'].includes(kind)?[field('SIM / eSIM support',p?.sim)]:[]),
-  ...(['phone','tablet','laptop','network'].includes(kind)?[field('Battery',factoryValue('Battery'))]:[])
+  ...(['phone','tablet','laptop','network'].includes(kind)?[field('Battery',factoryValue('Battery')||p?.battery)]:[])
  ]:[];
  return {profile:p,kind,identity,ports,power,hardware,display,wireless};
 }
 export function renderDeviceConfiguration(body,record,apiRecord,node,details,imported){
  const c=deviceConfiguration(record,apiRecord,imported),p=c.profile;
  const heading=node('div');heading.style.cssText='display:grid;gap:5px;padding:12px 0;';
- heading.append(node('h3',p?p.name:'Device capabilities'),node('p',p?'Verified model reference • options and upgrades may differ on this individual device.':'No verified model reference yet. Unknown fields are not assumed absent. Check exact model/SKU or manufacturer documentation.'));
+ heading.append(node('h3',p?p.name:'Device capabilities'),node('p',p?(p.family?'Manufacturer family reference — exact variant has not been verified.':'Verified model reference • options and upgrades may differ on this individual device.'):'No verified model reference yet. Unknown fields are not assumed absent. Check exact model/SKU or manufacturer documentation.'));
  body.append(heading);
  const cards=node('div');cards.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:10px;margin:0 0 12px;';
  const cardFields=['printer','network'].includes(c.kind)?[c.power[0],c.ports.find(x=>x[0]==='Ethernet'),c.ports[1]]:[c.ports[0],c.ports[1],c.power[0]];
@@ -219,13 +321,15 @@ export function renderDeviceConfiguration(body,record,apiRecord,node,details,imp
  }
  body.append(cards);
  if(p?.note)body.append(node('p',p.note));
+ if(record.conflicts?.some?.(c=>/model differs|conflicting.*model/i.test(c))){body.append(node('p','Inventory model fields disagree. Where present, the serial-matched Dell factory record or matching Apple model identifiers provide the reference; confirm the current device if records differ.'));}
  details(body,'Ports & connectivity',c.ports);
  details(body,'Power & charging',c.power);
  if(c.hardware.length)details(body,c.kind==='printer'?'Printing & scanning':c.kind==='network'?'Network capabilities':c.kind==='dock'?'Docking capabilities':'Hardware & upgrade options',c.hardware);
  if(c.display.length)details(body,'Display',c.display);
  if(c.wireless.length)details(body,'Wireless & cellular',c.wireless);
  details(body,'Device identity',c.identity);
- if(p){const a=node('a','Specification source');a.href=p.source;a.target='_blank';a.rel='noopener noreferrer';body.append(a);}
+ if(p){const a=node('a','Specification source');a.href=p.source;a.target='_blank';a.rel='noopener noreferrer';body.append(a);for(const [label,url] of p.references||[]){const extra=node('a',label);extra.href=url;extra.target='_blank';extra.rel='noopener noreferrer';body.append(extra);}}
  else if(clean(record.model)){const a=node('a','Find manufacturer specifications');a.href='https://www.google.com/search?q='+encodeURIComponent(clean(record.manufacturer)+' '+clean(record.model)+' official specifications ports charging');a.target='_blank';a.rel='noopener noreferrer';body.append(a);}
  body.append(node('p','Port totals describe built-in connections, not which ones are physically free today. Factory data is as shipped, not a measurement of current installed hardware.'));
 }
+
