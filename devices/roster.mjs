@@ -21,7 +21,7 @@ import {
   deviceType,
   validEid,
   valid
-} from './inventory-model.mjs?v=search261231d';
+} from './inventory-model.mjs?v=approved-names261231';
 
 const recentDay = at => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at));
 const recentTime = at => new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}).format(new Date(at));

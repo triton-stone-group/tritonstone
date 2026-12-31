@@ -83,6 +83,40 @@ export function normalize(record) {
   };
 }
 
+// 2026-12-31: approved MDL/AT&T name-format exceptions. Keep the MDL
+// assignment, not the shortened carrier label. Scope to these reviewed assets
+// and require matching hardware identity and no other source conflicts.
+// Do not use names as join keys, or auto-clear unrelated/new discrepancies.
+const approvedNameFormats = new Map([
+  ['1355', 'middle'], ['1320', 'middle'], ['1354', 'short-first'],
+  ['1358', 'middle'], ['1353', 'middle-first'], ['1321', 'middle'],
+  ['1328', 'middle'], ['1332', 'middle'], ['1359', 'middle'], ['1349', 'middle']
+]);
+const assignmentWords = value => fold(value).match(/[a-z]+/g) || [];
+function approvedAssignmentFormat(row) {
+  const mode = approvedNameFormats.get(clean(row.tag));
+  if (!mode || row.conflicts.length !== 1 || row.conflicts[0] !== 'person differs between sources.' ||
+      row.sources.length !== 2) return false;
+  const mdl = row.sources.find(source => fold(source.sheet) === 'mdl');
+  const carrier = row.sources.find(source => fold(source.sheet) === 'at&t list');
+  if (!mdl || !carrier) return false;
+  const primary = normalize(mdl), other = normalize(carrier);
+  if (clean(primary.tag) !== clean(row.tag) || clean(other.tag) !== clean(row.tag) ||
+      !['serial','imei'].some(key => valid(primary[key]) && valid(other[key]) &&
+          compact(primary[key]) === compact(other[key])) ||
+      ['serial','imei'].some(key => valid(primary[key]) && valid(other[key]) &&
+          compact(primary[key]) !== compact(other[key]))) return false;
+  const a = assignmentWords(primary.person), b = assignmentWords(other.person);
+  if (a.length < 3 || b.length !== 2 || a.at(-1) !== b[1] ||
+      /^(jr|sr|ii|iii|iv)$/.test(a.at(-1))) return false;
+  const same = mode === 'middle' ? a[0] === b[0] :
+    mode === 'short-first' ? a[0] === 'alexander' && b[0] === 'alex' :
+    mode === 'middle-first' && a.slice(1,-1).includes(b[0]);
+  if (!same) return false;
+  row.person = primary.person;
+  return true;
+}
+
 // Names and phone numbers describe assignments, and are never device join keys.
 export function mergeAssets(input) {
   const rows = input.map(normalize).filter(row => row.asset);
@@ -118,6 +152,7 @@ export function mergeAssets(input) {
   }
   for (const row of output) {
     row.conflicts = [...new Set(row.conflicts)];
+    if (approvedAssignmentFormat(row)) row.conflicts = [];
     row.search = fold([row.title, row.type, row.manufacturer, row.person, row.location, row.tag, row.serial, row.imei, row.eid, row.device, row.model, row.phone, row.os].join(' '));
     row.identifiers = [row.tag, row.serial, row.imei, row.eid, row.device].filter(valid).map(compact);
   }
