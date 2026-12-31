@@ -59,13 +59,25 @@ export function parsePortalAccessItem(item){
  if((!legacy&&!tracked)||data.kind!=='portal-access'||!guid.test(data.id||'')||fields.Title!==oid+'-'+data.id.toLowerCase()+'-access')throw Error('Invalid portal access receipt.');
  return {actorId:oid,actor,at,event:data.event,...(tracked?{sessionId:data.sessionId.toLowerCase()}: {})};
 }
+// Owner-reviewed Entra authentication history is evidence, not a portal session receipt.
+// SharePoint's authenticated creator must be the portal owner, not the employee.
+export function parseEntraEvidenceItem(item,ownerOid){
+ const {oid,at:reviewedAt}=verifiedIdentity(item),f=item?.fields;
+ if(!guid.test(ownerOid||'')||oid!==ownerOid.toLowerCase()||!f||typeof f.AuditPayload!=='string')throw Error('Unverified Entra evidence reviewer.');
+ const d=JSON.parse(f.AuditPayload);
+ if(d?.version!==1||d.kind!=='entra-authentication-evidence'||d.source!=='Microsoft Entra interactive sign-in logs'||d.appId!=='24b7adfe-8225-4789-8449-67b5b0056f11'||!guid.test(d.id||'')||!guid.test(d.actorId||'')||f.Title!==oid+'-'+d.id.toLowerCase()+'-entra-evidence'||!Array.isArray(d.events)||d.events.length>500)throw Error('Invalid Entra evidence.');
+ return d.events.map(e=>{
+  if(!guid.test(e.requestId||'')||!validTime(e.at)||Date.parse(e.at)>Date.parse(reviewedAt)||!['success','failure','interrupted'].includes(e.outcome))throw Error('Invalid Entra authentication record.');
+  return {actorId:d.actorId.toLowerCase(),requestId:e.requestId.toLowerCase(),at:e.at,outcome:e.outcome,reviewedAt};
+ });
+}
 const etDay=value=>new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value));
 export const PRESENCE_WINDOW_MS=12*60*1000;
 export function summarizePortalActivity(result,{now=Date.now()}={}){
  const byPerson=new Map(),today=etDay(now);
  const person=oid=>{
   const key=oid.toLowerCase();
-  if(!byPerson.has(key))byPerson.set(key,{at:null,source:'',lastLogin:null,lastLogout:null,lastTimeout:null,loginCount:0,logoutCount:0,timeoutCount:0,todayLogin:0,todayLogout:0,todayTimeout:0,sessions:new Map(),history:[]});
+  if(!byPerson.has(key))byPerson.set(key,{at:null,source:'',lastLogin:null,lastLogout:null,lastTimeout:null,loginCount:0,logoutCount:0,timeoutCount:0,todayLogin:0,todayLogout:0,todayTimeout:0,entraCount:0,entraToday:0,entraFailures:0,lastEntra:null,sessions:new Map(),history:[]});
   return byPerson.get(key);
  };
  const setLatest=(p,key,at)=>{if(!p[key]||Date.parse(at)>Date.parse(p[key]))p[key]=at;};
@@ -104,6 +116,13 @@ export function summarizePortalActivity(result,{now=Date.now()}={}){
  for(const event of result.events||[]){
   if(event.phase!=='succeeded'||!guid.test(event.actorId||'')||!validTime(event.at))continue;
   seen(person(event.actorId),event.at,'Successful asset operation');
+ }
+ const imported=new Set();
+ for(const e of result.entra||[]){
+  if(!guid.test(e.actorId||'')||!guid.test(e.requestId||'')||!validTime(e.at)||!['success','failure','interrupted'].includes(e.outcome)||imported.has(e.requestId))continue;
+  imported.add(e.requestId);const p=person(e.actorId);
+  p.history.push({event:'entra-'+e.outcome,at:e.at,source:'Microsoft Entra · reviewed history',requestId:e.requestId});
+  if(e.outcome==='success'){p.entraCount++;if(etDay(e.at)===today)p.entraToday++;setLatest(p,'lastEntra',e.at);}else p.entraFailures++;
  }
  for(const p of byPerson.values()){
   p.history.sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
@@ -149,7 +168,7 @@ export function sharedAssetJournal(config,fetcher){
    if(!item.id||identity.oid!==oid)throw Error('SharePoint returned a different creator. Do not repeat the operation; contact IT.');
    return item;
   },
-  async activityDelta(token,{cursor,signal,checkSession=()=>true}={}){
+  async activityDelta(token,{cursor,signal,ownerOid,checkSession=()=>true}={}){
    const delta=base+'/delta',initial=delta+'?$select=id,createdBy,createdDateTime,deleted&$expand=fields($select=Title,AuditPayload)&$top=100';
    let next=cursor||initial,final=null;const seen=new Set(),changes=new Map();
    while(next){
@@ -163,7 +182,8 @@ export function sharedAssetJournal(config,fetcher){
      const key=String(item?.id||'');if(!key)throw Error('Missing activity item ID.');
      if(item.deleted){changes.set(key,null);continue;}
      try{
-      if(typeof item?.fields?.Title==='string'&&item.fields.Title.endsWith('-access'))changes.set(key,{access:parsePortalAccessItem(item)});
+      if(typeof item?.fields?.Title==='string'&&item.fields.Title.endsWith('-entra-evidence'))changes.set(key,ownerOid?{entra:parseEntraEvidenceItem(item,ownerOid)}:null);
+      else if(typeof item?.fields?.Title==='string'&&item.fields.Title.endsWith('-access'))changes.set(key,{access:parsePortalAccessItem(item)});
       else{const e=parseSharedListItem(item);changes.set(key,e.phase==='succeeded'?{operation:{actorId:e.actorId,at:e.at,phase:e.phase}}:null);}
      }catch{changes.set(key,{invalid:true});}
     }
@@ -174,9 +194,9 @@ export function sharedAssetJournal(config,fetcher){
    const u=new URL(final),expected=new URL(delta);if(u.origin!==expected.origin||decodeURIComponent(u.pathname)!==decodeURIComponent(expected.pathname)||u.username||u.password||u.hash)throw Error('Unexpected activity cursor.');
    return {cursor:final,changes};
   },
-  async read(token,{signal,checkSession=()=>true}={}){
+  async read(token,{signal,ownerOid,checkSession=()=>true}={}){
    let next=base+'?$select=id,createdBy,createdDateTime&$expand=fields($select=Title,AuditPayload)&$top=100';
-   const seen=new Set(),events=[],access=[];let skipped=0;
+   const seen=new Set(),events=[],access=[],entra=[];let skipped=0;
    while(next){
     if(!checkSession()||signal?.aborted)throw Error('Portal sign-in changed.');
     if(seen.has(next))throw Error('Shared audit pagination repeated.');
@@ -184,13 +204,14 @@ export function sharedAssetJournal(config,fetcher){
     const r=await request(next,token,{signal});if(!r.ok)throw Error('Shared audit history could not be read ('+r.status+').');
     const data=await r.json();if(!Array.isArray(data.value))throw Error('Invalid audit list result.');
     for(const item of data.value){try{
-     if(typeof item?.fields?.Title==='string'&&item.fields.Title.endsWith('-access'))access.push(parsePortalAccessItem(item));
+     if(typeof item?.fields?.Title==='string'&&item.fields.Title.endsWith('-entra-evidence')){if(ownerOid)entra.push(...parseEntraEvidenceItem(item,ownerOid));}
+     else if(typeof item?.fields?.Title==='string'&&item.fields.Title.endsWith('-access'))access.push(parsePortalAccessItem(item));
      else events.push(parseSharedListItem(item));
     }catch{skipped++}}
     next=data['@odata.nextLink'];
    }
    if(!checkSession()||signal?.aborted)throw Error('Portal sign-in changed.');
-   return {events,access,skipped};
+   return {events,access,entra,skipped};
   }
  };
 }

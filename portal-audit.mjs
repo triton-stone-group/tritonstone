@@ -1,4 +1,4 @@
-import {sharedAssetJournal,summarizePortalActivity} from './shared-asset-audit.mjs?v=access261231d';
+import {sharedAssetJournal,summarizePortalActivity} from './shared-asset-audit.mjs?v=entra-history261231h';
 // Portal-level operation journal. It intentionally excludes request/response contents,
 // tokens, URL paths, filenames and employee/contract values. Asset details remain
 // in the shared asset workbook. The journal folder must be provisioned by IT with
@@ -102,10 +102,10 @@ export async function readPortalActivity(signal){
  if(!cache.fallback){
   try{
    let result;
-   try{result=await journal.activityDelta(token,{cursor:cache.cursor,signal,checkSession:current});}
+   try{result=await journal.activityDelta(token,{cursor:cache.cursor,signal,ownerOid:session.actorOid,checkSession:current});}
    catch(e){
     if(e.status!==410||!cache.cursor)throw e;
-    result=await journal.activityDelta(token,{signal,checkSession:current});cache.rows=new Map();
+    result=await journal.activityDelta(token,{signal,ownerOid:session.actorOid,checkSession:current});cache.rows=new Map();
    }
    if(!current())throw errorMessage('Portal session changed.');
    // An incomplete initial response must not be accepted as empty sign-in history.
@@ -114,15 +114,15 @@ export async function readPortalActivity(signal){
     if(entry===null)cache.rows.delete(id);else cache.rows.set(id,entry);
    }
    cache.cursor=result.cursor;
-   raw={events:[],access:[],skipped:0};
-   for(const item of cache.rows.values()){if(item.access)raw.access.push(item.access);else if(item.operation)raw.events.push(item.operation);else if(item.invalid)raw.skipped++;}
+   raw={events:[],access:[],entra:[],skipped:0};
+   for(const item of cache.rows.values()){if(item.access)raw.access.push(item.access);else if(item.operation)raw.events.push(item.operation);else if(item.entra)raw.entra.push(...item.entra);else if(item.invalid)raw.skipped++;}
   }catch(e){
    if(!current())throw e;
    if(cache.cursor&&![400,403,404,405,501].includes(e.status))throw e;
    cache.fallback=true;cache.rows.clear();cache.cursor=null;
   }
  }
- if(!raw){raw=await journal.read(token,{signal,checkSession:current});}
+ if(!raw){raw=await journal.read(token,{signal,ownerOid:session.actorOid,checkSession:current});}
  if(!current())throw errorMessage('Portal session changed.');
  cache.updatedAt=Date.now();
  cache.last={people:summarizePortalActivity(raw),raw,skipped:raw.skipped,updatedAt:cache.updatedAt,mode:cache.fallback?'full':'delta'};

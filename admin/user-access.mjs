@@ -438,13 +438,14 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     if(person.owner)return ['Signed in · this tab','recent'];
     if(!verified||!snapshot?.manifest?.has(fold(person.id)))return ['Access not verified','unknown'];
     if(activityState!=='ready')return [activityState==='loading'?'Checking activity…':'Activity unavailable','unknown'];
-    if(!actual)return [activity?.skipped?'History incomplete':'Not yet confirmed','pending'];
+    if(!actual)return [activity?.skipped?'History incomplete':'No session receipt','pending'];
+    if(!actual.at&&actual.lastEntra)return ['Microsoft sign-in verified','pending'];
     return actual.status==='active'?['Active session','recent']:actual.status==='signed-out'?['Signed out','unknown']:actual.status==='timed-out'?['Timed out','unknown']:actual.status==='unseen'?['No recent signal','pending']:['Access confirmed',''];
   };
   const drawSession=(row,person)=>{
     const cell=ui(row,'div','','access-session'),actual=profile(person),[label,style]=sessionLabel(person,actual);
     ui(cell,'span',label,'access-badge '+style);
-    ui(cell,'small',actual?.at?'Last seen: '+formatTime(actual.at):person.owner?'Current browser session':'No verified activity yet');
+    ui(cell,'small',actual?.at?'Last seen: '+formatTime(actual.at):actual?.lastEntra?'No portal heartbeat · Entra '+formatTime(actual.lastEntra):person.owner?'Current browser session':'No verified portal session yet');
   };
   async function removePerson(x){
     if(busy||!verified||x.owner||!x.permissionId||!window.confirm('Remove portal access for '+(x.name||x.email||'this Microsoft user')+'? Portal-created named source-file grants will be removed. Pre-existing Microsoft permissions will not be changed.'))return;
@@ -513,7 +514,7 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     }catch(e){if(!signal.aborted&&isCurrent())setStatus(e.message||'Employee permission preview unavailable.',true);}
     finally{previewPending=false;if(!signal.aborted&&isCurrent())renderDetail();}
   }
-  const eventsLabel={login:'Signed in',resume:'Existing session confirmed',logout:'Signed out',timeout:'Session timed out',legacy:'Earlier portal access'};
+  const eventsLabel={login:'Signed in',resume:'Existing session confirmed',logout:'Signed out',timeout:'Session timed out',legacy:'Earlier portal access','entra-success':'Microsoft authentication succeeded','entra-failure':'Microsoft authentication failed','entra-interrupted':'Microsoft authentication interrupted'};
   function renderDetail(){
     const person=people().find(x=>fold(x.id)===selectedId);
     detail.hidden=!person;if(!person){detail.replaceChildren();return;}
@@ -531,7 +532,7 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     const close=ui(profileActions,'button','Close');close.onclick=()=>{selectedId='';render();};
     renderPermissions(detail,person);
     const grid=ui(detail,'div','','activity-stats');
-    const items=[['Recorded logins',known?counts.loginCount||0:'—'],['Recorded logouts',known?counts.logoutCount||0:'—'],['Recorded timeouts',known?counts.timeoutCount||0:'—'],['Last recorded login',formatTime(counts.lastLogin)],['Last recorded logout',formatTime(counts.lastLogout)],['Last confirmed activity',formatTime(counts.at)]];
+    const items=[['Recorded logins',known?counts.loginCount||0:'—'],['Recorded logouts',known?counts.logoutCount||0:'—'],['Recorded timeouts',known?counts.timeoutCount||0:'—'],['Last recorded login',formatTime(counts.lastLogin)],['Last recorded logout',formatTime(counts.lastLogout)],['Last confirmed activity',formatTime(counts.at)],['Microsoft sign-in events (reviewed)',known?counts.entraCount||0:'—'],['Last Microsoft sign-in (reviewed)',formatTime(counts.lastEntra)]];
     for(const [label,value] of items){const box=ui(grid,'div','','activity-stat');ui(box,'strong',String(value));ui(box,'span',label);}
     const controls=ui(detail,'div','','access-toolbar'),summary=ui(controls,'strong',known?(counts.todayLogin||0)+' login'+((counts.todayLogin||0)===1?'':'s')+' · '+(counts.todayLogout||0)+' logout'+((counts.todayLogout||0)===1?'':'s')+' today':'Session history');
     const range=ui(controls,'select');range.setAttribute('aria-label','Activity history range');for(const [value,label] of [['today','Today'],['7','Last 7 days'],['30','Last 30 days'],['all','All recorded']])range.add(new Option(label,value));range.value=historyRange;
@@ -539,16 +540,16 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     const events=(counts.history||[]).filter(e=>historyRange==='all'||(historyRange==='today'?today.format(new Date(e.at))===today.format(new Date()):Date.parse(e.at)>=Date.now()-Number(historyRange)*86400000));
     const list=ui(detail,'div','','activity-timeline');
     if(!events.length)ui(list,'div',known?'No recorded session events in this period.':'History has not been verified.','activity-entry');
-    for(const e of events.slice(0,historyLimit)){const entry=ui(list,'div','','activity-entry');ui(entry,'strong',eventsLabel[e.event]||'Portal access');const time=ui(entry,'time',formatTime(e.at));time.dateTime=e.at;}
+    for(const e of events.slice(0,historyLimit)){const entry=ui(list,'div','','activity-entry');const eventLabel=ui(entry,'div');ui(eventLabel,'strong',eventsLabel[e.event]||'Portal access');if(e.source)ui(eventLabel,'small',e.source,'access-muted');const time=ui(entry,'time',formatTime(e.at));time.dateTime=e.at;}
     if(events.length>historyLimit){const more=ui(detail,'button','Show more');more.onclick=()=>{historyLimit+=40;renderDetail();};}
-    ui(detail,'p','Counts are recorded portal sessions only. Refreshing does not create a new login; browser closures or network loss may end a session without a recorded logout.','access-muted');
+    ui(detail,'p','Login/logout totals count recorded portal sessions only. Reviewed Microsoft Entra authentications are shown separately: they confirm successful authentication, not a live portal session or a logout. A browser closure can end a session without a recorded logout.','access-muted');
     if(!person.owner){const footer=ui(detail,'div','','access-toolbar');ui(footer,'span','Permission management','access-muted');const remove=ui(footer,'button','Remove access','danger');remove.disabled=busy||!verified;remove.onclick=()=>void removePerson(person);}
   }
   const render=()=>{
     const query=fold(rosterSearch.value),shown=people().filter(p=>!query||fold((p.name||'')+' '+(p.email||'')).includes(query));
     rosterCount.textContent=shown.length+' of '+people().length+' accounts';
     results.replaceChildren();const hdr=ui(results,'div','','access-row header');hdr.setAttribute('role','row');
-    for(const label of ['Person','Role','Approval','Session','Last recorded login','History'])ui(hdr,'strong',label).setAttribute('role','columnheader');
+    for(const label of ['Person','Role','Approval','Session','Last sign-in','History'])ui(hdr,'strong',label).setAttribute('role','columnheader');
     if(!shown.length)ui(results,'p','No employees match your search.','access-no-results');
     for(const person of shown){
       const row=ui(results,'div','','access-row'+(fold(person.id)===selectedId?' selected':''));row.setAttribute('role','row');
@@ -557,7 +558,7 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
       const allowed=verified&&snapshot?.manifest?.has(fold(person.id));
       ui(row,'span',person.owner?'Protected':allowed?'Approved':'Not verified','access-badge'+(person.owner||allowed?'':' pending'));
       drawSession(row,person);
-      const login=ui(row,'div','','access-session');ui(login,'span',formatTime(profile(person)?.lastLogin),'access-cell');
+      const login=ui(row,'div','','access-session');const personActivity=profile(person);ui(login,'span',formatTime(personActivity?.lastLogin||personActivity?.lastEntra),'access-cell');if(!personActivity?.lastLogin&&personActivity?.lastEntra)ui(login,'small','Microsoft Entra · reviewed history');
       const historyCell=ui(row,'div');const button=ui(historyCell,'button','View activity','activity-link');button.type='button';button.onclick=()=>{selectedId=fold(person.id);historyRange='today';historyLimit=40;render();detail.scrollIntoView({behavior:'smooth',block:'nearest'});};for(const cell of row.children)cell.setAttribute('role','cell');
     }
     const approved=approvedPeople(),fresh=activityState==='ready',allProfiles=[...(activity?.people?.values()||[])];
