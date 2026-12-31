@@ -10,7 +10,7 @@ import {extractRows} from '../knowbe4/report.mjs?v=4';
 import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=applepairs1';
 import {showProductPhoto} from './product-photo-render.mjs?v=applepairs1';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
-import {renderDeviceConfiguration} from './device-configuration.mjs?v=factory261231b';
+import {renderDeviceConfiguration} from './device-configuration.mjs?v=live261231c';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
 import {
   mergeAssets,
@@ -1447,7 +1447,7 @@ export async function mountRoster(view, signal, {
   const assignment=['person','location'];
   const allowed=admin?[...assignment,...hardware]:assignment;
   const uniqueKey=r=>['serial','imei','tag','device'].filter(k=>valid(r[k])&&!/contact|guest|warehouse|reception/i.test(r[k])).map(k=>k+'='+compact(r[k])).join('|');
-  let edits=Object.create(null),ready=false,workbookId,auditRows=[],assetEvents=[],historyNotice='',refreshOpenHistory=null;
+  let edits=Object.create(null),ready=false,workbookId,auditRows=[],assetEvents=[],historyNotice='',refreshOpenHistory=null,refreshOpenConfiguration=null;
   const auditViewState={query:'',kind:''};
   const sharedPath = name => {
     if (!driveRoot) throw Error('Connect to IT SharePoint before accessing shared inventory records.');
@@ -3789,14 +3789,19 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const w=coverage(record),est=estimate(record);
     const life=panes.get('Warranty & lifecycle');
     const configuration=panes.get('Device configuration');
-    renderDeviceConfiguration(configuration,record,fromDell(record),node,detailsGroup,dellTag(record)?factory[compact(record.serial)]:null);
     if(record.manufacturer==='Dell'){
       const plaque=node('button','','service-plaque');
       plaque.type='button';
       plaque.append(node('small','DELL  /  SERVICE TAG'),node('strong',dellTag(record)?record.serial.toUpperCase():'Check identifier'),node('span','View configuration'));
       panes.get('Equipment').append(plaque);
       plaque.onclick=()=>{select('Device configuration');buttons[labels.indexOf('Device configuration')].focus()};
-      const content=node('details');content.append(node('summary','Advanced Dell factory records & support'));configuration.append(content);
+    }
+    function paintConfiguration(){
+      const advancedWasOpen=configuration.querySelector(':scope > details')?.open||false;
+      configuration.replaceChildren();
+      renderDeviceConfiguration(configuration,record,fromDell(record),node,detailsGroup,dellTag(record)?factory[compact(record.serial)]:null);
+      if(record.manufacturer!=='Dell')return;
+      const content=node('details');content.open=advancedWasOpen;content.append(node('summary','Advanced Dell factory records & support'));configuration.append(content);
       if(!dellTag(record))content.append(node('p','A seven-character Dell service tag is required.'));
       else{
         const spec=factory[compact(record.serial)];
@@ -3804,7 +3809,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         const apiRecord=fromDell(record);
         if(apiRecord)presentDell(content,apiRecord,dellData,node,detailsGroup);
         if(spec){detailsGroup(content,'Imported Dell record',Object.entries(spec.values));content.append(node('p','Updated '+spec.importedAt))}
-        else if(!apiRecord)content.append(node('p',hardwarePending?'Factory specifications are still loading. Reopen this record after inventory finishes updating.':'Factory specifications have not been imported for this service tag.'));
+        else if(!apiRecord)content.append(node('p',hardwarePending?'Factory specifications are still loading. This panel will update when the existing sync finishes.':'Factory specifications have not been imported for this service tag.'));
         if(dellReference&&compact(record.serial)===compact(dellReference.serviceTag)){
           const full=node('button','View factory record');full.type='button';
           full.onclick=()=>openDellConfiguration(node,ui,dellReference);content.append(full);
@@ -3814,15 +3819,18 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         content.append(a);
       }
     }
+    paintConfiguration();
+    if(record.manufacturer==='Dell')refreshOpenConfiguration=paintConfiguration;
     detailsGroup(life,'Current schedule',[['Warranty end',w?.end],['Review date',w?.review],['Planned replacement',est.due||'Unscheduled'],['Replacement estimate',est.cost?money(est.cost):'Unpriced']]);
     ui.append(dialog);
-    dialog.addEventListener('close', () => {if(refreshOpenHistory===refreshHistory)refreshOpenHistory=null;dialog.remove()}, {
+    dialog.addEventListener('close', () => {if(refreshOpenHistory===refreshHistory)refreshOpenHistory=null;if(refreshOpenConfiguration===paintConfiguration)refreshOpenConfiguration=null;dialog.remove()}, {
       once: true
     });
     signal.addEventListener('abort', () => dialog.remove(), {
       once: true
     });
     dialog.showModal();
+    if(record.manufacturer==='Dell'&&ready&&!loading&&!demo)void ensureHardware();
   }
 
   const client=workbookClient(signal,owner);
@@ -4157,6 +4165,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         if(signal.aborted)return;
         if(generation!==loadGeneration){hardwareRead=null;requestViewData();return;}
         sourceStatus.textContent=sourceNotes.join(" · ");
+        refreshOpenConfiguration?.();
         if(['Equipment','Lifecycle','Sources & specifications','Asset explorer'].includes(section))draw();
       });
     }
@@ -4172,7 +4181,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   }
   function requestViewData(){
     if(!ready||loading||signal.aborted||demo)return;
-    if(section==='Lifecycle'||section==='Sources & specifications'||section==='Equipment'&&(!equipmentPath||equipmentScope().some(r=>r.manufacturer==='Dell')))void ensureHardware();
+    if(refreshOpenConfiguration||section==='Lifecycle'||section==='Sources & specifications'||section==='Equipment'&&(!equipmentPath||equipmentScope().some(r=>r.manufacturer==='Dell')))void ensureHardware();
     if(section==='Asset explorer'||section==='Equipment'&&equipmentPath?.model||search.value.trim())void ensureEmployees();
     if(section==='Audit log')void ensureAudit();
     if(section==='Sources & specifications'&&!snapshotRead)snapshotRead=checkSnapshot();

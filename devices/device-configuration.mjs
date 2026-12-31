@@ -80,13 +80,28 @@ add('dell',/\bPC14250\b/i,'Dell Pro 14 (PC14250)','https://www.dell.com/en-us/sh
 add('dell',/\bPC16250\b/i,'Dell Pro 16 (PC16250)','https://www.dell.com/en-us/shop/laptop-computers/spd/dellpro16laptoppc16250/pc16250_so_50',{...proStandard,display:'16-inch; configuration varies'});
 add('dell',/\bQCM1250\b/i,'Dell Pro Micro (QCM1250)','https://www.dell.com/en-us/shop/cty/spd/DellProMicroQCM1250',{usbA:'5 standard; 2 extra USB-A optional',usbC:'1 front data port; optional rear USB-C video/PD input',charge:'Dedicated power adapter; optional rear USB-C PD input up to 100 W',video:'Optional rear video module; verify chosen connector',ethernet:'1 gigabit RJ45',audio:'1 headset jack',note:'Optional rear modules vary. Standard front USB-C is a data port, not proof of USB-C charging.'});
 
+
+iphoneModel('iPhone 18 Pro',['A3472','A3713','A3714','A3715'],true,{source:apple+'148590',usbC:'1 (USB 3 up to 10 Gb/s; charging and DisplayPort)',charge:'USB-C; MagSafe or Qi2 wireless charging',display:'6.3-inch touch display',wireless:'Wi-Fi 7 and cellular where supported',sim:'Dual eSIM (US model; verify regional variant)',watts:'Compatible USB-C power adapter; sold separately'});
+ipadModel('iPad mini (A20 Pro)',['A3595','A3596','A3597'],true,'149482',{usbC:'1 (USB 3 up to 10 Gb/s; charging and DisplayPort)',watts:'35 W or higher for fastest supported charging',display:'8.3-inch touch display',chip:'Apple A20 Pro',video:'One external display up to 4K at 60 Hz',wireless:'Wi-Fi 7; 5G/LTE on cellular model',sim:'eSIM on cellular model (no physical SIM)'});
+add('microsoft',/^surface laptop go(?:\s*\(1st gen\))?$/i,'Surface Laptop Go (1st generation)',surface+'surface-laptop-go-1st-gen-specs-and-features',{...surfaceLaptop,chip:'Intel Core i5-1035G1',watts:'39 W Surface power supply'});
+add('microsoft',/\bsurface laptop 4\b/i,'Surface Laptop 4',surface+'surface-laptop-4-features',{usbA:'1 full-size USB-A',usbC:'1 USB-C',other:'Surface Connect',charge:'Surface Connect or compatible USB-C PD',audio:'3.5 mm headset jack',display:'13.5-inch or 15-inch touch display depending on exact model'});
+add('dell',/\bPB13255\b/i,'Dell Pro 13 Plus (PB13255)','https://www.dell.com/en-us/shop/Laptop/spd/DellProPlus13LaptopPB13255/pb13255_reg_01',{usbA:'2 (USB 3.2 Gen 1)',usbC:'2 (Thunderbolt 4; charging, data and display)',charge:'USB-C Power Delivery 3.1',video:'HDMI 2.1; DisplayPort over USB-C',audio:'1 headset jack',dock:'Compatible USB-C / Thunderbolt dock',other:'Optional SIM and smart card',display:'13.3-inch; touch and clamshell/convertible options vary'});
+profiles.push({make:'dell',match:/\boptiplex\s*3020\b/i,variant:/\b(?:small form factor|sff)\b/i,name:'OptiPlex 3020 Small Form Factor',source:'https://dl.dell.com/topicspdf/optiplex-3020-desktop_owners-manual2_en-us.pdf',usbA:'8 (6 USB 2.0, 2 USB 3.0)',usbC:'0',charge:'AC mains power; no USB-C charging',video:'VGA and DisplayPort',ethernet:'1 RJ45',audio:'Front headset; rear audio in/out'});
+profiles.push({make:'dell',match:/\boptiplex\s*9020\b/i,variant:/\b(?:small form factor|sff)\b/i,name:'OptiPlex 9020 Small Form Factor',source:'https://dl.dell.com/manuals/all-products/esuprt_desktop/esuprt_optiplex_desktop/optiplex-9020-desktop_setup%20guide_en-us.pdf',usbA:'10 (6 USB 2.0, 4 USB 3.0)',usbC:'0',charge:'AC mains power; no USB-C charging',video:'VGA and 2 DisplayPort',ethernet:'1 RJ45',audio:'Front and rear audio in/out'});
+add('hp',/\b(?:15-dy1043dx|192L0UA)\b/i,'HP Notebook 15-dy1043dx','https://compbest.com.ua/content/files/hp_15-dy1032dx_specs-19494883.pdf',{usbA:'2 (5 Gb/s)',usbC:'1 (5 Gb/s data only; no charging)',charge:'HP AC Smart Pin; not USB-C charging',watts:'45 W Smart AC adapter',video:'HDMI 1.4b',audio:'1 headset jack',display:'15.6-inch HD touch display',note:'USB-C port does not support power delivery. HP support confirms it is data-only.'});
+add('hp',/\b(?:17-ch2747nr|6Y042UA)\b/i,'HP ENVY 17-ch2747nr','https://www.adorama.com/ihp6y042uar.html',{usbA:'3 USB-A',usbC:'1 Thunderbolt 4 (Power Delivery, DisplayPort, data)',display:'17.3-inch FHD touch display',note:'Confirm the AC adapter and USB-C charging requirements for this exact SKU; do not infer charger wattage from port shape.'});
+add('cradlepoint',/\bW1850(?:-5GB)?\b/i,'Cradlepoint W1850 wideband adapter','https://docs.cradlepoint.com/r/W1850-Wideband-Adapter-Quick-Start-Guide/STEP-5-Connect-to-a-Power-Source.',{charge:'DC power supply or PoE via LAN2',ethernet:'LAN Ethernet; supported PoE on LAN2',poe:'Supported on LAN2 input',network:'5G wideband cellular adapter',note:'Power via LAN2 PoE is not USB-C charging.'});
+add('cradlepoint',/\bLM960A18\b/i,'Telit LM960A18 LTE module','https://www.telit.com/wp-content/uploads/2024/10/TC_LM960A18_Product_Brief.pdf',{usbA:'No external full-size port on module',usbC:'No external USB-C port on module',other:'Mini PCIe host interface; USB 2.0/3.0 electrical interface',charge:'Powered by compatible host equipment',network:'LTE Cat 18 cellular data-only module',wireless:'4G LTE Advanced Pro',note:'This is an internal cellular module, not a standalone hotspot; host connectors vary.'});
+add('cisco',/\bNIM-4G-LTE-NA\b/i,'Cisco NIM-4G-LTE-NA','https://www.cisco.com/c/en/us/products/collateral/routers/4000-series-integrated-services-routers-isr/datasheet-C78-734341.pdf',{network:'4G LTE North America router network interface module',charge:'Powered through compatible Cisco router module slot',wireless:'Multimode LTE / WWAN',other:'Router network interface module; antenna connectors',note:'This is a router add-in module. Connector availability depends on the host router, not this asset alone.'});
+
 const clean=v=>typeof v==='string'||typeof v==='number'?String(v).trim():'';
 const shown=v=>{const s=clean(v);return s&&!/^(?:n\/?a|none recorded|unknown|unclassified|unspecified|not recorded|-)$/i.test(s)?s:unknown};
 export function findDeviceProfile(record,apiRecord){
  const make=clean(record.manufacturer).toLowerCase();
  const model=clean(record.model),identity=(model||clean(record.device)||clean(record.title)).replace(new RegExp('^'+make.replace(/[^a-z0-9 ]/g,'')+'\\s+','i'),''),variant=[identity,clean(record.type)].join(' ');
  if(Array.isArray(record.conflicts)&&record.conflicts.some(c=>/model differs|conflicting.*model/i.test(c)))return null;
- const lookup=(id,v)=>profiles.filter(p=>make.includes(p.make)&&p.match.test(id)&&(!p.variant||p.variant.test(v)));
+ const aliases=new Map([['ipad (10.2-inch, 8th generation)','iPad (8th generation)'],['ipad pro (12.9-inch) (4th generation)','iPad Pro 12.9-inch (4th generation)'],['ipad pro 11" 3rd generation','iPad Pro 11-inch (3rd generation)'],['ipad pro with wi-fi + cellular (9.7-inch, 1st generation) (128 gb space gray)','iPad Pro (9.7-inch)']]);
+ const lookup=(id,v)=>profiles.filter(p=>make.includes(p.make)&&p.match.test(aliases.get(id.toLowerCase())||id)&&(!p.variant||p.variant.test(v)));
  const factoryModel=make==='dell'?clean(apiRecord?.productLineDescription):'';
  const precise=factoryModel?lookup(factoryModel,factoryModel+' '+clean(record.type)):[];
  const matches=lookup(identity,variant);
@@ -155,7 +170,10 @@ export function deviceConfiguration(record,apiRecord,imported){
  };
  const factoryValue=(k,keys=[k])=>factory.get(k)?factory.get(k)+' (as shipped)':importedValue(keys);
  const field=(label,value)=>[label,shown(value)];
- const hardwareValue=(name,aliases,profile='')=>explicitField(record,aliases)||factoryValue(name,aliases)||profile;
+ const modelText=clean(record.model);
+ const ramText=modelText.match(/\b(\d+\s*GB)\s+RAM\b/i)?.[1];
+ const storageText=modelText.match(/\b(\d+(?:\.\d+)?\s*(?:GB|TB))\s+(?:SSD|HDD|storage)\b/i)?.[0]||(['phone','tablet'].includes(kind)?modelText.match(/\b(?:32|64|128|256|512)\s*GB\b/i)?.[0]:'');
+ const hardwareValue=(name,aliases,profile='')=>explicitField(record,aliases)||factoryValue(name,aliases)||(name==='Memory'&&ramText?ramText+' (inventory model text)':name==='Storage'&&storageText?storageText+' (inventory model text)':profile);
  const identity=[field('Manufacturer',record.manufacturer),field('Model',record.model),field('Form factor',record.type)];
  if(clean(apiRecord?.productLineDescription))identity.push(field('Dell verified model / SKU',apiRecord.productLineDescription));
  if(!['display','dock','printer'].includes(kind))identity.push(field('Operating system (inventory)',record.os));
@@ -191,7 +209,7 @@ export function deviceConfiguration(record,apiRecord,imported){
 export function renderDeviceConfiguration(body,record,apiRecord,node,details,imported){
  const c=deviceConfiguration(record,apiRecord,imported),p=c.profile;
  const heading=node('div');heading.style.cssText='display:grid;gap:5px;padding:12px 0;';
- heading.append(node('h3',p?p.name:'Device capabilities'),node('p',p?'Manufacturer model reference • options and upgrades may differ on this individual device.':'No verified model reference yet. Unknown fields are not assumed absent. Check exact model/SKU or manufacturer documentation.'));
+ heading.append(node('h3',p?p.name:'Device capabilities'),node('p',p?'Verified model reference • options and upgrades may differ on this individual device.':'No verified model reference yet. Unknown fields are not assumed absent. Check exact model/SKU or manufacturer documentation.'));
  body.append(heading);
  const cards=node('div');cards.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:10px;margin:0 0 12px;';
  const cardFields=['printer','network'].includes(c.kind)?[c.power[0],c.ports.find(x=>x[0]==='Ethernet'),c.ports[1]]:[c.ports[0],c.ports[1],c.power[0]];
@@ -207,7 +225,7 @@ export function renderDeviceConfiguration(body,record,apiRecord,node,details,imp
  if(c.display.length)details(body,'Display',c.display);
  if(c.wireless.length)details(body,'Wireless & cellular',c.wireless);
  details(body,'Device identity',c.identity);
- if(p){const a=node('a','Manufacturer specifications');a.href=p.source;a.target='_blank';a.rel='noopener noreferrer';body.append(a);}
+ if(p){const a=node('a','Specification source');a.href=p.source;a.target='_blank';a.rel='noopener noreferrer';body.append(a);}
  else if(clean(record.model)){const a=node('a','Find manufacturer specifications');a.href='https://www.google.com/search?q='+encodeURIComponent(clean(record.manufacturer)+' '+clean(record.model)+' official specifications ports charging');a.target='_blank';a.rel='noopener noreferrer';body.append(a);}
  body.append(node('p','Port totals describe built-in connections, not which ones are physically free today. Factory data is as shipped, not a measurement of current installed hardware.'));
 }
