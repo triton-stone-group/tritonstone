@@ -52,14 +52,35 @@ export function matchesViewer(p,account){
   // An ID disagreement never falls back to a matching email.
   return who.id?who.id===fold(account.localAccountId):!!who.email&&who.email===fold(account.username);
 }
+// Microsoft protects this file with named read-only grants. Its private roster also
+// binds the grant to the immutable directory object ID; readers need no permission
+// to enumerate sharing permissions (Graph does not guarantee that to non-owners).
+async function readPrivateRoster(item,signal){
+  const value=item['@microsoft.graph.downloadUrl'];
+  if(!value||new URL(value).protocol!=='https:')throw Error('ROSTER_DOWNLOAD_UNAVAILABLE');
+  const download=await fetch(value,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal});
+  if(!download.ok)throw Error('ROSTER_DOWNLOAD_'+download.status);
+  const data=await download.json();
+  if(data.schema!==2||data.tenant!==TENANT||!Array.isArray(data.operatorIds)||!data.operatorIds.every(guid))throw Error('ROSTER_FORMAT');
+  return new Set(data.operatorIds.map(fold));
+}
 export async function resolveViewerAccess(account,token,signal){
   if(fold(account?.tenantId)!==TENANT||!workEmail(account?.username)||!guid(account?.localAccountId))return false;
   const response=await graph(accessPath,token,signal);
-  if(!response.ok)return false;
+  if(!response.ok)throw Error('ROSTER_ACCESS_'+response.status);
   const item=await response.json();
-  if(item.name!==FILE||!item.file||item.id!==ACCESS_ITEM||item.parentReference?.driveId!==OWNER_DRIVE)return false;
-  const permissions=await pages(sharedItem(item.id)+'/permissions',token,signal);
-  return permissions.some(p=>matchesViewer(p,account));
+  if(item.name!==FILE||!item.file||item.id!==ACCESS_ITEM||item.parentReference?.driveId!==OWNER_DRIVE)throw Error('ROSTER_IDENTITY');
+  return (await readPrivateRoster(item,signal)).has(fold(account.localAccountId));
+}
+async function syncPrivateRoster(token,signal,{item,viewers}){
+  ensureOwned(item);
+  const ids=viewers.map(v=>v.id);
+  if(!ids.every(guid)||!item.eTag)throw Error('The Microsoft roster contains an unverified employee or version.');
+  const body=JSON.stringify({schema:2,tenant:TENANT,operatorIds:[...new Set(ids.map(fold))].sort()});
+  await json(ownItem(item.id)+'/content',token,signal,{method:'PUT',headers:{'Content-Type':'application/json','If-Match':item.eTag},body});
+  const fresh=await readAccess(token,signal), actual=await readPrivateRoster(fresh.item,signal);
+  if(actual.size!==ids.length||ids.some(id=>!actual.has(fold(id))))throw Error('The private sign-in roster update could not be verified.');
+  return fresh;
 }
 function safeRoster(permissions){
   for(const p of permissions){
@@ -140,7 +161,7 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
           if(!match||!fresh.item)throw Error('The roster changed. Refresh before removing access.');
           await json(ownItem(fresh.item.id)+'/permissions/'+encodeURIComponent(x.permissionId),token,signal,{method:'DELETE'});
           const after=await readAccess(token,signal);if(after.viewers.some(z=>z.permissionId===x.permissionId))throw Error('Removal was not verified. Refresh before retrying.');
-          snapshot=after;verified=true;render();setStatus('Access removed. Current operator sessions recheck access periodically.');
+          snapshot=await syncPrivateRoster(token,signal,after);verified=true;render();setStatus('Access removed. Current operator sessions recheck access periodically.');
         }catch(e){setStatus(e.message||'Access removal failed.',true);verified=false;}finally{busy=false;b.disabled=false;}
       };
     }
@@ -168,10 +189,10 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
         if(busy||candidate!==chosen||!verified||!window.confirm('Grant '+chosen.name+' ('+chosen.email+') Asset Management operator access? This uses their own SharePoint permissions; all portal changes require an audit entry.'))return;
         busy=true;grant.disabled=true;find.disabled=true;
         try{check();const writeToken=await getWriteToken();check();const fresh=await ensureAccess(writeToken,signal);
-          if(fresh.viewers.some(v=>v.id===chosen.id||v.email===chosen.email)){snapshot=fresh;render();setNotice('This person already has operator access.');return;}
+          if(fresh.viewers.some(v=>v.id===chosen.id||v.email===chosen.email)){snapshot=await syncPrivateRoster(writeToken,signal,fresh);render();setNotice('This person already has operator access. Sign-in roster verified.');return;}
           const response=await json(ownItem(fresh.item.id)+'/invite',writeToken,signal,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recipients:[{objectId:chosen.id}],roles:['read'],requireSignIn:true,sendInvitation:false,retainInheritedPermissions:true})});
           const after=await readAccess(writeToken,signal);if(!after.viewers.some(v=>v.id===chosen.id||v.email===chosen.email))throw Error('Microsoft did not confirm the named grant. Refresh before retrying.');
-          snapshot=after;verified=true;render();candidate=null;candidateBox.replaceChildren();email.value='';setNotice('Operator permission verified for '+chosen.name+'. They must also have SharePoint inventory and audit permissions before making changes.');
+          snapshot=await syncPrivateRoster(writeToken,signal,after);verified=true;render();candidate=null;candidateBox.replaceChildren();email.value='';setNotice('Operator permission verified for '+chosen.name+'. They must also have SharePoint inventory and audit permissions before making changes.');
         }catch(e){verified=false;setNotice(e.message||'Grant was not confirmed. Refresh the roster.',true);render();}
         finally{busy=false;grant.disabled=false;find.disabled=!verified;}
       };
