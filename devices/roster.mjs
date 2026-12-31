@@ -1352,12 +1352,12 @@ export async function mountRoster(view, signal, {
   let docsLoaded=false;
   manager.ontoggle=()=>{if(manager.open&&!docsLoaded&&locationDocuments){docsLoaded=true;void locationDocuments(locationFiles)}};
   const equipmentViews=node('div','','equipment-view-switch');equipmentViews.setAttribute('role','group');equipmentViews.setAttribute('aria-label','Equipment view');
-  const browseModels=node('button','Browse models'),allDevices=node('button','All devices');
+  const browseModels=node('button','Browse models'),activeDevices=node('button','Active Devices');
   const retiredDevices=node('button','Retired & disposed');
   retiredDevices.onclick=()=>go(4,true,{title:'Retired & disposed',historical:true,items:new Set(),showAll:true});
-  for(const b of [browseModels,allDevices,retiredDevices])b.type='button';
-  browseModels.onclick=()=>go(1);allDevices.onclick=()=>go(4);
-  equipmentViews.append(browseModels,allDevices,retiredDevices);
+  for(const b of [browseModels,activeDevices,retiredDevices])b.type='button';
+  browseModels.onclick=()=>go(1);activeDevices.onclick=()=>go(4);
+  equipmentViews.append(browseModels,activeDevices,retiredDevices);
   const advanced=node('details','','advanced-filter');
   advanced.append(node('summary','Filters and sorting'),controls);
   ui.append(header,stickyControls,equipmentViews,advanced,status,manager,overview,explorer,sources);
@@ -3785,7 +3785,16 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     availableButton.setAttribute('aria-label',demo?'Available inventory disabled in demo':loading&&!records.length&&!cachedSummary?'Available inventory loading':'Available inventory · '+stock+' available devices');
     availableButton.dataset.inStock=String(stock>0);
     equipmentViews.hidden=section!=='Equipment'||demo;
-    browseModels.setAttribute('aria-pressed',String(mode!=='assets'));allDevices.setAttribute('aria-pressed',String(mode==='assets'&&!scope?.historical));
+    // Fleet totals stay independent of the search and advanced filters.
+    if(!equipmentViews.hidden){
+      const active=records.filter(inActiveInventory);
+      const models=new Set(active.map(equipmentModelKey));
+      const count=n=>!records.length&&(loading||!ready)?'…':n.toLocaleString();
+      browseModels.textContent='Browse models ('+count(models.size)+')';
+      activeDevices.textContent='Active Devices ('+count(active.length)+')';
+      retiredDevices.textContent='Retired & disposed ('+count(records.length-active.length)+')';
+    }
+    browseModels.setAttribute('aria-pressed',String(mode!=='assets'));activeDevices.setAttribute('aria-pressed',String(mode==='assets'&&!scope?.historical));
     retiredDevices.setAttribute('aria-pressed',String(!!scope?.historical));
     advanced.hidden=mode!=='assets'||demo;
     const activeFilters=Object.entries(selectors).filter(([k,input])=>k!=='sort'&&input.value).length;
@@ -3810,7 +3819,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const candidates=scope?.historical?records.filter(r=>!inActiveInventory(r))
       :scoped?equipmentScope()
       :scope&&!searching?records.filter(r=>scope.items.has(rowId(r)))
-      :!searching&&section==='Equipment'?records.filter(inActiveInventory):records;
+      :section==='Equipment'&&(!searching||mode==='assets')?records.filter(inActiveInventory):records;
     const visible=filterAssets(candidates.filter(r=>
       (!match.category||r.category===match.category)&&(!match.modelGroup||r.modelGroup===match.modelGroup)&&warrantyMatches(r)),match);
     if(visible.length&&limit>visible.length)limit=Math.ceil(visible.length/8)*8;
