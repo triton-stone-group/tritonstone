@@ -1844,6 +1844,22 @@ export async function mountRoster(view, signal, {
 `;
   style.textContent+=deviceViewerStyles;
   style.textContent+=`
+/* Shared asset header: actions wrap independently of the record title and Close. */
+.mdl-roster dialog.mdl-detail .asset-header-identity{min-width:0;flex:1;}
+.mdl-roster dialog.mdl-detail .asset-header-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:12px;}
+.mdl-roster dialog.mdl-detail .asset-header-actions:empty{display:none;}
+.mdl-roster dialog.mdl-detail .asset-header-actions button{margin:0;min-height:44px;white-space:normal;text-align:center;line-height:1.3;}
+.mdl-roster dialog.mdl-detail .mdl-detail-heading>button{flex:0 0 auto;align-self:flex-start;}
+.mdl-roster dialog.mdl-detail .asset-header-actions button:focus-visible{outline:3px solid white;outline-offset:2px;}
+/* Product documentation belongs with the reference photo, not in the action row. */
+.mdl-roster.night dialog.mdl-detail .asset-pane .device-viewer{background:#fff;color:#172b43;border:1px solid #b8cbe0;border-radius:12px;padding:14px;justify-items:center;gap:10px;}
+.mdl-roster.night dialog.mdl-detail .asset-pane .device-viewer .device-stage{width:100%;max-width:540px;}
+.mdl-roster.night dialog.mdl-detail .asset-pane .device-viewer>a{color:#174b91;background:#e7effb;border:1px solid #b8cbe0;border-radius:8px;padding:10px 16px;min-height:44px;box-sizing:border-box;text-align:center;font-weight:700;}
+.mdl-roster.night dialog.mdl-detail .asset-pane .device-viewer>small{color:#405166;text-align:center;}
+.mdl-roster.night dialog.mdl-detail .asset-pane>.asset-model-lookup{color:#174b91;background:white;border:1px solid #b8cbe0;border-radius:8px;padding:10px 16px;margin:0 0 8px;}
+@media(max-width:560px){.mdl-roster dialog.mdl-detail .asset-header-actions{gap:8px;margin-top:10px}.mdl-roster dialog.mdl-detail .asset-header-actions button{padding:8px 12px;}}
+`;
+  style.textContent+=`
 .mdl-roster .asset-history-summary-simple{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
 .mdl-roster .asset-history-metric{display:grid;align-content:start;gap:3px;padding:13px 15px;border:1px solid #9bacc94d;border-radius:12px;background:#738fa714;min-width:0}
 .mdl-roster .asset-history-metric strong{font-size:25px;line-height:1.2;font-variant-numeric:tabular-nums}
@@ -3557,10 +3573,10 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     title.id = 'it-asset-title';
     dialog.setAttribute('aria-labelledby', title.id);
     close.onclick = () => dialog.close();
-    const identity=node('div');
-    identity.append(node('small',valid(record.tag)?'ASSET  '+record.tag:'IT INVENTORY'),title);
+    const identity=node('div','','asset-header-identity'),headerActions=node('div','','asset-header-actions');
+    identity.append(node('small',valid(record.tag)?'ASSET  '+record.tag:'IT INVENTORY'),title,headerActions);
     if(admin&&!demo&&portalRoot&&valid(record.tag)&&records.filter(r=>fold(r.tag)===fold(record.tag)).length===1){
-      const label=node('button','Asset QR label');label.type='button';identity.append(label);
+      const label=node('button','Asset QR label');label.type='button';headerActions.append(label);
       label.onclick=()=>{
         try{
           const link=labelLink(portalRoot,record.tag),canvas=makeQrCanvas(link),box=node('div');box.style.cssText='display:grid;gap:8px;max-width:320px;margin:10px auto;padding:12px;background:white;color:#172e4a;border-radius:8px';
@@ -3577,8 +3593,6 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       summary.append(photo,identity);
       head.append(summary,close);
     } else {
-      const lookup = modelLookup(record);
-      if (lookup) identity.append(lookup);
       head.append(identity,close);
     }
     const body=node('div','','mdl-detail-body'),tabs=node('div','','asset-tabs');
@@ -3673,7 +3687,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         });
         assignmentPane.append(stockPanel);stockPanel.scrollIntoView({block:'nearest'});
       };
-      identity.append(returned);
+      headerActions.append(returned);
     }
     if(hasAssignee(record)){
       const devices=devicesForPerson(record);
@@ -3690,6 +3704,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         : detailProduct(record)?.source;
       const viewer=detailProduct(record);
       panes.get('Equipment').append(deviceViewer(viewer, model, documentation));
+    } else {
+      const lookup = modelLookup(record);
+      if(lookup)panes.get('Equipment').append(lookup);
     }
     panes.get('Equipment').append(node('h3','Asset category · '+record.category));
     fields('Equipment',[['device','Device name'],['tag','Asset tag'],['manufacturer','Manufacturer'],['type','Form factor'],['model','Model'],['serial','Serial / service tag'],['touch','Touchscreen'],['os','Operating system'],['imei','IMEI'],['eid','EID']]);
