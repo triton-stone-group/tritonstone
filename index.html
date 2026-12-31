@@ -900,7 +900,7 @@ function node(tag,text,cls) {
 }
 
 const portalRoot = new URL('/tritonstone/',location.origin);
-const portalAuditReady=Promise.all([import(new URL('portal-audit.mjs?v=audit261223d',portalRoot)),import(new URL('audit-service.config.mjs?v=shared261223d',portalRoot)),import(new URL('audit-auth.mjs?v=shared261223b',portalRoot)),import(new URL('audit-target.mjs?v=shared261223d',portalRoot))]).then(([audit,{sharedAssetAudit},{createAuditAuthentication},{discoverAuditTarget}])=>{
+const portalAuditReady=Promise.all([import(new URL('portal-audit.mjs?v=access261231c',portalRoot)),import(new URL('audit-service.config.mjs?v=shared261223d',portalRoot)),import(new URL('audit-auth.mjs?v=access261231c',portalRoot)),import(new URL('audit-target.mjs?v=shared261223d',portalRoot))]).then(([audit,{sharedAssetAudit},{createAuditAuthentication},{discoverAuditTarget}])=>{
  const authentication=sharedAssetAudit.enabled&&sharedAssetAudit.clientId&&sharedAssetAudit.clientId!==oneDriveConfig.clientId?createAuditAuthentication({clientId:sharedAssetAudit.clientId,tenantId:oneDriveConfig.tenantId,redirectUri:new URL('microsoft-auth.html',portalRoot).href,getClient:async()=>(await import('https://cdn.jsdelivr.net/npm/@azure/msal-browser@4.25.0/+esm')).PublicClientApplication,currentPortalAccount:()=>microsoftAccount}):null;
  let targetCache=null;
  const getAuditTarget=async()=>{
@@ -912,10 +912,10 @@ const portalAuditReady=Promise.all([import(new URL('portal-audit.mjs?v=audit2612
   try{return await promise}catch(e){if(targetCache?.promise===promise)targetCache=null;throw e;}
  };
  window.addEventListener('triton-session-ended',()=>{targetCache=null;void authentication?.clear()});
- audit.configureAudit(()=>microsoftAccount?{id:microsoftAccount.homeAccountId+':'+sessionAbsoluteExpires,privatePilot:true,isOwner:microsoftAccount.username?.toLowerCase()==='thumphrey@tritonstone.com',sharedList:sharedAssetAudit.enabled?getAuditTarget:null,actorOid:microsoftAccount.localAccountId,getSharedToken:async()=>{
+ audit.configureAudit(()=>microsoftAccount?{id:microsoftAccount.homeAccountId+':'+sessionAbsoluteExpires,privatePilot:true,isOwner:microsoftAccount.username?.toLowerCase()==='thumphrey@tritonstone.com',sharedList:sharedAssetAudit.enabled?getAuditTarget:null,actorOid:microsoftAccount.localAccountId,getSharedToken:async(options)=>{
    if(!authentication)throw Error('Isolated audit sign-in is not configured.');
-   return authentication.getToken();
- },getAppendToken:async()=>{
+   return authentication.getToken(options);
+ },getSharedReadToken:()=>getSharePointToken(false),getAppendToken:async()=>{
    const account=microsoftAccount,request={scopes:['Files.ReadWrite'],account};let result;
    try{result=await microsoft.acquireTokenSilent(request)}catch(error){if(error.name!=='InteractionRequiredAuthError')throw error;result=await microsoft.acquireTokenPopup(request)}
    if(!account||result.account?.homeAccountId!==account.homeAccountId||microsoftAccount?.homeAccountId!==account.homeAccountId)throw Error('Choose the same Triton account.');
@@ -2352,6 +2352,7 @@ const extendedOperatorEmails=new Set(['mthomas@tritonstone.com','bbarnard@triton
 const extendedOperator=()=>portalAccessMode==='asset-operator'&&extendedOperatorEmails.has(microsoftAccount?.username?.toLowerCase());
 const operatorRoutes=()=>extendedOperator()?['Asset Management','Device Inventory','Inventory','Employee Onboarding & Offboarding']:['Asset Management','Device Inventory'];
 let portalAccessCheckTimer;
+let portalActivityPending=null,portalActivityRecordedAt=0,portalActivityAttemptAt=0;
 let resourceIndex;
 let newsletterActive;
 
@@ -3586,7 +3587,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount;
     const isCurrent=()=>!signal.aborted&&current==='User Access'&&microsoftAccount===account&&portalAccessMode==='owner'&&foldAccessOwner(account);
     const getDirectoryToken=async()=>{if(!isCurrent()||!await approvedAccount(account))throw Error('Owner access required.');const request={scopes:['User.ReadBasic.All'],account};let result;try{result=await microsoft.acquireTokenSilent(request)}catch(e){if(e.name!=='InteractionRequiredAuthError')throw e;result=await microsoft.acquireTokenPopup(request)}if(!isCurrent()||result.account?.homeAccountId!==account.homeAccountId)throw Error('Choose the same Triton owner account.');return result.accessToken;};
-    import(new URL('admin/user-access.mjs?v=access261231b',portalRoot)).then(({mountUserAccess})=>{if(isCurrent())return mountUserAccess(view,{account,signal,isCurrent,getReadToken:()=>operationsToken(false,false),getWriteToken:()=>operationsToken(true,true),getDirectoryToken});}).catch(()=>{if(isCurrent())view.append(node('p','User Access could not load. Refresh the portal to retry.'));});
+    import(new URL('admin/user-access.mjs?v=access261231c',portalRoot)).then(({mountUserAccess})=>{if(isCurrent())return mountUserAccess(view,{account,signal,isCurrent,getReadToken:()=>operationsToken(false,false),getWriteToken:()=>operationsToken(true,true),getDirectoryToken,getActivity:async signal=>(await portalAuditReady).readPortalActivity(signal)});}).catch(()=>{if(isCurrent())view.append(node('p','User Access could not load. Refresh the portal to retry.'));});
   }
   else if(current==='Admin Center') {
     const auditPage=new URLSearchParams(location.search).get('section')==='audit';
@@ -5011,6 +5012,8 @@ async function approvedAccount(account) {
 }
 
 function endSession(message = '') {
+  portalActivityPending=null;portalActivityRecordedAt=portalActivityAttemptAt=0;
+  document.getElementById('portal-access-confirmation')?.remove();
   clearInterval(portalAccessCheckTimer);portalAccessMode='owner';
   try{sessionStorage.removeItem('triton.asset-dashboard.summary.v1')}catch{}
   operationsReadCache.clear();
@@ -5038,6 +5041,32 @@ function endSession(message = '') {
 
 function persistSession(){sessionStorage.setItem(sessionKey,JSON.stringify({accountId:microsoftAccount.homeAccountId,expires:sessionExpires,absoluteExpires:sessionAbsoluteExpires}));}
 function armSessionTimer(){clearTimeout(sessionTimer);sessionTimer=setTimeout(checkExpiry,Math.max(0,sessionExpires-Date.now()));}
+// Record only the authorized portal session, never mere Microsoft OAuth success.
+// No background popups. An optional explicit retry is offered if the existing audit identity needs interaction.
+async function confirmPortalActivity(account,{interactive=false}={}){
+  if(!account||account!==microsoftAccount||portalAccessMode!=='asset-operator'||!sessionExpires||Date.now()>=sessionExpires||portalActivityPending)return;
+  const now=Date.now();
+  if(!interactive&&(now-portalActivityRecordedAt<10*60*1000||now-portalActivityAttemptAt<5*60*1000))return;
+  const session=account.homeAccountId+':'+sessionAbsoluteExpires,current=()=>account===microsoftAccount&&portalAccessMode==='asset-operator'&&session===account.homeAccountId+':'+sessionAbsoluteExpires&&Date.now()<sessionExpires;
+  portalActivityAttemptAt=now;const attempt={};portalActivityPending=attempt;
+  try{
+    const audit=await portalAuditReady;if(!current())return;
+    const receipt=await audit.recordPortalAccess(portalActivityRecordedAt?'active':'opened',{interactive});
+    if(!current()||!receipt)return;
+    portalActivityRecordedAt=Date.now();document.getElementById('portal-access-confirmation')?.remove();
+  }catch{
+    if(!current()||portalActivityRecordedAt)return;
+    let notice=document.getElementById('portal-access-confirmation');
+    if(!notice){
+      notice=node('div','','');notice.id='portal-access-confirmation';
+      Object.assign(notice.style,{position:'fixed',bottom:'14px',right:'14px',maxWidth:'min(380px,calc(100vw - 28px))',padding:'13px 15px',background:'#edf5fc',border:'1px solid #b2c8df',borderRadius:'10px',color:'#183758',zIndex:'1000',boxShadow:'0 5px 20px #0003'});
+      notice.append(node('p','Your portal access is approved. Confirm your sign-in in the audit journal so IT can see it.'));
+      const retry=node('button','Confirm portal access','microsoft-login');retry.type='button';retry.style.marginTop='8px';
+      retry.onclick=()=>void confirmPortalActivity(account,{interactive:true});notice.append(retry);
+      const dismiss=node('button','Dismiss');dismiss.type='button';dismiss.style.marginLeft='8px';dismiss.onclick=()=>notice.remove();notice.append(dismiss);document.body.append(notice);
+    }
+  }finally{if(portalActivityPending===attempt)portalActivityPending=null;}
+}
 function startSession(account, expires, absoluteExpires, accessMode='owner') {
   portalAccessMode=accessMode;microsoftAccount = account;
   clearInterval(portalAccessCheckTimer);
@@ -5060,7 +5089,16 @@ function startSession(account, expires, absoluteExpires, accessMode='owner') {
   // Inventory is requested by Home's visible fleet card or Asset Management, not by unrelated sections.
   // The newsletter loads only when opened; alert polling runs after Home has painted.
   if(accessMode==='owner')startSpeedShipAlerts(account);
-  else portalAccessCheckTimer=setInterval(async()=>{if(microsoftAccount!==account||portalAccessMode!=='asset-operator')return;const valid=await verifyViewer(account);if(microsoftAccount===account&&portalAccessMode==='asset-operator'&&!valid)endSession('Your asset operator access could not be verified. Sign in again or contact the portal owner.');},300000);
+  else{
+    void confirmPortalActivity(account);
+    portalAccessCheckTimer=setInterval(async()=>{
+      if(microsoftAccount!==account||portalAccessMode!=='asset-operator')return;
+      const valid=await verifyViewer(account);
+      if(microsoftAccount!==account||portalAccessMode!=='asset-operator')return;
+      if(!valid){endSession('Your asset operator access could not be verified. Sign in again or contact the portal owner.');return;}
+      if(!document.hidden&&Date.now()-lastActivityWrite<10*60*1000)void confirmPortalActivity(account);
+    },300000);
+  }
 }
 
 function checkExpiry() {
@@ -5088,7 +5126,7 @@ async function verifyViewer(account,result,reportFailure=false){
     if(!account||account.tenantId?.toLowerCase()!==oneDriveConfig.tenantId.toLowerCase())return false;
     const auth=result?.scopes?.some(s=>['sites.read.all','files.read.all'].includes(s.toLowerCase()))?result:await microsoft.acquireTokenSilent({scopes:['Files.Read.All'],account});
     if(!auth?.accessToken||auth.account?.homeAccountId!==account.homeAccountId)return false;
-    const {resolveViewerAccess}=await import(new URL('admin/user-access.mjs?v=access261231b',portalRoot));
+    const {resolveViewerAccess}=await import(new URL('admin/user-access.mjs?v=access261231c',portalRoot));
     return await resolveViewerAccess(account,auth.accessToken);
   }catch(error){
     if(reportFailure)throw error;

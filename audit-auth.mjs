@@ -20,17 +20,18 @@ export function createAuditAuthentication({clientId,tenantId,redirectUri,getClie
   await app.initialize();return app;
  })();
  return {
-  async getToken(){
+  async getToken({interactive=true,forceRefresh=true}={}){
    const expected=currentPortalAccount(),epoch=generation;
    if(!expected||normalize(expected.tenantId)!==normalize(tenantId))throw Error('Sign in with your approved Triton account.');
    const app=await client();const scopes=['Lists.SelectedOperations.Selected'];let result;
    const matching=app.getAllAccounts().find(a=>same(a,expected));
    try{
-    result=matching?await app.acquireTokenSilent({scopes,account:matching,forceRefresh:true}):await app.ssoSilent({scopes,loginHint:expected.username});
+    result=matching?await app.acquireTokenSilent({scopes,account:matching,forceRefresh}):await app.ssoSilent({scopes,loginHint:expected.username});
    }catch(error){
     // Microsoft requires interactive SSO when its silent frame is unavailable or consent is needed.
     const code=String(error?.errorCode||'').toLowerCase();
     if(error?.name!=='InteractionRequiredAuthError'&&!['interaction_required','login_required','consent_required','monitor_window_timeout','no_account_error','silent_sso_error','block_iframe_reload','interaction_in_progress'].includes(code))throw error;
+    if(!interactive)throw error;
     if(!same(expected,currentPortalAccount())||epoch!==generation)throw Error('Portal session changed.');
     result=await app.loginPopup({scopes,loginHint:expected.username});
    }

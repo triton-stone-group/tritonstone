@@ -50,6 +50,24 @@ export function parseSharedListItem(item){
  if(data.Title!==eventTitle(oid,e.id,e.phase))throw Error('Audit operation identifier does not match the Microsoft creator.');
  return {...e,id:oid+'-'+e.id,actor,actorId:oid,at,startedAt:at,storage:'SharePoint'};
 }
+export function parsePortalAccessItem(item){
+ const {oid,actor,at}=verifiedIdentity(item),fields=item?.fields;
+ if(!fields||typeof fields.AuditPayload!=='string')throw Error('Incomplete portal access receipt.');
+ const data=JSON.parse(fields.AuditPayload);
+ if(data?.version!==1||data.kind!=='portal-access'||!guid.test(data.id||'')||!['opened','active'].includes(data.event)||fields.Title!==oid+'-'+data.id.toLowerCase()+'-access')throw Error('Invalid portal access receipt.');
+ return {actorId:oid,actor,at,event:data.event};
+}
+export function summarizePortalActivity(result){
+ const byPerson=new Map();
+ const put=(actorId,at,source)=>{
+  if(!guid.test(actorId||'')||!validTime(at))return;
+  const key=actorId.toLowerCase(),previous=byPerson.get(key);
+  if(!previous||Date.parse(at)>Date.parse(previous.at))byPerson.set(key,{at,source});
+ };
+ for(const receipt of result.access||[])put(receipt.actorId,receipt.at,'Portal session');
+ for(const event of result.events||[])if(event.phase==='succeeded')put(event.actorId,event.at,'Successful asset operation');
+ return byPerson;
+}
 export function sharedAssetJournal(config,fetcher){
  const {siteId,listId}=config||{};
  const [host,sId,wId,...extra]=String(siteId||'').split(',');
@@ -61,6 +79,16 @@ export function sharedAssetJournal(config,fetcher){
   return fetcher(target.href,{...opts,redirect:'error',cache:'no-store',headers:{Authorization:'Bearer '+token,...opts.headers}});
  };
  return {
+  async appendAccess(token,expectedOid,event='opened'){
+   if(!guid.test(expectedOid||'')||!['opened','active'].includes(event))throw Error('Invalid portal access receipt.');
+   const oid=expectedOid.toLowerCase(),id=crypto.randomUUID().toLowerCase();
+   const data={version:1,kind:'portal-access',id,event};
+   const response=await request(base,token,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:{Title:oid+'-'+id+'-access',AuditPayload:JSON.stringify(data)}})});
+   if(response.status!==201)throw Error('Portal access receipt was not confirmed ('+response.status+').');
+   const item=await response.json(),identity=verifiedIdentity(item);
+   if(!item.id||identity.oid!==oid)throw Error('Microsoft returned a different access receipt creator.');
+   return {at:identity.at};
+  },
   async append(token,event,expectedOid){
    if(!guid.test(expectedOid||''))throw Error('Sign in with an approved Triton account.');
    const data=normalizedAssetEvent(event),oid=expectedOid.toLowerCase();
@@ -73,18 +101,21 @@ export function sharedAssetJournal(config,fetcher){
   },
   async read(token,{signal,checkSession=()=>true}={}){
    let next=base+'?$select=id,createdBy,createdDateTime&$expand=fields($select=Title,AuditPayload)&$top=100';
-   const seen=new Set(),events=[];let skipped=0;
+   const seen=new Set(),events=[],access=[];let skipped=0;
    while(next){
     if(!checkSession()||signal?.aborted)throw Error('Portal sign-in changed.');
     if(seen.has(next))throw Error('Shared audit pagination repeated.');
     seen.add(next);
     const r=await request(next,token,{signal});if(!r.ok)throw Error('Shared audit history could not be read ('+r.status+').');
     const data=await r.json();if(!Array.isArray(data.value))throw Error('Invalid audit list result.');
-    for(const item of data.value){try{events.push(parseSharedListItem(item))}catch{skipped++}}
+    for(const item of data.value){try{
+     if(typeof item?.fields?.Title==='string'&&item.fields.Title.endsWith('-access'))access.push(parsePortalAccessItem(item));
+     else events.push(parseSharedListItem(item));
+    }catch{skipped++}}
     next=data['@odata.nextLink'];
    }
    if(!checkSession()||signal?.aborted)throw Error('Portal sign-in changed.');
-   return {events,skipped};
+   return {events,access,skipped};
   }
  };
 }

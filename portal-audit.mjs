@@ -1,4 +1,4 @@
-import {sharedAssetJournal} from './shared-asset-audit.mjs?v=shared261223a';
+import {sharedAssetJournal,summarizePortalActivity} from './shared-asset-audit.mjs?v=access261231c';
 // Portal-level operation journal. It intentionally excludes request/response contents,
 // tokens, URL paths, filenames and employee/contract values. Asset details remain
 // in the shared asset workbook. The journal folder must be provisioned by IT with
@@ -74,6 +74,26 @@ export async function runAuditedWrite({description,module,write,store,makeId=()=
  return response;
 }
 function sessionContext(){return context?.()??null}
+// Access receipts share the existing restricted audit list, not the asset workbook.
+// Author and timestamp come from Microsoft, never from the browser's payload.
+export async function recordPortalAccess(event='opened',{interactive=false}={}){
+ const session=sessionContext();if(!session?.id||!session.actorOid||!session.sharedList)return null;
+ const current=()=>sessionContext()?.id===session.id;
+ const target=typeof session.sharedList==='function'?await session.sharedList():session.sharedList;
+ if(!current())throw errorMessage('Portal session changed.');
+ const token=await session.getSharedToken({interactive,forceRefresh:false});
+ if(!current())throw errorMessage('Portal session changed.');
+ return sharedAssetJournal(target,nativeFetch).appendAccess(token,session.actorOid,event);
+}
+export async function readPortalActivity(signal){
+ const session=sessionContext();if(!session?.id||!session.isOwner||!session.sharedList)throw errorMessage('Administrator access required.');
+ const current=()=>sessionContext()?.id===session.id&&!signal?.aborted;
+ const target=typeof session.sharedList==='function'?await session.sharedList():session.sharedList;
+ const token=await session.getSharedReadToken();
+ if(!current())throw errorMessage('Portal session changed.');
+ const result=await sharedAssetJournal(target,nativeFetch).read(token,{signal,checkSession:current});
+ return {people:summarizePortalActivity(result),skipped:result.skipped};
+}
 export function describeRecordChanges(before,after){
  const prev=new Map((before||[]).map(r=>[r.id,r])),next=new Map((after||[]).map(r=>[r.id,r]));let created=0,updated=0,deleted=0;const fields=new Set();
  for(const [id,row] of next){const old=prev.get(id);if(!old){created++;continue;}if(JSON.stringify(old)===JSON.stringify(row))continue;updated++;for(const key of new Set([...Object.keys(old.values||{}),...Object.keys(row.values||{})]))if(old.values?.[key]!==row.values?.[key]&&/^[a-z0-9 /&_-]{1,40}$/i.test(key))fields.add(key);}
