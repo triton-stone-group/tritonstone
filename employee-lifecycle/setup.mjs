@@ -249,7 +249,7 @@ export function mountEmployeeSetup(view,signal,{node,renderRecords,loadPrivateTe
   const actions=add(p,'div','','es-actions');
   if(loadSharedMaster)button(actions,'Refresh shared master',()=>connectShared(true),'primary');
   const label=add(actions,'label','Select workbook');const input=add(label,'input');input.type='file';input.accept='.xlsx';input.onchange=async()=>{const f=input.files?.[0];if(!f)return;const id=++requestId;try{await ingest(await f.arrayBuffer(),f.name,id);}catch{if(!signal.aborted&&id===requestId){status='Unable to read this workbook.';draw();}}};
-  button(actions,privateLoaded?'Refresh private workbooks':'Find private workbooks',async()=>{status='Looking for workbooks in the signed-in OneDrive folder…';draw();try{privateFiles=await loadPrivateTemplates();privateLoaded=true;status=privateFiles.length?'Choose a private workbook below.':'No .xlsx files found in the existing employee transition folder.';}catch(e){status='Unable to load these results. Please try again.';}if(!signal.aborted&&active!=='Transition Records')draw();});
+  if(loadPrivateTemplates&&readPrivateTemplate)button(actions,privateLoaded?'Refresh private workbooks':'Find private workbooks',async()=>{status='Looking for workbooks in the signed-in OneDrive folder…';draw();try{privateFiles=await loadPrivateTemplates();privateLoaded=true;status=privateFiles.length?'Choose a private workbook below.':'No .xlsx files found in the existing employee transition folder.';}catch(e){status='Unable to load these results. Please try again.';}if(!signal.aborted&&active!=='Transition Records')draw();});
   if(privateFiles.length){const s=select(p,'Private workbook',[{value:'',label:'Choose workbook'},...privateFiles.map(f=>({value:f.id,label:f.name}))],'',async fileId=>{if(!fileId)return;const file=privateFiles.find(f=>f.id===fileId);if(!file)return;const id=++requestId;try{await ingest(await readPrivateTemplate(file),file.name,id);}catch(e){if(!signal.aborted&&id===requestId){status='Unable to load these results. Please try again.';draw();}}});s.required=false;}
   if(status){const msg=add(p,'p',status,'es-muted');msg.setAttribute('role','status');}
   add(p,'p','Only reference worksheets are imported. Employee forms, passwords and credentials are excluded. Nothing is uploaded by the workbook selector.','es-muted');
@@ -292,7 +292,7 @@ export function mountEmployeeSetup(view,signal,{node,renderRecords,loadPrivateTe
    switchTab('Transition Records',record);
   });
   else add(p,'p','Transition record changes are available only to the authorized pilot writer. You can still prepare and export your draft.','es-muted');
-  button(a,'Open transition records',()=>switchTab('Transition Records'));button(a,'Open Asset Management',openAssets);
+  if(allowedTabs.includes('Transition Records'))button(a,'Open transition records',()=>switchTab('Transition Records'));if(openAssets)button(a,'Open Asset Management',openAssets);
   button(a,'Clear draft',()=>{if(window.confirm('Clear the current unsaved draft?')){draft=newEmployeeDraft();drafts.set(active,draft);draw();}});
  }
  function draw(){

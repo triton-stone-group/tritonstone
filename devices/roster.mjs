@@ -1080,7 +1080,7 @@ async function parse(bytes, required = true) {
 // Share only the pending primary read within the authenticated session.
 let pendingInventory=null,lastInventory=null;
 const parsedWorkbooks=new Map();
-const summaryKey='triton.asset-dashboard.summary.v2';
+const summaryKey='triton.asset-dashboard.summary.v3';
 const summaryTTL=15*60*1000;
 function clearDashboardSummary(){try{sessionStorage.removeItem(summaryKey)}catch{}}
 function readDashboardSummary(owner,admin){
@@ -3161,7 +3161,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     function sites(parent,full){
       const panel=add(parent,'div','','directory');
       const top=add(panel,'div','','site-top');
-      add(top,'h2',full?'Locations & branch directory':'Largest locations');
+      add(top,'h2',full?(directoryState==='off'?'Inventory locations':'Locations & branch directory'):'Largest locations');
       const blocks=[],cardRefs=new Map();
       let input,highlighted=null;
       function jumpToCard({branch}){
@@ -3171,9 +3171,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         target.focus({preventScroll:true});target.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
       }
       if(full){
-        input=add(top,'input');input.type='search';input.placeholder='Find branch, city, contact or code';input.value=locationQuery;
+        input=add(top,'input');input.type='search';input.placeholder=directoryState==='off'?'Find recorded location code':'Find branch, city, contact or code';input.value=locationQuery;
         input.setAttribute('aria-label','Filter locations');
-        const state=directoryState==='loading'?'Loading branch details…':directoryState==='failed'?'Directory unavailable. Refresh inventory to retry.':confirmedLocations.length+' locations with equipment · '+reviewAssetCount+' devices needing location review';
+        const state=directoryState==='loading'?'Loading branch details…':directoryState==='failed'?'Directory unavailable. Refresh inventory to retry.':directoryState==='off'?named(locations)+' recorded inventory location labels · Branch directory details are not assigned to this account.':confirmedLocations.length+' locations with equipment · '+reviewAssetCount+' devices needing location review';
         add(panel,'small',state);
       }else button(top,'All '+locationSummary,()=>go(2),'chip');
       if(full&&directoryState==='ready'){

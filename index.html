@@ -2107,7 +2107,7 @@ function renderDashboard(view) {
     const key=add(training,'div','','ops-key');
     for(const [name,n,color] of parts)if(n||name!=='Unknown'){const label=add(key,'span');add(label,'i').style.backgroundColor=color;add(label,'span',name+' '+n)}
   },failed(training,trainingStat));
-  track(after(350,()=>import(new URL('devices/roster.mjs?v=stockimp261231a',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
+  track(after(350,()=>import(new URL('devices/roster.mjs?v=stockimp261231b',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
     fleet.replaceChildren();deviceStat(data.total,'MDL · '+data.locations+' inventory labels');
     const top=data.families;
     for(const [name,n] of top){
@@ -2394,7 +2394,7 @@ async function beginImpersonator(details,isCurrent){
 function endImpersonator(){
   if(!impersonator)return;
   resourceRequest?.abort();impersonator=null;closePortalSearch(true);operationsReadCache.clear();contractTextCache.clear();
-  try{sessionStorage.removeItem('triton.asset-dashboard.summary.v1');sessionStorage.removeItem('triton.asset-dashboard.summary.v2')}catch{}
+  try{sessionStorage.removeItem('triton.asset-dashboard.summary.v1');sessionStorage.removeItem('triton.asset-dashboard.summary.v2');sessionStorage.removeItem('triton.asset-dashboard.summary.v3')}catch{}
   go('User Access');if(microsoftAccount&&!portalSessionClosing)startSpeedShipAlerts(microsoftAccount);
 }
 function renderImpersonatorBanner(){
@@ -3684,7 +3684,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount,key=current;
     const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('operations/workspace.css?v=alerts261223',portalRoot).href;view.append(stylesheet);
     const scopedRead=async(name,signal,file)=>{const token=await operationsToken(false,false);signal.throwIfAborted();const r=await readOperations(name,token,signal,file);if(!r.etag&&!r.notCreated)throw Error('Source unavailable');return r.records;};
-    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=stockimp261231a',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
+    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=stockimp261231b',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
     const getDirectoryToken=async interactive=>{
       if(account!==microsoftAccount||!await approvedAccount(account))throw Error('Owner account required');
       const request={scopes:['User.ReadBasic.All'],account};
@@ -3778,14 +3778,14 @@ function render() {
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=stockimp261231a', portalRoot))
+    import(new URL('devices/roster.mjs?v=stockimp261231b', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
         let term=portalQueryFor('Device Inventory');
         let qrTag='';try{if(location.hash.startsWith('#asset='))qrTag=decodeURIComponent(location.hash.slice(7)).slice(0,60);}catch{}
         if(qrTag)term=qrTag;
         const detail=new URLSearchParams(location.search).get('detail');
-        await mountRoster(view, signal, {node, loadBranches:assetViewer?async()=>[]:inventoryBranches, manageLocations:assetViewer?undefined:manageLocations,locationDocuments:assetViewer?undefined:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getPersonalToken: assetViewer?undefined:operationsToken, getWorkbookWriteToken:writeForMountedView,impersonatorReadOnly:!!previewAtMount,assetOperator:assetViewer,assetGrants:assetViewer?effectiveGrants():undefined, ...previewIdentity(),initialQuery:term,initialDetail:qrTag?'Equipment':detail,exactTag:!!qrTag,portalRoot,initialNavigation:history.state?.assetView,onAssetNavigate:saveAssetView,registerNavigation:controller=>registerAssetNavigation(controller,signal),loadRecentShipments:assetViewer?undefined:async()=> (await readOperations('Shipment Tracker',await operationsToken(false,false),signal,speedShipFile)).records,openRecentShipment:assetViewer?undefined:tracking=>go('Shipment Tracker',new URLSearchParams({feed:'speedship',activity:'1'}),tracking)});
+        await mountRoster(view, signal, {node, loadBranches:assetViewer?undefined:inventoryBranches, manageLocations:assetViewer?undefined:manageLocations,locationDocuments:assetViewer?undefined:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getPersonalToken: assetViewer?undefined:operationsToken, getWorkbookWriteToken:writeForMountedView,impersonatorReadOnly:!!previewAtMount,assetOperator:assetViewer,assetGrants:assetViewer?effectiveGrants():undefined, ...previewIdentity(),initialQuery:term,initialDetail:qrTag?'Equipment':detail,exactTag:!!qrTag,portalRoot,initialNavigation:history.state?.assetView,onAssetNavigate:saveAssetView,registerNavigation:controller=>registerAssetNavigation(controller,signal),loadRecentShipments:assetViewer?undefined:async()=> (await readOperations('Shipment Tracker',await operationsToken(false,false),signal,speedShipFile)).records,openRecentShipment:assetViewer?undefined:tracking=>go('Shipment Tracker',new URLSearchParams({feed:'speedship',activity:'1'}),tracking)});
       })
       .catch(() => { if (!signal.aborted) view.append(node('p', 'IT Assets could not load. Refresh the portal to retry.')); });
   }
@@ -3830,7 +3830,7 @@ function render() {
       return {url};
     }
     const loadTrainingVideo=async interactive=>readTrainingTarget(await trainingTarget(interactive));
-    import(new URL('employee-lifecycle/setup.mjs?v=universal261231a',portalRoot))
+    import(new URL('employee-lifecycle/setup.mjs?v=impersonator261231b',portalRoot))
       .then(({mountEmployeeSetup})=>{if(signal.aborted)return;mountEmployeeSetup(view,signal,{
         node,loadTrainingVideo,canCreateRecord:canViewToddFiles,allowedTabs:assetViewer?portalPermissionPolicy.employeeViews(effectiveGrants()):undefined,initialTab:portalQueryFor(key)?'Transition Records':'New Hires',renderRecords:(target,childSignal,initialDraft)=>renderOperations(target,key,childSignal,{showHero:false,initialDraft}),
         loadSharedMaster:async(interactive)=>{
@@ -3846,7 +3846,7 @@ function render() {
           if(!download.ok)throw Error('Workbook download failed.');
           return {name:meta.name,buffer:await download.arrayBuffer()};
         },
-        loadPrivateTemplates:assetViewer?async()=>[]:async()=>listPrivateFolderDocuments(['Employee Onboarding & Offboarding'],await operationsToken(),signal,0,/\.xlsx$/i),
+        loadPrivateTemplates:assetViewer?undefined:async()=>listPrivateFolderDocuments(['Employee Onboarding & Offboarding'],await operationsToken(),signal,0,/\.xlsx$/i),
         readPrivateTemplate:async file=>{
           if(assetViewer)throw Error('Private templates are not available to employees.');
           const token=await operationsToken();
@@ -3857,7 +3857,7 @@ function render() {
           const download=await fetch(meta['@microsoft.graph.downloadUrl'],{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal});
           if(!download.ok)throw Error('Could not download workbook.');
           return download.arrayBuffer();
-        },openAssets:()=>go('Asset Management')
+        },openAssets:assetViewer&&!operatorRoutes().includes('Asset Management')?undefined:()=>go('Asset Management')
       });}).catch(error=>{if(!signal.aborted)view.append(node('p','Employee Setup could not load. Please try again.'));});
   }
   else if(operationModules[current]) void renderOperations(view,current,resourceRequest.signal);
@@ -5024,7 +5024,7 @@ async function runPortalSearch(term){
  }
  async function searchAssets(){
   try{
-   const {searchFleet}=await import(new URL('devices/roster.mjs?v=stockimp261231a',portalRoot));
+   const {searchFleet}=await import(new URL('devices/roster.mjs?v=stockimp261231b',portalRoot));
    const result=await searchFleet({...previewIdentity(),getToken:getSharePointToken},term,signal);
    if(!active())return;
    if(result.total>result.matches.length)limited=true;
@@ -5087,7 +5087,7 @@ function endSession(message = '') {
   portalActivityPending=null;portalActivityState=null;portalActivityAttemptAt=0;portalSessionClosing=false;portalActivityDismissed=false;
   document.getElementById('portal-access-confirmation')?.remove();
   clearInterval(portalAccessCheckTimer);portalAccessMode='owner';portalGrants=[];portalSourceItems={};impersonator=null;el('impersonator-banner')?.remove();
-  try{sessionStorage.removeItem('triton.asset-dashboard.summary.v1');sessionStorage.removeItem('triton.asset-dashboard.summary.v2')}catch{}
+  try{sessionStorage.removeItem('triton.asset-dashboard.summary.v1');sessionStorage.removeItem('triton.asset-dashboard.summary.v2');sessionStorage.removeItem('triton.asset-dashboard.summary.v3')}catch{}
   operationsReadCache.clear();
   contractTextCache.clear();
   closePortalSearch(true);
