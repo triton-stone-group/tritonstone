@@ -927,9 +927,9 @@ async function portalWriteFetch(input,init,scope,changes){
  const audit=await portalAuditReady;
  return audit.makeAuditedFetch(scope||current,changes)(input,init);
 }
-async function auditedRecordsFetch(input,init,scope,before,after){
+async function auditedRecordsFetch(input,init,scope,before,after,reason){
  const audit=await portalAuditReady;
- return audit.makeAuditedFetch(scope,{recordChanges:audit.describeRecordChanges(before,after),recordDetails:audit.describeDetailedRecordChanges(before,after)})(input,init);
+ return audit.makeAuditedFetch(scope,{recordChanges:audit.describeRecordChanges(before,after),recordDetails:audit.describeDetailedRecordChanges(before,after),...(reason?{reason}:{})})(input,init);
 }
 
 
@@ -1340,7 +1340,7 @@ async function syncWwexOutlook(account,signal,interactive=false){
       const latest=await readOperations('Shipment Tracker',token,signal,speedShipFile);
       const result=mergeWwexNotifications(latest.records,messages,()=>crypto.randomUUID());
       if(result.changed){
-        const response=await auditedRecordsFetch(operationsEndpoint('Shipment Tracker',speedShipFile)+':/content',{method:'PUT',signal,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(latest.etag?{'If-Match':latest.etag}:{'If-None-Match':'*'})},body:JSON.stringify({...latest.document,records:result.records})},'Shipment Tracker',latest.records,result.records);
+        const response=await auditedRecordsFetch(operationsEndpoint('Shipment Tracker',speedShipFile)+':/content',{method:'PUT',signal,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(latest.etag?{'If-Match':latest.etag}:{'If-None-Match':'*'})},body:JSON.stringify({...latest.document,records:result.records})},'Shipment Tracker',latest.records,result.records,'Automatic Worldwide Express Outlook shipment status reconciliation');
         if(response.status===412)continue;
         if(!response.ok)throw Error('Private shipment feed could not be saved ('+response.status+').');
         const verified=await readOperations('Shipment Tracker',token,signal,speedShipFile);
