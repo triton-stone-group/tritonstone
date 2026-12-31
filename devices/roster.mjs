@@ -1407,6 +1407,13 @@ export async function mountRoster(view, signal, {
   // Slot 4 is a legacy URL/history alias for Equipment's device list, not a navigation tab.
   const sections=['Dashboard','Equipment','Locations','Lifecycle','Equipment','Sources & specifications'];
   let section='Dashboard',scope=null,equipmentPath=null,selectedLocation='',pendingFilters=null,navGeneration=0,restoringNavigation=false;
+  // Input events only schedule work. Cancel stale result batches immediately.
+  let searchRedrawTimer=null,drawGeneration=0;
+  function cancelSearchRedraw(){
+    if(searchRedrawTimer!==null)clearTimeout(searchRedrawTimer);
+    searchRedrawTimer=null;drawGeneration++;
+  }
+  signal.addEventListener('abort',cancelSearchRedraw,{once:true});
   let startCategory=new URL(location.href).searchParams.get('category');
   const admin=fold(account)==='thumphrey@tritonstone.com';
   const permissions=Array.isArray(assetGrants)?assetGrants:[];
@@ -1520,7 +1527,7 @@ export async function mountRoster(view, signal, {
     }finally{restoringNavigation=false;}
   }
   function go(i,save=true,subset=null,selectedEquipment=null,skipDraw=false){if(!allowedSection(i)||(i===5&&!admin)){i=firstAllowed();subset=null;selectedEquipment=null;}if(i<0)return;
-    if(save)saveNavigation(false);navGeneration++;pendingFilters=null;selectedLocation='';
+    cancelSearchRedraw();if(save)saveNavigation(false);navGeneration++;pendingFilters=null;selectedLocation='';
     if(demo)setDemo(false);
     demoButton.hidden=sections[i]!=='Lifecycle';
     if(i!==2)locationQuery='';
@@ -3786,7 +3793,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   }
   function setEquipmentPath(path){
     if(section!=='Equipment'||mode==='assets'){go(1,true,null,path);return;}
-    saveNavigation(false);navGeneration++;equipmentPath=path;limit=8;search.value='';
+    cancelSearchRedraw();saveNavigation(false);navGeneration++;equipmentPath=path;limit=8;search.value='';
     draw();saveNavigation();header.scrollIntoView({block:'start'});
   }
   function exploreBy(key,value){
@@ -3802,6 +3809,11 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     selectors[key].value=value;draw();saveNavigation(false);
   }
   function draw(){
+    // Background requests can finish while typing; let the scheduled draw use
+    // the latest data rather than rebuilding the list during the keystroke.
+    if(searchRedrawTimer!==null)return;
+    const generation=++drawGeneration;
+    list.inert=false;list.removeAttribute('aria-busy');
     const stock=demo?0:(!records.length&&cachedSummary?cachedSummary.stock:records.filter(available).length);
     availableCount.textContent=demo||loading&&!records.length&&!cachedSummary?'—':String(stock);
     availableButton.disabled=demo||!records.length;
@@ -3864,6 +3876,11 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     list.replaceChildren();
     const groupByEmployee=!scoped&&!!(scope?.personKey&&!searching||searching&&employeeSearchMatcher(records,search.value));
     const grouped=new Map();
+    const deviceGroups=new Map(),scopedDeviceGroups=new Map(),locationCache=new Map();
+    const personKey=r=>r.employeeKey||'raw:'+employeeNameKey(r.person);
+    const collect=(items,map)=>{for(const r of items){if(!hasAssignee(r))continue;const key=personKey(r),group=map.get(key)||[];group.push(r);map.set(key,group);}};
+    if(results){collect(records,deviceGroups);if(scoped)collect(equipmentScope(),scopedDeviceGroups);}
+    const devicesInDraw=(r,onlyScoped=false)=>(onlyScoped?scopedDeviceGroups:deviceGroups).get(personKey(r))||[];
     if(groupByEmployee)for(const record of page.rows){const key=record.employeeKey||record.person;if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(record)}
     function renderDeviceRow(record,groupedRow=false){
       const row=node('div','','mdl-result'+(groupedRow?' employee-device-row':'')),
@@ -3871,7 +3888,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       asset.append(node('strong',record.model||record.device||record.type),node('small',record.manufacturer+' · '+record.type));
       const number=displayPhone(record.phone);
       if(number)asset.append(node('small','Phone · '+number));
-      if(scoped||mode==='assets'){const end=coverage(record)?.end,today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());asset.append(node('small',end?(end<today?'Out of warranty':'In warranty')+' · '+end:'Warranty unknown'));}
+      if(scoped||mode==='assets'){const end=coverage(record)?.end;asset.append(node('small',end?(end<today?'Out of warranty':'In warranty')+' · '+end:'Warranty unknown'));}
       const photo=photoLink(record);
       if(photo)identity.append(photo);
       identity.append(asset);
@@ -3881,7 +3898,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           const person=node('button',record.employeeName||record.person,'mdl-person-link');
           person.type='button';
           person.setAttribute('aria-label','View devices for '+(record.employeeName||record.person));
-          const devices=scoped?equipmentScope().filter(r=>r.employeeKey===record.employeeKey&&hasAssignee(r)):devicesForPerson(record);
+          const devices=devicesInDraw(record,scoped);
           person.onclick=()=>{if(scoped){search.value=record.employeeName||record.person;limit=8;draw();saveNavigation()}else openAssignedDevices(record,devices)};
           assignment.append(person);
           if(devices.length>1)assignment.append(node('small',devices.length+' assigned devices'));
@@ -3895,7 +3912,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       ids.append(node('strong','Asset '+(valid(record.tag)?record.tag:'—')),node('small',(record.manufacturer==='Dell'?'Service tag ':'Serial ')+(valid(record.serial)?record.serial:'—')));
       if(groupedRow&&record.location){
         const code=directoryMatch(record.location).branch?.code||record.location;
-        const personLocations=[...new Set(devicesForPerson(record).map(r=>directoryMatch(r.location).branch?.code||r.location).filter(Boolean))];
+        const key=personKey(record);
+        if(!locationCache.has(key))locationCache.set(key,[...new Set(devicesInDraw(record).map(r=>directoryMatch(r.location).branch?.code||r.location).filter(Boolean))]);
+        const personLocations=locationCache.get(key);
         if(personLocations.length>1)ids.append(node('small',code));
       }
       const details=node('button','Details','mdl-open');
@@ -3908,11 +3927,12 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       row.append(identity,ids,rowActions);
       return row;
     }
+    const tasks=[];
     if(results){
       if(groupByEmployee){
         const groups=[...grouped.values()].sort((a,b)=>(a[0].employeeName||a[0].person).localeCompare(b[0].employeeName||b[0].person));
-        for(const group of groups){
-          const record=group[0],all=devicesForPerson(record);
+        for(const group of groups)tasks.push(()=>{
+          const record=group[0],all=devicesInDraw(record);
           const card=node('article','','employee-result-card');
           const identity=node('div','','employee-card-identity');
           const person=node('button',record.employeeName||record.person,'mdl-person-link');
@@ -3927,9 +3947,25 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           const devices=node('div','','employee-card-devices');
           for(const item of group)devices.append(renderDeviceRow(item,true));
           card.append(identity,devices);
-          list.append(card);
-        }
-      }else for(const record of page.rows)list.append(renderDeviceRow(record));
+          return card;
+        });
+      }else for(const record of page.rows)tasks.push(()=>renderDeviceRow(record));
+    }
+    // Keep all results (including employee groups) but progressively attach
+    // them. Limit each batch by both elapsed time and item count so typing,
+    // scrolling, and navigation can interleave with the render.
+    if(tasks.length){
+      let cursor=0;
+      list.setAttribute('aria-busy','true');
+      const renderBatch=()=>{
+        if(signal.aborted||generation!==drawGeneration)return;
+        const start=performance.now(),fragment=document.createDocumentFragment();
+        let batch=0;
+        do{fragment.append(tasks[cursor++]());batch++;}while(cursor<tasks.length&&batch<12&&performance.now()-start<7);
+        list.append(fragment);
+        if(cursor<tasks.length)setTimeout(renderBatch,0);else list.removeAttribute('aria-busy');
+      };
+      renderBatch();
     }
     if (results && !visible.length) list.append(node('p', 'No matching assets. Clear a filter or try another identifier.', 'mdl-empty'));
     previous.hidden=!results||!page.previous;
@@ -4761,30 +4797,34 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       }else if(!painted&&!demo&&!records.length)overview.replaceChildren(node('p','Check Sources & specifications or refresh inventory.'));
     }
   }
-  refresh.onclick = () => {saveNavigation(false);void load();};
-  clear.onclick = () => {if(!scope?.historical)scope=null;
+  refresh.onclick = () => {cancelSearchRedraw();saveNavigation(false);void load();};
+  clear.onclick = () => {cancelSearchRedraw();if(!scope?.historical)scope=null;
     search.value = '';
     for (const [key, input] of Object.entries(selectors)) input.value = key === 'sort' ? 'title' : '';
     limit = 8;
     draw();saveNavigation();
   };
   search.oninput = () => {
-    navGeneration++;limit = 8;
-    draw();saveNavigation(false);
+    navGeneration++;limit=8;cancelSearchRedraw();
+    list.inert=true;list.setAttribute('aria-busy','true');status.textContent='Searching…';
+    searchRedrawTimer=setTimeout(()=>{
+      searchRedrawTimer=null;if(signal.aborted)return;
+      draw();saveNavigation(false);
+    },220);
   };
   search.onkeydown = event => {
-    if(event.key==='Escape'){search.value='';search.oninput();return}
+    if(event.key==='Escape'){cancelSearchRedraw();search.value='';limit=8;draw();saveNavigation(false);return}
     if (event.key === 'Enter' && search.value.trim()) {
-      draw();
+      cancelSearchRedraw();draw();saveNavigation(false);
       event.preventDefault(); // Keep every matching device visible; do not auto-open the first result.
     }
   };
   for (const input of Object.values(selectors)) input.onchange = () => {
-    limit = 8;
+    cancelSearchRedraw();limit = 8;
     draw();saveNavigation();
   };
   more.onclick = () => {
-    limit += 8;
+    cancelSearchRedraw();limit += 8;
     draw();
   };
   restore();
