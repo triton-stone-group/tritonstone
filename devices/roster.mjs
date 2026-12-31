@@ -1081,7 +1081,12 @@ async function parse(bytes, required = true) {
 // Share only the pending primary read within the authenticated session.
 let pendingInventory=null,lastInventory=null;
 const parsedWorkbooks=new Map();
-const summaryKey='triton.asset-dashboard.summary.v3';
+const uniqueKey=r=>['serial','imei','tag','device'].filter(k=>valid(r[k])&&!/contact|guest|warehouse|reception/i.test(r[k])).map(k=>k+'='+compact(r[k])).join('|');
+// Keep historical assets in the source, audit trail and explicit searches.
+function inActiveInventory(record){
+  return !currentLifecycleStatus(record).split('/').some(part=>/^(retired|disposed|removed from circulation|recycled)$/i.test(part.trim()));
+}
+const summaryKey='triton.asset-dashboard.summary.v4';
 const summaryTTL=15*60*1000;
 function clearDashboardSummary(){try{sessionStorage.removeItem(summaryKey)}catch{}}
 function readDashboardSummary(owner,admin){
@@ -1513,7 +1518,6 @@ export async function mountRoster(view, signal, {
   const hardware=['tag','serial','imei','eid','manufacturer','type','model','touch','os','device','warranty','dueYear','price','status'];
   const assignment=['person','location'];
   const allowed=admin?[...assignment,...hardware]:canEditAsset?[...assignment,'status']:[];
-  const uniqueKey=r=>['serial','imei','tag','device'].filter(k=>valid(r[k])&&!/contact|guest|warehouse|reception/i.test(r[k])).map(k=>k+'='+compact(r[k])).join('|');
   let edits=Object.create(null),ready=false,workbookId,auditRows=[],assetEvents=[],historyNotice='',refreshOpenHistory=null,refreshOpenConfiguration=null;
   const auditViewState={query:'',kind:''};
   let recentShipments=[],recentShipmentState='idle',recentDashboardRefresh=null,recentTimelineRefresh=null;
@@ -1859,10 +1863,11 @@ export async function mountRoster(view, signal, {
   function remember(){
     if(!owner||preview||!coreComplete||!ready||loading||!records.length||!primaryAt||signal.aborted)return;
     lastInventory={owner,time:primaryAt,items:structuredClone(records),purchases:structuredClone(purchaseRows)};
-    const m=canViewFinancials&&purchaseRows!==null?portfolioMetrics(records,purchaseRows,estimate):null;
-    cachedSummary={owner,admin,time:primaryAt,total:records.length,stock:records.filter(available).length,
-      types:counts(records,'category'),brands:counts(records,'manufacturer'),
-      locations:new Set(records.map(r=>r.location).filter(Boolean)).size,
+    const active=records.filter(inActiveInventory);
+    const m=canViewFinancials&&purchaseRows!==null?portfolioMetrics(active,purchaseRows,estimate):null;
+    cachedSummary={owner,admin,time:primaryAt,total:active.length,stock:active.filter(available).length,
+      types:counts(active,'category'),brands:counts(active,'manufacturer'),
+      locations:new Set(active.map(r=>r.location).filter(Boolean)).size,
       activeLocations:directoryState==='ready'?branches.filter(b=>fold(b.values?.Status)!=='closed').length:null,
       finance:m?{paid:m.paid.length,dated:m.dated.length,investment:m.investment,age:m.age}:null};
     writeDashboardSummary(cachedSummary);
@@ -2962,7 +2967,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     }catch{notice.textContent='Could not read Dell Sync. Refresh inventory and check SharePoint access.'}
   }
   const unassigned=asset=>isUnassignedStock(asset.person);
-  const available=asset=>availableInventory(asset,currentLifecycleStatus(asset));
+  const available=asset=>inActiveInventory(asset)&&availableInventory(asset,currentLifecycleStatus(asset));
   function openAvailability(title,items,initialLocation=''){
     if(demo)return;
     const dialog=node('dialog','','operation-dialog mdl-detail inventory-availability-dialog stock-finder');
@@ -3131,6 +3136,10 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     update();
   }
   function dashboard(){
+    const activeView=['Dashboard','Equipment','Locations','Lifecycle'].includes(section);
+    renderDashboard(activeView?records.filter(inActiveInventory):records);
+  }
+  function renderDashboard(records){
     const root=node('div','','fleet');
     overview.replaceChildren(root);
     if(canReviewDelta&&!demo&&section==='Delta'){renderDelta(root);return}
@@ -3450,6 +3459,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const waiting=loading;
       const inventoryMessage=waiting?'Loading inventory…':'Inventory unavailable';
       const hero=button(row,'',()=>go(4),'core');
+      hero.title='Active inventory excludes retired and disposed equipment. Search by serial to find historical records.';
       hero.disabled=!inventoryVisible;
       hero.setAttribute('aria-busy',String(waiting));
       add(hero,'span','Total Equipment','dash-title');
@@ -3745,9 +3755,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     add(report,'small',demo?'DEMO · Sample data only':'As of '+new Date().toLocaleDateString('en-US',{dateStyle:'medium'})+' · '+(preview?'Previous inventory':loading?'Refreshing inventory':'IT Assets'),'life-asof');
   }
   function equipmentScope(){
-    if(!equipmentPath)return records;
+    if(!equipmentPath)return records.filter(inActiveInventory);
     const {category,manufacturer,model}=equipmentPath;
-    return records.filter(r=>(!category||equipmentCategory(r)===category||category==='Phones'&&r.category==='Phones')&&(!manufacturer||r.manufacturer===manufacturer)&&(!model||equipmentModelKey(r)===model));
+    return records.filter(r=>inActiveInventory(r)&&(!category||equipmentCategory(r)===category||category==='Phones'&&r.category==='Phones')&&(!manufacturer||r.manufacturer===manufacturer)&&(!model||equipmentModelKey(r)===model));
   }
   function setEquipmentPath(path){
     if(section!=='Equipment'||mode==='assets'){go(1,true,null,path);return;}
@@ -3793,7 +3803,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const match=filters();
     const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     const warrantyMatches=r=>{if(!match.warranty)return true;const end=coverage(r)?.end;return match.warranty===(end?(end<today?'expired':'active'):'unknown');};
-    const visible=filterAssets((scoped?equipmentScope():scope&&!searching?records.filter(r=>scope.items.has(rowId(r))):records).filter(r=>
+    const visible=filterAssets((scoped?equipmentScope():scope&&!searching?records.filter(r=>scope.items.has(rowId(r))):!searching&&section==='Equipment'?records.filter(inActiveInventory):records).filter(r=>
       (!match.category||r.category===match.category)&&(!match.modelGroup||r.modelGroup===match.modelGroup)&&warrantyMatches(r)),match);
     if(visible.length&&limit>visible.length)limit=Math.ceil(visible.length/8)*8;
     const showAll=searching||!!scope?.showAll;
@@ -4729,7 +4739,18 @@ export async function homeFleet(settings,signal){
   if(!read)throw Error('Account unavailable');
   const {next,readAt}=await read;
   signal.throwIfAborted();
-  const assets=mergeAssets(next.filter(t=>activeSheets.has(fold(t.name))).flatMap(t=>t.records).filter(isAssetSource));
+  const allAssets=mergeAssets(next.filter(t=>activeSheets.has(fold(t.name))).flatMap(t=>t.records).filter(isAssetSource));
+  const statusByKey=new Map();
+  for(const [key,fields] of (next.find(t=>t.name===portalSheet)?.changes||[]).slice(1)){
+    const change=JSON.parse(fields);
+    if(typeof change?.status==='string')statusByKey.set(key,change.status);
+  }
+  const keys=allAssets.map(uniqueKey);
+  const assets=allAssets.filter((asset,i)=>{
+    const key=keys[i];
+    if(key&&statusByKey.has(key)&&keys.indexOf(key)===keys.lastIndexOf(key))asset.status=statusByKey.get(key);
+    return inActiveInventory(asset);
+  });
   const families=new Map();
   for(const asset of assets){const {category}=describeAsset(asset);families.set(category,(families.get(category)||0)+1)}
   return {total:assets.length,unclassified:assets.filter(r=>r.type==='Unclassified'||r.manufacturer==='Unclassified').length,
@@ -4854,7 +4875,7 @@ export async function operationsFleet(settings,signal){
   const {items,source,carrier}=await readFleet(settings,signal,{fresh:true});
   const val=(r,...keys)=>r.sources.map(s=>get(s,...keys)).find(valid)||'';
   const identity=r=>r.sources.filter(s=>fold(get(s,'name','employee name','assigned to'))===fold(r.person));
-  return {source,carrier,items:items.map(r=>{
+  return {source,carrier,items:items.filter(inActiveInventory).map(r=>{
     const related=identity(r);
     const emails=[...new Set(related.map(s=>fold(get(s,'work email','work contact: work email','email'))).filter(x=>/^[^ @]+@[^ @]+\.[^ @]+$/.test(x)))];
     const years=r.dueYear||val(r,'planned replacement year','replacement year','replacement due year');
