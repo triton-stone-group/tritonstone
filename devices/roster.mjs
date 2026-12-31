@@ -10,7 +10,7 @@ import {extractRows} from '../knowbe4/report.mjs?v=4';
 import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=applepairs1';
 import {showProductPhoto} from './product-photo-render.mjs?v=applepairs1';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
-import {renderDeviceConfiguration} from './device-configuration.mjs?v=live261231c';
+import {renderDeviceConfiguration} from './device-configuration.mjs?v=fleetaudit261231a';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
 import {
   mergeAssets,
