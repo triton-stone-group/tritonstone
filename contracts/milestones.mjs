@@ -1,4 +1,4 @@
-import {makeAuditedFetch,auditedFileUpload} from '../portal-audit.mjs?v=access261231c';
+import {makeAuditedFetch,auditedFileUpload} from '../portal-audit.mjs?v=access261231d';
 const fetch=makeAuditedFetch("Contract Management");
 const DAY=86400000;
 const ROOT='https://graph.microsoft.com/v1.0';

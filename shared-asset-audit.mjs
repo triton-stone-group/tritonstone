@@ -54,18 +54,66 @@ export function parsePortalAccessItem(item){
  const {oid,actor,at}=verifiedIdentity(item),fields=item?.fields;
  if(!fields||typeof fields.AuditPayload!=='string')throw Error('Incomplete portal access receipt.');
  const data=JSON.parse(fields.AuditPayload);
- if(data?.version!==1||data.kind!=='portal-access'||!guid.test(data.id||'')||!['opened','active'].includes(data.event)||fields.Title!==oid+'-'+data.id.toLowerCase()+'-access')throw Error('Invalid portal access receipt.');
- return {actorId:oid,actor,at,event:data.event};
+ const legacy=data?.version===1&&['opened','active'].includes(data.event);
+ const tracked=data?.version===2&&guid.test(data.sessionId||'')&&['login','resume','heartbeat','logout','timeout'].includes(data.event);
+ if((!legacy&&!tracked)||data.kind!=='portal-access'||!guid.test(data.id||'')||fields.Title!==oid+'-'+data.id.toLowerCase()+'-access')throw Error('Invalid portal access receipt.');
+ return {actorId:oid,actor,at,event:data.event,...(tracked?{sessionId:data.sessionId.toLowerCase()}: {})};
 }
-export function summarizePortalActivity(result){
- const byPerson=new Map();
- const put=(actorId,at,source)=>{
-  if(!guid.test(actorId||'')||!validTime(at))return;
-  const key=actorId.toLowerCase(),previous=byPerson.get(key);
-  if(!previous||Date.parse(at)>Date.parse(previous.at))byPerson.set(key,{at,source});
+const etDay=value=>new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value));
+export const PRESENCE_WINDOW_MS=12*60*1000;
+export function summarizePortalActivity(result,{now=Date.now()}={}){
+ const byPerson=new Map(),today=etDay(now);
+ const person=oid=>{
+  const key=oid.toLowerCase();
+  if(!byPerson.has(key))byPerson.set(key,{at:null,source:'',lastLogin:null,lastLogout:null,lastTimeout:null,loginCount:0,logoutCount:0,timeoutCount:0,todayLogin:0,todayLogout:0,todayTimeout:0,sessions:new Map(),history:[]});
+  return byPerson.get(key);
  };
- for(const receipt of result.access||[])put(receipt.actorId,receipt.at,'Portal session');
- for(const event of result.events||[])if(event.phase==='succeeded')put(event.actorId,event.at,'Successful asset operation');
+ const setLatest=(p,key,at)=>{if(!p[key]||Date.parse(at)>Date.parse(p[key]))p[key]=at;};
+ const seen=(p,at,source)=>{if(!p.at||Date.parse(at)>Date.parse(p.at)){p.at=at;p.source=source;}};
+ const receipts=(result.access||[]).filter(x=>guid.test(x.actorId||'')&&validTime(x.at)).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
+ for(const receipt of receipts){
+  const p=person(receipt.actorId),{event,at,sessionId}=receipt;
+  if(!sessionId){
+   if(!['opened','active'].includes(event))continue;
+   seen(p,at,'Portal session');
+   if(event==='opened')p.history.push({event:'legacy',at});
+   continue;
+  }
+  if(!guid.test(sessionId)||!['login','resume','heartbeat','logout','timeout'].includes(event))continue;
+  let session=p.sessions.get(sessionId);
+  if(!session){session={id:sessionId,at:null,start:null,login:null,ended:null,endEvent:null};p.sessions.set(sessionId,session);}
+  if(event==='logout'||event==='timeout'){
+   // First confirmed end wins; retrying logout must never increase counts.
+   if(session.ended)continue;
+   session.ended=at;session.endEvent=event;
+   const signout=event==='logout';
+   if(signout){p.logoutCount++;if(etDay(at)===today)p.todayLogout++;setLatest(p,'lastLogout',at);}
+   else{p.timeoutCount++;if(etDay(at)===today)p.todayTimeout++;setLatest(p,'lastTimeout',at);}
+   p.history.push({event,at,sessionId});continue;
+  }
+  // A stale heartbeat cannot reopen a session that already ended.
+  if(session.ended)continue;
+  if(event==='login'&&!session.login){
+   session.login=at;session.start=session.start||at;p.loginCount++;
+   if(etDay(at)===today)p.todayLogin++;
+   setLatest(p,'lastLogin',at);p.history.push({event,at,sessionId});
+  }else if(event==='resume'&&!session.start){session.start=at;p.history.push({event,at,sessionId});}
+  if(!session.at||Date.parse(at)>Date.parse(session.at))session.at=at;
+  seen(p,at,'Portal session');
+ }
+ for(const event of result.events||[]){
+  if(event.phase!=='succeeded'||!guid.test(event.actorId||'')||!validTime(event.at))continue;
+  seen(person(event.actorId),event.at,'Successful asset operation');
+ }
+ for(const p of byPerson.values()){
+  p.history.sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+  const sessions=[...p.sessions.values()];
+  p.activeSessions=sessions.filter(x=>!x.ended&&x.at&&now-Date.parse(x.at)>=0&&now-Date.parse(x.at)<=PRESENCE_WINDOW_MS).length;
+  const mostRecentEnd=sessions.filter(x=>x.ended).sort((a,b)=>Date.parse(b.ended)-Date.parse(a.ended))[0];
+  const anyOpen=sessions.some(x=>!x.ended);
+  p.status=p.activeSessions?'active':anyOpen?'unseen':mostRecentEnd?.endEvent==='logout'?'signed-out':mostRecentEnd?.endEvent==='timeout'?'timed-out':'historical';
+  p.sessionCount=sessions.length;
+ }
  return byPerson;
 }
 export function sharedAssetJournal(config,fetcher){
@@ -73,16 +121,18 @@ export function sharedAssetJournal(config,fetcher){
  const [host,sId,wId,...extra]=String(siteId||'').split(',');
  if(host?.toLowerCase()!=='tritonstonela.sharepoint.com'||!guid.test(sId||'')||!guid.test(wId||'')||extra.length||!guid.test(listId||''))throw Error('Shared asset audit list is not configured.');
  const base=GRAPH+'/sites/'+encodeURIComponent(siteId)+'/lists/'+encodeURIComponent(listId)+'/items';
- const request=(url,token,opts={})=>{
-  const target=new URL(url),safe=new URL(base);
-  if(target.origin!==safe.origin||target.pathname!==safe.pathname||target.username||target.password||target.hash)throw Error('Unexpected shared audit destination.');
+ const request=(url,token,opts={},path=base)=>{
+  const target=new URL(url),safe=new URL(path);
+  if(target.origin!==safe.origin||decodeURIComponent(target.pathname)!==decodeURIComponent(safe.pathname)||target.username||target.password||target.hash)throw Error('Unexpected shared audit destination.');
   return fetcher(target.href,{...opts,redirect:'error',cache:'no-store',headers:{Authorization:'Bearer '+token,...opts.headers}});
  };
  return {
-  async appendAccess(token,expectedOid,event='opened'){
-   if(!guid.test(expectedOid||'')||!['opened','active'].includes(event))throw Error('Invalid portal access receipt.');
+  async appendAccess(token,expectedOid,event='opened',sessionId){
+   const legacy=['opened','active'].includes(event)&&sessionId===undefined;
+   const tracked=['login','resume','heartbeat','logout','timeout'].includes(event)&&guid.test(sessionId||'');
+   if(!guid.test(expectedOid||'')||(!legacy&&!tracked))throw Error('Invalid portal access receipt.');
    const oid=expectedOid.toLowerCase(),id=crypto.randomUUID().toLowerCase();
-   const data={version:1,kind:'portal-access',id,event};
+   const data=tracked?{version:2,kind:'portal-access',id,event,sessionId:sessionId.toLowerCase()}:{version:1,kind:'portal-access',id,event};
    const response=await request(base,token,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:{Title:oid+'-'+id+'-access',AuditPayload:JSON.stringify(data)}})});
    if(response.status!==201)throw Error('Portal access receipt was not confirmed ('+response.status+').');
    const item=await response.json(),identity=verifiedIdentity(item);
@@ -98,6 +148,31 @@ export function sharedAssetJournal(config,fetcher){
    const item=await response.json(),identity=verifiedIdentity(item);
    if(!item.id||identity.oid!==oid)throw Error('SharePoint returned a different creator. Do not repeat the operation; contact IT.');
    return item;
+  },
+  async activityDelta(token,{cursor,signal,checkSession=()=>true}={}){
+   const delta=base+'/delta',initial=delta+'?$select=id,createdBy,createdDateTime,deleted&$expand=fields($select=Title,AuditPayload)&$top=100';
+   let next=cursor||initial,final=null;const seen=new Set(),changes=new Map();
+   while(next){
+    if(!checkSession()||signal?.aborted)throw Error('Portal sign-in changed.');
+    if(seen.has(next)||seen.size>=200)throw Error('Activity delta pagination incomplete.');
+    seen.add(next);
+    const r=await request(next,token,{signal},delta);
+    if(!r.ok){const e=Error('Activity delta unavailable ('+r.status+').');e.status=r.status;throw e;}
+    const data=await r.json();if(!Array.isArray(data.value))throw Error('Invalid activity delta.');
+    for(const item of data.value){
+     const key=String(item?.id||'');if(!key)throw Error('Missing activity item ID.');
+     if(item.deleted){changes.set(key,null);continue;}
+     try{
+      if(typeof item?.fields?.Title==='string'&&item.fields.Title.endsWith('-access'))changes.set(key,{access:parsePortalAccessItem(item)});
+      else{const e=parseSharedListItem(item);changes.set(key,e.phase==='succeeded'?{operation:{actorId:e.actorId,at:e.at,phase:e.phase}}:null);}
+     }catch{changes.set(key,{invalid:true});}
+    }
+    next=data['@odata.nextLink']||null;final=data['@odata.deltaLink']||null;
+   }
+   if(!checkSession()||signal?.aborted)throw Error('Portal sign-in changed.');
+   if(!final)throw Error('Activity delta cursor missing.');
+   const u=new URL(final),expected=new URL(delta);if(u.origin!==expected.origin||decodeURIComponent(u.pathname)!==decodeURIComponent(expected.pathname)||u.username||u.password||u.hash)throw Error('Unexpected activity cursor.');
+   return {cursor:final,changes};
   },
   async read(token,{signal,checkSession=()=>true}={}){
    let next=base+'?$select=id,createdBy,createdDateTime&$expand=fields($select=Title,AuditPayload)&$top=100';

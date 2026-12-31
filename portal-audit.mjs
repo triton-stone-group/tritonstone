@@ -1,4 +1,4 @@
-import {sharedAssetJournal,summarizePortalActivity} from './shared-asset-audit.mjs?v=access261231c';
+import {sharedAssetJournal,summarizePortalActivity} from './shared-asset-audit.mjs?v=access261231d';
 // Portal-level operation journal. It intentionally excludes request/response contents,
 // tokens, URL paths, filenames and employee/contract values. Asset details remain
 // in the shared asset workbook. The journal folder must be provisioned by IT with
@@ -7,9 +7,9 @@ const GRAPH='https://graph.microsoft.com/v1.0';
 const PRIVATE_FOLDER='Triton Portal Audit - Private';
 const nativeFetch=globalThis.fetch.bind(globalThis);
 const mutate=new Set(['POST','PUT','PATCH','DELETE']);
-let context=null,folderCache=null;
-export function configureAudit(next){context=next;folderCache=null;}
-export function clearAudit(){context=null;folderCache=null;}
+let context=null,folderCache=null,portalActivityCache=null;
+export function configureAudit(next){context=next;folderCache=null;portalActivityCache=null;}
+export function clearAudit(){context=null;folderCache=null;portalActivityCache=null;}
 function destination(input){try{return new URL(typeof input==='string'||input instanceof URL?input:input.url,globalThis.location?.href)}catch{return null}}
 export function classifyWrite(input,init={}){
  const method=String(init?.method||input?.method||'GET').toUpperCase();
@@ -76,23 +76,57 @@ export async function runAuditedWrite({description,module,write,store,makeId=()=
 function sessionContext(){return context?.()??null}
 // Access receipts share the existing restricted audit list, not the asset workbook.
 // Author and timestamp come from Microsoft, never from the browser's payload.
-export async function recordPortalAccess(event='opened',{interactive=false}={}){
+export async function recordPortalAccess(event='opened',{interactive=false,sessionId}={}){
  const session=sessionContext();if(!session?.id||!session.actorOid||!session.sharedList)return null;
  const current=()=>sessionContext()?.id===session.id;
  const target=typeof session.sharedList==='function'?await session.sharedList():session.sharedList;
  if(!current())throw errorMessage('Portal session changed.');
  const token=await session.getSharedToken({interactive,forceRefresh:false});
  if(!current())throw errorMessage('Portal session changed.');
- return sharedAssetJournal(target,nativeFetch).appendAccess(token,session.actorOid,event);
+ return sharedAssetJournal(target,nativeFetch).appendAccess(token,session.actorOid,event,sessionId);
 }
+export function clearPortalActivity(){portalActivityCache=null;}
 export async function readPortalActivity(signal){
  const session=sessionContext();if(!session?.id||!session.isOwner||!session.sharedList)throw errorMessage('Administrator access required.');
  const current=()=>sessionContext()?.id===session.id&&!signal?.aborted;
  const target=typeof session.sharedList==='function'?await session.sharedList():session.sharedList;
- const token=await session.getSharedReadToken();
  if(!current())throw errorMessage('Portal session changed.');
- const result=await sharedAssetJournal(target,nativeFetch).read(token,{signal,checkSession:current});
- return {people:summarizePortalActivity(result),skipped:result.skipped};
+ const key=session.id+':'+target.siteId+':'+target.listId;
+ if(portalActivityCache?.key!==key)portalActivityCache={key,rows:new Map(),cursor:null,fallback:false,last:null,updatedAt:0};
+ const cache=portalActivityCache;
+ // If a tenant does not support list delta, limit full history scans to once per minute.
+ if(cache.fallback&&cache.last&&Date.now()-cache.updatedAt<60000)return {...cache.last,people:summarizePortalActivity(cache.last.raw)};
+ const token=await session.getSharedReadToken();if(!current())throw errorMessage('Portal session changed.');
+ const journal=sharedAssetJournal(target,nativeFetch);
+ let raw;
+ if(!cache.fallback){
+  try{
+   let result;
+   try{result=await journal.activityDelta(token,{cursor:cache.cursor,signal,checkSession:current});}
+   catch(e){
+    if(e.status!==410||!cache.cursor)throw e;
+    result=await journal.activityDelta(token,{signal,checkSession:current});cache.rows=new Map();
+   }
+   if(!current())throw errorMessage('Portal session changed.');
+   // An incomplete initial response must not be accepted as empty sign-in history.
+   if(!cache.cursor&&result.changes.size&&[...result.changes.values()].every(v=>v?.invalid))throw errorMessage('Activity delta missing verified fields.');
+   for(const [id,entry] of result.changes){
+    if(entry===null)cache.rows.delete(id);else cache.rows.set(id,entry);
+   }
+   cache.cursor=result.cursor;
+   raw={events:[],access:[],skipped:0};
+   for(const item of cache.rows.values()){if(item.access)raw.access.push(item.access);else if(item.operation)raw.events.push(item.operation);else if(item.invalid)raw.skipped++;}
+  }catch(e){
+   if(!current())throw e;
+   if(cache.cursor&&![400,403,404,405,501].includes(e.status))throw e;
+   cache.fallback=true;cache.rows.clear();cache.cursor=null;
+  }
+ }
+ if(!raw){raw=await journal.read(token,{signal,checkSession:current});}
+ if(!current())throw errorMessage('Portal session changed.');
+ cache.updatedAt=Date.now();
+ cache.last={people:summarizePortalActivity(raw),raw,skipped:raw.skipped,updatedAt:cache.updatedAt,mode:cache.fallback?'full':'delta'};
+ return cache.last;
 }
 export function describeRecordChanges(before,after){
  const prev=new Map((before||[]).map(r=>[r.id,r])),next=new Map((after||[]).map(r=>[r.id,r]));let created=0,updated=0,deleted=0;const fields=new Set();

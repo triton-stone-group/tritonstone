@@ -138,6 +138,9 @@ export function assetMatcher(records, query) {
       return names.every(word=>parts.includes(word));
     };
     if(records.some(assigned))return assigned;
+    // Match the start of a name word while it is still being typed.
+    const partial=row=>{const parts=nameParts(row.person);return names.every(word=>parts.some(part=>part.startsWith(word)));};
+    if(records.some(partial))return partial;
   }
   const words=term.split(/\s+/),id=compact(term);
   const required=words.filter(word=>/^[a-z]+$/.test(word)&&records.some(r=>nameParts(r.person).includes(word)));
