@@ -283,22 +283,93 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
   .access-workspace .access-status{font-size:14px;line-height:1.5;color:#244660;white-space:pre-wrap}.access-workspace .access-status.error{color:#962e35!important}
   @media(max-width:1100px){.access-workspace .access-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.access-workspace .access-row,.access-workspace .access-row.candidate{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.access-workspace .access-person,.access-workspace .access-session{grid-column:1/-1}.access-workspace .access-row.header{display:none}}
   @media(max-width:560px){.access-workspace .access-panel{padding:12px}.access-workspace .access-stat{padding:9px;gap:6px}.access-workspace .access-gauge{width:44px;height:44px}.access-workspace .activity-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.access-workspace .activity-entry{grid-template-columns:1fr}.access-workspace .access-stat strong{font-size:22px}}
+
+  /* Enterprise access console: compact metrics, control strip and a real roster grid. */
+  .access-workspace{max-width:1500px;gap:14px;font-size:14px}
+  .access-workspace .access-header{padding:4px 2px 6px;align-items:center}
+  .access-workspace .access-header h1{font-size:clamp(1.55rem,2.3vw,2rem);font-weight:720;letter-spacing:-.025em}
+  .access-workspace .access-header p{margin-top:4px;font-size:.89rem}
+  .access-workspace .access-live{font-size:.8rem;gap:7px}
+  .access-workspace .access-live-dot{width:7px;height:7px;box-shadow:none}
+  .access-workspace .access-panel{padding:16px 20px;border-radius:8px;background:#fbfdff;gap:13px}
+  .access-workspace .access-summary-panel{padding:0;background:#173351;border:1px solid #4c6686;overflow:hidden}
+  .access-workspace .access-stats{gap:0;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .access-workspace .access-stat{position:relative;display:flex;align-items:stretch;flex-direction:column;justify-content:center;gap:7px;border:0;border-right:1px solid #4a6281;border-radius:0;padding:17px 23px;background:transparent;color:#dce9f7;min-height:100px}
+  .access-workspace .access-stat:last-child{border-right:0}
+  .access-workspace .access-stat-copy{gap:4px;order:0}
+  .access-workspace .access-stat strong{font-size:31px;line-height:1;color:#fff;font-weight:670;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+  .access-workspace .access-stat-copy span{color:#ccdaea;font-size:.78rem;font-weight:500}
+  .access-workspace .access-gauge{order:1;display:block;border-radius:2px;width:calc(100% - 39px);height:4px;background:#45617e;margin:1px 0 3px}
+  .access-workspace .access-gauge::before{inset:0 auto 0 0;width:var(--usage,0%);border-radius:2px;background:#63c7ad}
+  .access-workspace .access-gauge span{position:absolute;inset:-8px auto auto calc(100% + 7px);font-size:11px;font-weight:650;color:#cfdfec;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .access-workspace .access-roster{padding:0;gap:0;overflow:hidden}
+  .access-workspace .access-roster-heading{padding:16px 20px 13px;border-bottom:1px solid #dce5ef}
+  .access-workspace .access-roster-heading h2{font-size:1.13rem;font-weight:700;letter-spacing:-.013em}
+  .access-workspace .access-roster-heading .access-toolbar{gap:7px}
+  .access-workspace .access-roster-controls{padding:10px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#f3f7fb;border-bottom:1px solid #dce5ef}
+  .access-workspace .access-roster-status{display:flex;flex-wrap:wrap;align-items:center;gap:5px 14px;padding:10px 20px;border-bottom:1px solid #dce5ef;background:#f9fbfd}
+  .access-workspace .access-roster-status .access-status{font-size:.81rem;font-weight:650}
+  .access-workspace .access-roster-status .access-muted{font-size:.77rem}
+  .access-workspace .access-roster-filter{display:flex;gap:10px;align-items:center;flex-wrap:wrap;flex:1;min-width:0}
+  .access-workspace .access-roster-filter input{width:min(280px,100%);height:34px;min-height:34px;border-radius:5px;padding:6px 10px;font-size:.84rem;background:#fff}
+  .access-workspace .access-roster-count{font-size:.77rem;color:#526b82;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .access-workspace .access-table-scroller{overflow-x:auto;min-width:0}
+  .access-workspace .access-table{min-width:840px}
+  .access-workspace .access-table .access-row{grid-template-columns:minmax(188px,1.3fr) minmax(116px,.76fr) minmax(112px,.7fr) minmax(160px,1.12fr) minmax(164px,1fr) minmax(83px,.42fr);gap:14px;padding:12px 20px;min-height:65px;align-items:center}
+  .access-workspace .access-table .access-row.header{display:grid;min-height:34px;padding-block:9px;background:#e8eff7;color:#486078;font-size:.73rem;font-weight:700;letter-spacing:.02em;text-transform:uppercase;border-bottom:1px solid #c8d5e5}
+  .access-workspace .access-table .access-row:nth-child(odd):not(.header){background:#f7faff}
+  .access-workspace .access-table .access-row:hover:not(.header),.access-workspace .access-table .access-row.selected{background:#eaf2fc}
+  .access-workspace .access-table .access-person,.access-workspace .access-table .access-session{grid-column:auto}
+  .access-workspace .access-person{gap:2px}
+  .access-workspace .access-person small,.access-workspace .access-session small{color:#536b82!important;font-size:.75rem}
+  .access-workspace .access-cell{font-size:.83rem;font-variant-numeric:tabular-nums}
+  .access-workspace .access-badge,.access-workspace .access-badge.pending,.access-workspace .access-badge.unknown,.access-workspace .access-badge.recent{display:inline-flex;align-items:center;gap:6px;background:transparent;border:0;border-radius:0;padding:0;font-size:.78rem;line-height:1.35;font-weight:650;color:#246342!important}
+  .access-workspace .access-badge::before{content:'';width:7px;height:7px;border-radius:50%;background:#318260;flex:none}
+  .access-workspace .access-badge.pending{color:#8a6017!important}.access-workspace .access-badge.pending::before{background:#cb9434}
+  .access-workspace .access-badge.unknown{color:#65778a!important}.access-workspace .access-badge.unknown::before{background:#8594a6}
+  .access-workspace .access-badge.recent{color:#17633c!important}
+  .access-workspace .access-session{gap:3px}
+  .access-workspace button,.access-workspace select,.access-workspace .access-entra{min-height:34px;padding:6px 11px;border-radius:5px;font-size:.8rem;font-weight:600;line-height:1.3;white-space:normal}
+  .access-workspace button.primary{background:#234d80;border-color:#234d80;color:#fff}
+  .access-workspace button.primary:hover{background:#1b3e68;border-color:#1b3e68}
+  .access-workspace button.access-name{min-height:0;padding:0;background:transparent;color:#164c80;border:0;font-size:.88rem;font-weight:700;text-decoration:none}
+  .access-workspace button.access-name:hover,.access-workspace button.activity-link:hover{text-decoration:underline;text-underline-offset:3px;background:transparent}
+  .access-workspace button.activity-link{min-height:28px;padding:3px 0;text-align:left;border:0;background:transparent;font-size:.79rem;font-weight:650;text-decoration:none;color:#1b527f}
+  .access-workspace .access-admin-note{border-top:1px solid #dce5ef;padding:10px 20px;color:#51677e;font-size:.78rem}
+  .access-workspace .access-admin-note summary{cursor:pointer;font-weight:650;color:#355775}
+  .access-workspace .access-admin-note p{padding-top:6px;color:#51677e}
+  .access-workspace .access-entra{display:inline-flex;align-items:center;justify-content:center;min-height:34px;text-decoration:none;border:1px solid #c3d0df;background:#fff;color:#345674}
+  .access-workspace .access-entra:hover{background:#edf4fc}
+  .access-workspace .access-detail{border-top:2px solid #2f679a;gap:16px}
+  .access-workspace .access-detail h2{font-size:1.18rem}
+  .access-workspace .activity-stats{gap:0;border:1px solid #d6e1ee;border-radius:6px;overflow:hidden}
+  .access-workspace .activity-stat{background:#f6f9fd;border:none;border-right:1px solid #d6e1ee;border-bottom:1px solid #d6e1ee;border-radius:0;padding:13px}
+  .access-workspace .activity-stat strong{font-size:1rem;font-weight:680;font-variant-numeric:tabular-nums}
+  .access-workspace .grant-panel{border-radius:5px;margin:0;background:#fff}
+  .access-workspace .grant-module{border-radius:4px}
+  .access-workspace .grant-option input{min-height:0}
+  .access-workspace .access-no-results{padding:22px;color:#58718a;font-size:.86rem}
+  @media(max-width:850px){.access-workspace .access-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.access-workspace .access-stat{padding:15px;min-height:86px}.access-workspace .access-stat:nth-child(2){border-right:0}.access-workspace .access-stat:nth-child(-n+2){border-bottom:1px solid #4a6281}.access-workspace .access-roster-heading,.access-workspace .access-roster-controls,.access-workspace .access-roster-status,.access-workspace .access-admin-note{padding-inline:12px}.access-workspace .access-stat strong{font-size:26px}}
   `;
   const head=ui(sheet,'header','','access-header'),headText=ui(head,'div');
-  ui(headText,'h1','User Access');ui(headText,'p','Employee permissions and portal sign-in activity.');
+  ui(headText,'h1','User Access');ui(headText,'p','Manage employee access and monitor portal sessions.');
   const live=ui(head,'div','','access-live'),liveDot=ui(live,'span','','access-live-dot'),liveText=ui(live,'span','Connecting…');
-  const roleCard=ui(sheet,'section','','access-panel'),stats=ui(roleCard,'div','','access-stats');
+  const roleCard=ui(sheet,'section','','access-panel access-summary-panel'),stats=ui(roleCard,'div','','access-stats');
   let gauge,gaugeText;
   const tiles=['Active / recently seen','Approved accounts','Sign-ins today','Sign-outs today'].map((t,index)=>{const d=ui(stats,'div','','access-stat');if(index===0){gauge=ui(d,'div','','access-gauge');gaugeText=ui(gauge,'span','—');}
     const copy=ui(d,'div','','access-stat-copy');const v=ui(copy,'strong','—');ui(copy,'span',t);return v;});
-  const roster=ui(sheet,'section','','access-panel'),toolbar=ui(roster,'div','','access-toolbar');
+  const roster=ui(sheet,'section','','access-panel access-roster'),toolbar=ui(roster,'div','','access-toolbar access-roster-heading');
   ui(toolbar,'h2','Access roster');const actions=ui(toolbar,'div','','access-toolbar'),refresh=ui(actions,'button','Refresh'),addToggle=ui(actions,'button','Add employee','primary');
   const syncMap=ui(actions,'button','Sync Locations map');syncMap.title='Update the read-only branch map for every approved Locations user';
   const entra=ui(actions,'a','Microsoft approvals','access-entra');entra.href='https://entra.microsoft.com/#view/Microsoft_AAD_IAM/ManagedAppMenuBlade/~/Permissions/appId/24b7adfe-8225-4789-8449-67b5b0056f11/objectId/8b75432a-2769-45d3-9e5c-dd803ac6e13d';entra.target='_blank';entra.rel='noopener noreferrer';entra.title='Open Entra: Enterprise apps > Admin consent requests';
-  ui(roster,'p','Microsoft app consent was verified on December 31, 2026. Existing delegated permissions already have organization-wide admin consent. Add named employees below; their work account and private roster grant remain required.','access-muted');
-  const status=ui(roster,'p','Reading Microsoft access permissions…','access-status');status.setAttribute('role','status');
-  const activityStatus=ui(roster,'p','Checking session activity…','access-muted');
-  const results=ui(roster,'div');
+  const filterRow=ui(roster,'div','','access-roster-controls'),filterHost=ui(filterRow,'div','','access-roster-filter');
+  const rosterSearch=ui(filterHost,'input');rosterSearch.type='search';rosterSearch.placeholder='Search employees…';rosterSearch.setAttribute('aria-label','Search employee access roster');
+  const rosterCount=ui(filterHost,'span','','access-roster-count');
+  const statusStrip=ui(roster,'div','','access-roster-status');
+  const status=ui(statusStrip,'p','Reading Microsoft access permissions…','access-status');status.setAttribute('role','status');
+  const activityStatus=ui(statusStrip,'p','Checking session activity…','access-muted');
+  const tableScroll=ui(roster,'div','','access-table-scroller'),results=ui(tableScroll,'div','','access-table');results.setAttribute('role','table');results.setAttribute('aria-label','Employee access roster');
+  const consentDetails=ui(roster,'details','','access-admin-note');ui(consentDetails,'summary','Microsoft consent and access policy');ui(consentDetails,'p','Microsoft app consent was verified on December 31, 2026. Existing delegated permissions have organization-wide admin consent. Named employees must still have their work account and private roster grant.');
   const detail=ui(sheet,'section','','access-panel access-detail');detail.hidden=true;
   const add=ui(sheet,'section','','access-panel');add.hidden=true;
   addToggle.onclick=()=>{add.hidden=!add.hidden;addToggle.textContent=add.hidden?'Add employee':'Hide employee form';if(!add.hidden)add.scrollIntoView({behavior:'smooth',block:'nearest'});};ui(add,'h2','Add a person');ui(add,'p','Find a Triton employee by work email. New employees start with standard Asset Management access. Click their name after adding them to choose individual sections and approved company-file access. Owner-only tools and private files stay protected.','access-muted');
@@ -450,17 +521,20 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     if(!person.owner){const footer=ui(detail,'div','','access-toolbar');ui(footer,'span','Permission management','access-muted');const remove=ui(footer,'button','Remove access','danger');remove.disabled=busy||!verified;remove.onclick=()=>void removePerson(person);}
   }
   const render=()=>{
-    results.replaceChildren();const hdr=ui(results,'div','','access-row header');
-    for(const label of ['Person','Role','Approval','Session','Last recorded login','History'])ui(hdr,'strong',label);
-    for(const person of people()){
-      const row=ui(results,'div','','access-row'+(fold(person.id)===selectedId?' selected':''));
+    const query=fold(rosterSearch.value),shown=people().filter(p=>!query||fold((p.name||'')+' '+(p.email||'')).includes(query));
+    rosterCount.textContent=shown.length+' of '+people().length+' accounts';
+    results.replaceChildren();const hdr=ui(results,'div','','access-row header');hdr.setAttribute('role','row');
+    for(const label of ['Person','Role','Approval','Session','Last recorded login','History'])ui(hdr,'strong',label).setAttribute('role','columnheader');
+    if(!shown.length)ui(results,'p','No employees match your search.','access-no-results');
+    for(const person of shown){
+      const row=ui(results,'div','','access-row'+(fold(person.id)===selectedId?' selected':''));row.setAttribute('role','row');
       const info=ui(row,'div','','access-person');const nameButton=ui(info,'button',person.name||person.email||'Microsoft user','access-name');nameButton.type='button';nameButton.onclick=()=>{selectedId=fold(person.id);if(!person.owner)grantOpen.add(selectedId);render();detail.scrollIntoView({behavior:'smooth',block:'nearest'});};ui(info,'small',person.email||'Verified Microsoft identity');
       ui(row,'span',person.owner?'Portal owner':'Portal employee','access-cell');
       const allowed=verified&&snapshot?.manifest?.has(fold(person.id));
       ui(row,'span',person.owner?'Protected':allowed?'Approved':'Not verified','access-badge'+(person.owner||allowed?'':' pending'));
       drawSession(row,person);
       const login=ui(row,'div','','access-session');ui(login,'span',formatTime(profile(person)?.lastLogin),'access-cell');
-      const button=ui(row,'button','View activity','activity-link');button.type='button';button.onclick=()=>{selectedId=fold(person.id);historyRange='today';historyLimit=40;render();detail.scrollIntoView({behavior:'smooth',block:'nearest'});};
+      const historyCell=ui(row,'div');const button=ui(historyCell,'button','View activity','activity-link');button.type='button';button.onclick=()=>{selectedId=fold(person.id);historyRange='today';historyLimit=40;render();detail.scrollIntoView({behavior:'smooth',block:'nearest'});};for(const cell of row.children)cell.setAttribute('role','cell');
     }
     const approved=approvedPeople(),fresh=activityState==='ready',allProfiles=[...(activity?.people?.values()||[])];
     const activeCount=fresh&&approved?approved.filter(p=>p.owner||profile(p)?.status==='active').length:null;
@@ -551,5 +625,6 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     }catch(e){setNotice(e.message||'Directory lookup failed.',true);}
     finally{busy=false;find.disabled=!verified;}
   };
+  rosterSearch.oninput=render;
   render();await load();
 }

@@ -2255,6 +2255,40 @@ export async function mountRoster(view, signal, {
   .night .inventory-available:hover:not(:disabled){background:#254b72;border-color:#75bcf4}
   .night .inventory-availability-dialog .mdl-detail-body{display:grid;gap:10px}
   .night .inventory-availability-dialog .branch-info-button{min-height:44px;padding:10px 14px;text-align:left}
+  .mdl-roster dialog.stock-finder{width:min(1050px,95vw);max-width:1050px}
+  .mdl-roster .stock-finder-body{display:grid;gap:17px;background:#f6f9fd;color:#18334e}
+  .mdl-roster .stock-finder-filters{display:grid;grid-template-columns:1.5fr 1fr;gap:14px}
+  .mdl-roster .stock-finder-filters label{display:grid;gap:6px;font-size:13px;font-weight:700;color:#2b4965}
+  .mdl-roster .stock-finder-filters select{min-height:43px;width:100%;background:#fff;border:1px solid #bdcde0;border-radius:6px;color:#173653;padding:8px 10px}
+  .mdl-roster .stock-finder-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid #c8d8e8;border-radius:7px;background:#fff;overflow:hidden}
+  .mdl-roster .stock-kpi{display:grid;gap:5px;min-width:0;padding:13px 16px;border-right:1px solid #d5e1ec}
+  .mdl-roster .stock-kpi:last-child{border-right:0}.mdl-roster .stock-kpi strong{font-size:30px;line-height:1;font-variant-numeric:tabular-nums;color:#174570}
+  .mdl-roster .stock-kpi span{font-size:12px;font-weight:700;color:#395675}.mdl-roster .stock-kpi small{font-size:12px;color:#526a82;line-height:1.4}
+  .mdl-roster .stock-local:empty,.mdl-roster .stock-devices:empty{display:none}
+  .mdl-roster .stock-local-result{padding:12px 14px;border:1px solid #d3dce7;border-left:4px solid #8294a5;background:#fff;border-radius:5px;display:grid;gap:4px}
+  .mdl-roster .stock-local-result.stock-positive{border-left-color:#258360;background:#effaf5}
+  .mdl-roster .stock-local-result.stock-transfer-result{border-left-color:#bd8c35;background:#fffbf0}
+  .mdl-roster .stock-local-result p,.mdl-roster .stock-local-result small{margin:0;font-size:13px;color:#435a71}
+  .mdl-roster .stock-local-result strong{color:#183c57;font-size:14px}
+  .mdl-roster .stock-transfer,.mdl-roster .stock-devices{min-width:0;background:#fff;border:1px solid #d0deec;border-radius:7px;overflow:hidden}
+  .mdl-roster .stock-section-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px 15px;border-bottom:1px solid #dae4ed}
+  .mdl-roster .stock-section-head h3{font-size:15px;color:#1e4566;margin:0}
+  .mdl-roster .stock-subtle{font-size:12px;color:#58728a;margin:0}
+  .mdl-roster .stock-transfer>p,.mdl-roster .stock-devices>p{padding:14px}
+  .mdl-roster .stock-table-scroll{overflow-x:auto}
+  .mdl-roster .stock-table{width:100%;border-collapse:collapse;min-width:570px;color:#223c55}
+  .mdl-roster .stock-table th{text-align:left;background:#eaf1f8;color:#3e5a75;font-size:12px;padding:9px 12px;white-space:nowrap}
+  .mdl-roster .stock-table td{padding:10px 12px;border-top:1px solid #e2eaf2;font-size:13px;vertical-align:middle}
+  .mdl-roster .stock-table td strong,.mdl-roster .stock-table td small{display:block}.mdl-roster .stock-table td small{color:#986918;font-size:11px;margin-top:2px}
+  .mdl-roster .stock-count{font-weight:750;color:#1b5e47;font-variant-numeric:tabular-nums}
+  .mdl-roster .stock-zero{color:#73889b}
+  .mdl-roster .stock-finder button:not(.mdl-detail-heading button){min-height:34px;padding:6px 11px;font-size:12px;color:#174e80;border:1px solid #bed0e1;background:#fff;border-radius:5px;font-weight:650;white-space:nowrap}
+  .mdl-roster .stock-finder button:not(.mdl-detail-heading button):hover{background:#e9f2fc}
+  .mdl-roster .stock-device-row{display:flex;align-items:center;justify-content:space-between;padding:10px 15px;gap:12px;border-bottom:1px solid #e2eaf2}
+  .mdl-roster .stock-device-row:last-child{border-bottom:0}.mdl-roster .stock-device-row strong,.mdl-roster .stock-device-row small{display:block}
+  .mdl-roster .stock-device-row strong{font-size:13px;color:#244c6d}.mdl-roster .stock-device-row small{font-size:12px;color:#526c82;margin-top:2px}
+  @media(max-width:600px){.mdl-roster .stock-finder-filters{grid-template-columns:1fr}.mdl-roster .stock-finder-summary{grid-template-columns:1fr}.mdl-roster .stock-kpi{border-right:0;border-bottom:1px solid #d5e1ec;padding:11px}.mdl-roster .stock-kpi:last-child{border-bottom:0}.mdl-roster .stock-kpi strong{font-size:25px}.mdl-roster .stock-table td,.mdl-roster .stock-table th{padding:9px}}
+
   @media(max-width:690px){
     .night .asset-sticky-controls{gap:7px;padding:6px 0}
     .night .inventory-quick-access{gap:6px}
@@ -2879,35 +2913,109 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   }
   const unassigned=asset=>isUnassignedStock(asset.person);
   const available=asset=>availableInventory(asset,currentLifecycleStatus(asset));
-  function openAvailability(title,items){
+  function openAvailability(title,items,initialLocation=''){
     if(demo)return;
-    const dialog=node('dialog','','operation-dialog mdl-detail inventory-availability-dialog');
+    const dialog=node('dialog','','operation-dialog mdl-detail inventory-availability-dialog stock-finder');
     const heading=node('div','','mdl-detail-heading');
     const close=node('button','Close');close.onclick=()=>dialog.close();
-    heading.append(node('h2',title),close);
-    const body=node('div','','mdl-detail-body');
-    body.append(node('p',items.length?items.length+' available · Select a location to view its devices.':'No available equipment at recorded locations.'));
-    const groups=new Map();
-    for(const asset of items){
-      const match=directoryMatch(asset.location);
-      const site=match.branch&&!match.possible?match.branch.code:asset.location||'Unclassified';
-      if(!groups.has(site))groups.set(site,[]);
-      groups.get(site).push(asset);
+    heading.append(node('h2','Available inventory'),close);
+    const body=node('div','','mdl-detail-body stock-finder-body');
+    const add=(p,t,v='',c='')=>{const el=node(t,v,c);p.append(el);return el;};
+    const byId=new Map();
+    const groupRecord=(asset)=>{
+      const raw=asset.location||'Unclassified',match=directoryMatch(raw),confirmed=!!match.branch&&!match.possible;
+      const code=confirmed?match.branch.code:raw;
+      return {id:(confirmed?'branch:':'raw:')+code,code,name:confirmed?(match.branch.branchName||code):raw==='Unclassified'?'Location not recorded':raw,confirmed,possible:!!match.possible};
+    };
+    const ensure=info=>{if(!byId.has(info.id))byId.set(info.id,{...info,items:[]});return byId.get(info.id)};
+    // Include active branches with zero stock so a new hire's destination is always selectable.
+    for(const branch of branches.filter(b=>valid(b.code)&&fold(b.values?.Status)!=='closed'))ensure({id:'branch:'+branch.code,code:branch.code,name:branch.branchName||branch.code,confirmed:true,possible:false});
+    for(const asset of records)ensure(groupRecord(asset));
+    for(const asset of items)ensure(groupRecord(asset)).items.push(asset);
+    const groups=[...byId.values()].sort((a,b)=>a.name.localeCompare(b.name)||a.code.localeCompare(b.code));
+    const categoryOf=r=>r.category||'Requires Review';
+    const categories=[...new Set(['Laptops','Desktops','Phones','Tablets','MiFi',...items.map(categoryOf)])];
+    const form=add(body,'div','','stock-finder-filters');
+    const destField=add(form,'label','Destination branch'),destination=add(destField,'select');destination.setAttribute('aria-label','Destination branch');
+    destination.add(new Option('Select a destination branch…',''));
+    for(const g of groups.filter(g=>g.code!=='Unclassified'&&!g.possible)){
+      const label=g.name!==g.code?g.name+' ('+g.code+')':g.name+(g.confirmed?'':' · recorded code');
+      destination.add(new Option(label,g.id));
     }
-    if(items.length){
-      const all=node('button','View all '+items.length+' available devices','branch-info-button');
-      all.onclick=()=>{dialog.close();go(4,true,{title,items:new Set(items.map(rowId)),showAll:true})};body.append(all);
+    const catField=add(form,'label','Equipment needed'),category=add(catField,'select');category.setAttribute('aria-label','Equipment needed');
+    category.add(new Option('All equipment types',''));
+    for(const c of categories)category.add(new Option(c,c));
+    const initial=groups.find(g=>g.code===initialLocation||g.name===initialLocation||g.id===initialLocation);
+    if(initial&&[...destination.options].some(o=>o.value===initial.id))destination.value=initial.id;
+    const summary=add(body,'div','','stock-finder-summary');summary.setAttribute('role','status');
+    const local=add(body,'div','','stock-local');
+    const transfer=add(body,'section','','stock-transfer');
+    const devices=add(body,'section','','stock-devices');
+    let inspected='';
+    const permittedDetails=allowedSection(4)||allowedSection(1);
+    const matchItems=g=>g?.items.filter(r=>!category.value||categoryOf(r)===category.value)||[];
+    const label=g=>g.name===g.code?g.name:g.name+' ('+g.code+')';
+    function showDevices(group){
+      devices.replaceChildren();
+      if(!group)return;
+      const stock=matchItems(group);
+      const top=add(devices,'div','','stock-section-head');add(top,'h3','Devices at '+label(group));add(top,'span',stock.length+' available','stock-subtle');
+      if(!stock.length){add(devices,'p','No matching devices at this location.','stock-subtle');return;}
+      if(!permittedDetails){add(devices,'p','Individual asset details require Equipment or Asset Explorer access.','stock-subtle');return;}
+      for(const asset of stock){
+        const row=add(devices,'div','','stock-device-row');
+        const info=add(row,'div');add(info,'strong',asset.model||asset.device||asset.type||categoryOf(asset));add(info,'small',[valid(asset.tag)?'Asset '+asset.tag:'',valid(asset.serial)?'Serial '+asset.serial:'',asset.status||'Available'].filter(Boolean).join(' · '));
+        const details=add(row,'button','Details');details.type='button';details.onclick=()=>{dialog.close();showDetails(asset)};
+      }
     }
-    for(const [site,assets] of [...groups].sort(([left],[right])=>left.localeCompare(right))){
-      const b=node('button',site+' · '+assets.length+' available','branch-info-button');
-      b.onclick=()=>{dialog.close();go(4,true,{title:site+' · '+title,items:new Set(assets.map(rowId))})};
-      body.append(b);
+    function render(){
+      const selected=byId.get(destination.value),selectedStock=matchItems(selected);
+      const all=groups.flatMap(g=>matchItems(g));
+      const others=groups.filter(g=>g!==selected&&matchItems(g).length>0).sort((a,b)=>matchItems(b).length-matchItems(a).length||a.name.localeCompare(b.name));
+      const confirmedElsewhere=others.filter(g=>g.confirmed),confirmedCount=confirmedElsewhere.reduce((sum,g)=>sum+matchItems(g).length,0);
+      summary.replaceChildren();
+      function metric(title,value,sub){const box=add(summary,'div','','stock-kpi');add(box,'span',title);add(box,'strong',String(value));if(sub)add(box,'small',sub);return box;}
+      if(selected){
+        metric('At destination',selectedStock.length,label(selected));
+        metric('At other locations',others.reduce((sum,g)=>sum+matchItems(g).length,0),confirmedCount+' at verified locations');
+        metric('Company-wide',all.length,category.value||'All equipment');
+      }else{
+        metric('Available inventory',all.length,category.value||'All equipment');metric('Locations with stock',others.length,'Choose a destination for local-first results');metric('At verified locations',confirmedCount,'Unverified locations are marked below');
+      }
+      local.replaceChildren();
+      if(selected){
+        const state=add(local,'div','','stock-local-result '+(selectedStock.length?'stock-positive':all.length?'stock-transfer-result':'stock-none'));
+        if(selectedStock.length){add(state,'strong',selectedStock.length+' matching '+(selectedStock.length===1?'device is':'devices are')+' recorded at '+label(selected));add(state,'p','Check the listed equipment for suitability before requesting a transfer.');}
+        else if(all.length){add(state,'strong','No matching equipment at '+label(selected));add(state,'p',confirmedCount?'Review stock at the other verified locations below before procuring equipment.':'Recorded stock exists, but its location needs confirmation before a transfer.');}
+        else{add(state,'strong','No matching available equipment recorded company-wide');add(state,'p','Confirm the inventory is current, then consider procuring the required equipment.');}
+        if(!selected.confirmed)add(state,'small','Destination uses a recorded inventory label; verify the physical location.');
+      }
+      transfer.replaceChildren();
+      const tableHead=add(transfer,'div','','stock-section-head');add(tableHead,'h3',selected?'Stock at other locations':'Available stock by location');add(tableHead,'span',others.length+' locations','stock-subtle');
+      if(!others.length){add(transfer,'p',selected?'No matching available stock at other locations.':'No matching available equipment.','stock-subtle');}
+      else{
+        const scroller=add(transfer,'div','','stock-table-scroll'),table=add(scroller,'table','','stock-table');
+        const visibleCats=category.value?[category.value]:categories;
+        const tr=add(add(table,'thead'),'tr');for(const h of ['Location',...visibleCats,'Total',''])add(tr,'th',h).scope='col';
+        const tbody=add(table,'tbody');
+        for(const g of others){
+          const stock=matchItems(g),row=add(tbody,'tr');
+          const cell=add(row,'td');add(cell,'strong',label(g));if(!g.confirmed)add(cell,'small',g.possible?'Closed location · verify':'Recorded location · verify');
+          for(const c of visibleCats){const n=stock.filter(r=>categoryOf(r)===c).length;add(row,'td',n?String(n):'—',n?'stock-count':'stock-zero');}
+          add(row,'td',String(stock.length),'stock-count');
+          const actions=add(row,'td');
+          if(permittedDetails){const button=add(actions,'button','View devices');button.type='button';button.setAttribute('aria-label','View '+stock.length+' devices at '+label(g));button.onclick=()=>{inspected=g.id;showDevices(g);devices.scrollIntoView({block:'nearest',behavior:'auto'});};}
+        }
+      }
+      const inspect=byId.get(inspected)||selected;
+      if(selected&&inspect===selected)body.insertBefore(devices,transfer);else body.append(devices);
+      showDevices(inspect);
     }
-    dialog.append(heading,body);
-    dialog.setAttribute('aria-label',title);
-    ui.append(dialog);
-    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-    dialog.showModal();
+    destination.onchange=()=>{inspected='';render();};category.onchange=()=>{inspected='';render();};
+    if(loading)add(body,'small','Inventory is refreshing; reopen this view after the refresh for the latest counts.','stock-subtle');
+    render();
+    dialog.append(heading,body);dialog.setAttribute('aria-label','Available inventory');
+    ui.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
   }
   const deltaChoices=new Map();
   function renderDelta(root){
@@ -3246,7 +3354,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           const footer=add(wrapper,'div','','location-footer');
           if(branch)button(footer,possible?'Review match':'Details',info,'branch-info-button').setAttribute('aria-label','Branch details for '+name);
           if(freeItems.length){
-            const free=button(footer,`${freeItems.length} available`,()=>drill(name+' · Available equipment',freeItems),'branch-info-button available-link');
+            const free=button(footer,`${freeItems.length} available`,()=>openAvailability('Available inventory',records.filter(available),name),'branch-info-button available-link');
             free.setAttribute('aria-label',`View ${freeItems.length} available devices at ${name}`);
           }
         }
