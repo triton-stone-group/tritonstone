@@ -1445,7 +1445,7 @@ export async function mountRoster(view, signal, {
   }
   const routes=['dashboard','equipment','locations','lifecycle','assets','sources'];
   if(admin){sections.push('Financials');routes.push('financials','automation');sections.push('Automation Center')}
-  if(admin){sections.push('Audit log');routes.push('audit');}
+  if(admin){sections.push('Audit log','Delta');routes.push('audit','delta');}
   const navButtons=sections.map((name,i)=>{
     const btn=node('button',name);
     btn.onclick=()=>go(i);
@@ -1483,6 +1483,7 @@ export async function mountRoster(view, signal, {
     heading.firstChild.textContent=i?'Asset Management · '+section:'Asset Management';
     heading.lastChild.textContent=['Equipment, locations and replacement planning','Equipment families and manufacturers','All location labels in the source inventory','Warranty coverage and end-of-life planning','Find equipment by tag, employee or serial number','Inventory workbooks and Dell imports','Acquisition costs and replacement planning','Automation Center · Private GitHub Actions'][i]||'Asset changes, transfers and notes';
     if(section==='Audit log')heading.lastChild.textContent='Administrator view · all equipment activity';
+    if(section==='Delta')heading.lastChild.textContent='Temporary reconciliation review · no automatic changes';
     overview.hidden=mode!=='overview';explorer.hidden=mode!=='assets';sources.hidden=mode!=='sources';
     navButtons.forEach((b,n)=>b.setAttribute('aria-pressed',String(n===i)));
     search.value='';for(const [key,input] of Object.entries(selectors))input.value=key==='sort'?'title':'';
@@ -1895,6 +1896,23 @@ export async function mountRoster(view, signal, {
   const style=node('style');
   style.textContent=`
 
+.fleet .delta-panel{background:#fff!important;color:#172e49!important;border:1px solid #cbd9e7;border-radius:14px;padding:22px;display:grid;gap:14px;max-width:100%;min-width:0}
+.delta-panel h2,.delta-panel h3,.delta-panel strong{color:#172e49!important;margin:0}
+.delta-panel p,.delta-panel small,.delta-panel span{color:#425b72!important;margin:0}
+.delta-panel h2{font-size:24px}.delta-panel h3{font-size:18px}
+.delta-summary,.delta-case-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.delta-summary{background:#eaf2fc;border:1px solid #bed3ea;padding:16px;border-radius:10px}
+.delta-panel button{background:#eaf2fc!important;color:#184578!important;border:1px solid #a9c5e6!important;border-radius:8px;padding:9px 14px;font-weight:700}
+.delta-panel button:disabled{opacity:.5}
+.delta-case{display:grid;gap:10px;padding:16px;border:1px solid #cbd9e7;border-radius:12px;background:#f8fbff!important;min-width:0}
+.delta-panel .delta-flag{background:#fff2d5!important;color:#754805!important;border-radius:6px;padding:7px 10px}
+.delta-grid{display:grid;grid-template-columns:minmax(100px,.7fr) minmax(115px,1fr) minmax(180px,1.4fr) minmax(180px,1.3fr);gap:1px;background:#d9e3ee;border:1px solid #d9e3ee;border-radius:8px;overflow:hidden;min-width:0}
+.delta-colhead{background:#21496f!important;color:white!important;font-weight:700;padding:12px}
+.delta-cell{background:#fff!important;color:#172e49!important;padding:12px;overflow-wrap:anywhere;min-width:0}
+.delta-field{font-weight:700}.delta-source-row{display:grid;gap:3px;margin-bottom:8px}.delta-source-row:last-child{margin-bottom:0}.delta-source-row small{font-size:12px}
+.delta-decision select,.delta-decision textarea{width:100%;min-width:0;box-sizing:border-box;color:#172e49!important;background:#fff!important;border:1px solid #b5c9dd!important;border-radius:6px;padding:8px;font:inherit}
+.delta-decision textarea{margin-top:8px}.delta-decision textarea[hidden]{display:none!important}
+@media(max-width:740px){.delta-grid{grid-template-columns:1fr;gap:0}.delta-colhead{display:none}.delta-cell{padding:10px 12px}.delta-field{background:#21496f!important;color:white!important}.delta-portal:before,.delta-source:before,.delta-decision:before{display:block;font-size:12px;font-weight:700;color:#47647c;margin-bottom:5px}.delta-portal:before{content:'Portal today'}.delta-source:before{content:'Spreadsheet values'}.delta-decision:before{content:'What should it be?'}.fleet .delta-panel{padding:12px}.delta-case{padding:10px}}
 .recent-panel,.recent-timeline{--recent-ink:#152c48;--recent-muted:#52677c;--recent-line:#dbe5ef;color:var(--recent-ink)!important;background:#f6f9fd!important}
 .fleet .recent-panel{padding:20px;display:grid;gap:12px;border-color:#cbdbea}
 .recent-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -2864,9 +2882,76 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});
     dialog.showModal();
   }
+  const deltaChoices=new Map();
+  function renderDelta(root){
+    const add=(p,t,v='',c='')=>{const el=node(t,v,c);p.append(el);return el};
+    const text=v=>String(v??'').trim();
+    const canon=v=>text(v).toLowerCase().replace(/[^a-z0-9]/g,'');
+    const display=v=>text(v)||'Not recorded / unassigned';
+    const fields={person:'Assigned to',location:'Location',tag:'Asset tag',serial:'Serial / service tag',imei:'IMEI',eid:'EID',model:'Model'};
+    const label=s=>s.sheet+' · row '+s.row;
+    const container=add(root,'section','','delta-panel');
+    add(container,'h2','Asset reconciliation · Delta');
+    add(container,'p','Review the unresolved source conflicts individually. Your choices are drafts for approval only; this tab does not update or merge asset records.');
+    if(!coreComplete||loading||preview){add(container,'p','Waiting for the complete current inventory…','delta-loading');return;}
+    const cases=records.filter(r=>r.conflicts?.length);
+    const summary=add(container,'div','','delta-summary');
+    const count=add(summary,'strong',cases.length+' assets requiring review');
+    const progress=add(summary,'span','');
+    const copy=add(summary,'button','Copy review decisions');copy.type='button';
+    const feedback=add(container,'p','','delta-feedback');feedback.setAttribute('role','status');
+    const caseKeys=new Set();
+    const update=()=>{let picked=0;for(const k of caseKeys)if(deltaChoices.get(k)?.value)picked++;progress.textContent=picked+' of '+caseKeys.size+' review items have draft decisions';copy.disabled=!picked;};
+    copy.onclick=async()=>{const lines=['Triton Asset Management — Delta draft decisions (not applied)'];for(const k of caseKeys){const d=deltaChoices.get(k);if(d?.value)lines.push(d.asset+' | '+d.field+' | '+d.value);}try{await navigator.clipboard.writeText(lines.join('\n'));feedback.textContent='Draft decisions copied. Provide them for approval before applying any changes.';}catch{feedback.textContent='Clipboard is unavailable. Your draft choices remain visible below.';}};
+    if(!cases.length){add(container,'p','No unresolved source conflicts found.');update();return;}
+    for(const [i,r] of cases.entries()){
+      const card=add(container,'article','','delta-case');
+      const head=add(card,'div','','delta-case-head');
+      const asset=(valid(r.tag)?'Asset '+r.tag:(r.imei?'IMEI '+r.imei:(r.serial?'Serial '+r.serial:r.title||'Asset record')));
+      add(head,'h3',asset+' · '+display(r.model));
+      const open=add(head,'button','Open asset');open.type='button';open.onclick=()=>showDetails(r,'Equipment');
+      add(card,'p',display(r.person)+' · '+display(r.location),'delta-current');
+      for(const msg of r.conflicts)add(card,'p',msg,'delta-flag');
+      const collision=r.conflicts.some(x=>/identifier|ambiguous/i.test(x));
+      const own=r.sources.map(s=>({source:s,n:normalize(s)}));
+      const related=collision?records.filter(x=>x!==r&&['tag','serial','imei'].some(k=>valid(r[k])&&valid(x[k])&&canon(r[k])===canon(x[k]))):[];
+      const rows=[...own,...related.flatMap(x=>x.sources.map(s=>({source:s,n:normalize(s)})))];
+      const distinct=k=>[...new Set(rows.map(x=>text(x.n[k])).filter(valid).map(canon))].length>1;
+      const keys=Object.keys(fields).filter(k=>r.conflicts.some(c=>c.startsWith(k+' differs'))||(collision&&['tag','serial','imei','person','location','model'].includes(k)&&distinct(k)));
+      const table=add(card,'div','','delta-grid');
+      for(const title of ['Field','Portal today','Spreadsheet values','What should it be?'])add(table,'div',title,'delta-colhead');
+      const choice=(parent,k,candidates,customOnly=false)=>{
+        const id=rowId(r)+'|'+k;caseKeys.add(id);
+        const current=deltaChoices.get(id)||{};const select=add(parent,'select');select.setAttribute('aria-label','Decision for '+asset+' '+(fields[k]||'identifier conflict'));
+        const opt=(v,t)=>{const o=add(select,'option',t);o.value=v;};
+        opt('','Review later');
+        if(!customOnly){opt('portal','Keep portal value');candidates.forEach((v,j)=>opt('source:'+j,'Use '+display(v.value)+' ('+v.source+')'));}
+        opt('custom',customOnly?'Specify how to resolve':'Enter another value');
+        const input=add(parent,'textarea');input.rows=2;input.placeholder=customOnly?'Identify which record to retain, correct, or investigate':'Enter the correct value';input.setAttribute('aria-label','Custom decision for '+asset+' '+(fields[k]||'identifier conflict'));
+        select.value=current.option||'';input.value=current.custom||'';input.hidden=select.value!=='custom';
+        const save=()=>{const option=select.value;input.hidden=option!=='custom';const custom=input.value.trim();const value=option==='portal'?'Keep portal: '+display(r[k]):option==='custom'?custom:option.startsWith('source:')?'Use '+display(candidates[Number(option.split(':')[1])]?.value)+' ('+candidates[Number(option.split(':')[1])]?.source+')':'';deltaChoices.set(id,{option,custom,value,asset,field:fields[k]||'Identifier conflict'});update();};
+        select.onchange=save;input.oninput=save;
+      };
+      for(const k of keys){
+        const candidates=rows.map(x=>({source:label(x.source),value:text(x.n[k])}));
+        add(table,'div',fields[k],'delta-cell delta-field');add(table,'div',display(r[k]),'delta-cell delta-portal');
+        const source=add(table,'div','','delta-cell delta-source');
+        for(const v of candidates){const line=add(source,'div','','delta-source-row');add(line,'strong',display(v.value));add(line,'small',v.source);}
+        const resolution=add(table,'div','','delta-cell delta-decision');choice(resolution,k,candidates);
+      }
+      if(collision||!keys.length){
+        add(table,'div','Record identity','delta-cell delta-field');add(table,'div',asset,'delta-cell delta-portal');
+        const source=add(table,'div','','delta-cell delta-source');
+        for(const x of rows){const line=add(source,'div','','delta-source-row');add(line,'strong',[x.n.tag&&'Tag '+x.n.tag,x.n.serial&&'Serial '+x.n.serial,x.n.imei&&'IMEI '+x.n.imei,x.n.person,x.n.model].filter(Boolean).join(' · ')||'No identifier');add(line,'small',label(x.source));}
+        choice(add(table,'div','','delta-cell delta-decision'),'identity',[],true);
+      }
+    }
+    update();
+  }
   function dashboard(){
     const root=node('div','','fleet');
     overview.replaceChildren(root);
+    if(admin&&!demo&&section==='Delta'){renderDelta(root);return}
     if(admin&&!demo&&section==='Automation Center'){automation(root);return}
     const add=(parent,tag,txt='',cls='')=>{const el=node(tag,txt,cls);parent.append(el);return el};
     const button=(parent,label,fn,cls='')=>{const b=add(parent,'button',label,cls);b.onclick=fn;return b};
@@ -3543,6 +3628,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     availableButton.dataset.inStock=String(stock>0);
     breakdown.hidden=advanced.hidden=mode!=='assets'||demo;
     if(demo){overview.hidden=false;explorer.hidden=controls.hidden=manager.hidden=sources.hidden=true;status.textContent='';dashboard();return}
+    if(admin&&section==='Delta'){overview.hidden=false;explorer.hidden=controls.hidden=manager.hidden=sources.hidden=true;search.hidden=true;availableButton.hidden=true;status.textContent='';dashboard();return;}
     const searching=!!search.value.trim(),scoped=section==='Equipment'&&!!equipmentPath,results=searching||mode==='assets'||(scoped&&!!equipmentPath.model);
     overview.hidden=(!scoped&&searching)||mode!=='overview';
     search.placeholder=scoped?'Search within selected equipment…':'Search IT assets…';
