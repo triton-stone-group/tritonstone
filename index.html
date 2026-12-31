@@ -2347,6 +2347,9 @@ function saveInventoryView(patch){
 }
 let current;
 let portalAccessMode='owner';
+const extendedOperatorEmails=new Set(['mthomas@tritonstone.com','bbarnard@tritonstone.com']);
+const extendedOperator=()=>portalAccessMode==='asset-operator'&&extendedOperatorEmails.has(microsoftAccount?.username?.toLowerCase());
+const operatorRoutes=()=>extendedOperator()?['Asset Management','Device Inventory','Inventory','Employee Onboarding & Offboarding']:['Asset Management','Device Inventory'];
 let portalAccessCheckTimer;
 let resourceIndex;
 let newsletterActive;
@@ -2365,7 +2368,7 @@ function selectRoute() {
   if(location.pathname===portalRoot.pathname&&new URLSearchParams(location.search).get('contracts')==='1') route='Contract Management';
   if(location.pathname===portalRoot.pathname&&new URLSearchParams(location.search).get('crm')==='1') route='Rock-It CRM';
   if(location.pathname===portalRoot.pathname&&new URLSearchParams(location.search).get('admin')==='1') route=new URLSearchParams(location.search).get('section')==='user-access'?'User Access':'Admin Center';
-  if(portalAccessMode==='asset-operator'&&route!=='Device Inventory'){route='Device Inventory';history.replaceState({...history.state},'',portalUrl('Asset Management'));}
+  if(portalAccessMode==='asset-operator'&&!operatorRoutes().includes(route)){route='Device Inventory';history.replaceState({...history.state},'',portalUrl('Asset Management'));}
   rotateWorkspacePhoto(route);
   newsletterActive = route === 'Triton 360' || route === 'HR: Triton 360';
   current = newsletterActive && !hrRoutes.has(route) || route === 'Handbook' || route === 'Onboarding'
@@ -2375,7 +2378,7 @@ function selectRoute() {
 }
 
 function go(name,params,searchTerm) {
-  if(portalAccessMode==='asset-operator'&&!['Asset Management','Device Inventory'].includes(name)){name='Asset Management';params=undefined;searchTerm=undefined;}
+  if(portalAccessMode==='asset-operator'&&!operatorRoutes().includes(name)){name='Asset Management';params=undefined;searchTerm=undefined;}
   const destination = ['Employee 360','Branch 360'].includes(name)?'Dashboard':hrRoutes.has(current) ? hrResourceRoutes.get(name) ?? name : name;
   portalDestinationQuery=searchTerm?{route:destination,term:searchTerm}:null;
   const url = portalUrl(destination);
@@ -3350,7 +3353,7 @@ header .pulse-tools-toggle[aria-expanded="true"]::before{content:"›"}
 }
 
 function renderMobileTabs(hrSection, activeModule) {
-  const shortcuts = portalAccessMode==='asset-operator'?[['Asset Management','Assets','device']]:hrSection
+  const shortcuts = portalAccessMode==='asset-operator'?[['Asset Management','Assets','device'],...(extendedOperator()?[['Inventory','Inventory','box'],['Employee Onboarding & Offboarding','Employee Setup','people']]:[])]:hrSection
     ? [['Dashboard','Home','home'], ['HR: Overview','HR','people'],
        ['HR: People Directory','Roster','people'], ['HR: Employee Resources','Resources','folder']]
     : [['Dashboard','Home','home'], ...(microsoftAccount?.username?.toLowerCase()==='thumphrey@tritonstone.com'?[['Files - Todd','Todd Files','folder']]:[['Task Tracker','Tasks','list']]),
@@ -3485,7 +3488,7 @@ function render() {
     return button;
   }
   if(assetViewer){
-    nav.replaceChildren(drawerClose,brand,navButton('Asset Management'));
+    nav.replaceChildren(drawerClose,brand,navButton('Asset Management'),...(extendedOperator()?[navButton('Inventory'),navButton('Employee Onboarding & Offboarding')]:[]));
   } else if (hrSection) {
     const groups = [
       ['People & Insights',['Overview',...(canViewToddFiles?['Executive Vision']:[]),'People Directory','Org Chart','ADP']],
