@@ -2,7 +2,7 @@ import {assetTabs,employeeTabs,hrTabs,shipmentTabs,normalizeGrants,grantedRoutes
 
 // No authentication, live content, network requests, account switching or writes.
 // This projection uses the same saved roster grants and grant policy as production.
-const assetLabel=k=>({'assets':'Equipment · assignment / stock edits','financials':'Financials','automation':'Automation Center'}[k]||assetTabs.find(([id])=>id===k)?.[1]);
+const assetLabel=k=>({'equipment':'Equipment','assets':'Equipment · assignment / stock edits','financials':'Financials','automation':'Automation Center'}[k]||assetTabs.find(([id])=>id===k)?.[1]);
 const shipLabel=k=>({'ocean':'Ocean containers','speedship':'SpeedShip','eta':'Shipping ETA'}[k]);
 export function previewModel(values){
  const grants=normalizeGrants(values),allowed=new Set(grants),routes=grantedRoutes(grants);
