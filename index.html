@@ -1264,6 +1264,99 @@ async function manageLocations(view,signal,action,id,refreshLocations){
 const speedShipFile = 'speedship-shipments.json';
 let stopSpeedShipAlerts;
 
+function mergeWwexNotifications(records,messages,makeId){
+  const next=JSON.parse(JSON.stringify(records)),byTracking=new Map(),duplicates=new Set();
+  for(const r of next){const tracking=String(r.values?.['Tracking / PRO']||'').trim().toUpperCase();if(!tracking)continue;if(byTracking.has(tracking))duplicates.add(tracking);else byTracking.set(tracking,r);}
+  const events=[];
+  for(const m of messages){
+    if((m.from||m.from_recipient)?.emailAddress?.address?.toLowerCase()!=='support@wwex.com'||m.isDraft)continue;
+    const subject=String(m.subject||'').trim(),body=String(m.body?.content||'');
+    const ids=[...new Set(subject.toUpperCase().match(/\b1Z[A-Z0-9]{16}\b/g)||[])];
+    if(ids.length!==1||!/\bshipment\(s\)/i.test(subject))continue;
+    let status='';
+    if(/^Heads up on your Shipment\(s\) /i.test(subject))status='Exception';
+    else if(/^Shipment\(s\) .* has been delivered[.!]?$/i.test(subject))status='Delivered';
+    else if(/^Final Stop for Shipment\(s\) .*[-–]\s*Today[.!]?$/i.test(subject))status='Out for delivery';
+    else if(/^Shipment\(s\) .* is on the move[.!]?$/i.test(subject))status='In transit';
+    else if(/^You[’']re All Set\s*[-–—]\s*Shipment\(s\) .* Booked[.!]?$/i.test(subject))status='Booked';
+    if(!status)continue;
+    const confirmation={'Exception':/exception update|needs your attention/i,'Delivered':/has been delivered|has reached its final destination/i,'Out for delivery':/out for delivery/i,'In transit':/in transit and tracking is live|officially making its way/i,'Booked':/scheduled and ready to move|scheduled\s+with the carrier/i};
+    if(!confirmation[status].test(body))continue;
+    const at=Date.parse(m.receivedDateTime||'');if(!Number.isFinite(at))continue;
+    const clean=body.replace(/\r/g,'').replace(/[ \t]+/g,' ');
+    const ref=clean.match(/\bPO\/SO\s*:?\s*([^\n|]{1,160}?)(?=\s*(?:\||\n|Receiving Address))/i)?.[1]?.trim();
+    const destination=clean.match(/Receiving Address\s*:?\s*([\s\S]{1,220}?)\s+United States\b/i)?.[1]?.replace(/[|\s]+/g,' ').trim();
+    events.push({tracking:ids[0],status,at:new Date(at).toISOString(),ref:ref&&ref!=='1'?ref:'',destination:destination||''});
+  }
+  events.sort((a,b)=>a.at.localeCompare(b.at)||['Booked','In transit','Out for delivery','Exception','Delivered'].indexOf(a.status)-['Booked','In transit','Out for delivery','Exception','Delivered'].indexOf(b.status));
+  let changed=0,skipped=0;
+  for(const e of events){
+    if(duplicates.has(e.tracking)){skipped++;continue;}
+    let r=byTracking.get(e.tracking);
+    if(!r){r={id:makeId(),values:{'Tracking / PRO':e.tracking,Carrier:'UPS',Direction:''},wwexEvents:[]};next.push(r);byTracking.set(e.tracking,r);}
+    if(!Array.isArray(r.wwexEvents))r.wwexEvents=[];
+    if(r.wwexEvents.some(x=>x.at===e.at&&x.status===e.status))continue;
+    r.wwexEvents.push({at:e.at,status:e.status});r.wwexEvents.sort((a,b)=>a.at.localeCompare(b.at));
+    const latest=r.wwexEvents.at(-1),v=r.values;
+    v['Carrier status']=latest.status;v['Carrier update']=latest.at;
+    if(!v.Status||['Booked','In transit','Out for delivery','Delivered','Exception'].includes(v.Status)){
+      const rank={'Booked':1,'In transit':2,'Out for delivery':3,'Delivered':4};
+      if(v.Status!=='Delivered'&&(latest.status==='Exception'||v.Status==='Exception'||!rank[v.Status]||rank[latest.status]>=rank[v.Status]))v.Status=latest.status;
+      if(!v['Last update']||Date.parse(v['Last update'])<=Date.parse(latest.at))v['Last update']=latest.at;
+    }
+    if(!v.Reference&&e.ref)v.Reference=e.ref;if(!v.Destination&&e.destination)v.Destination=e.destination;if(!v.Carrier)v.Carrier='UPS';
+    changed++;
+  }
+  return {records:next,changed,skipped,recognized:events.length};
+}
+let wwexSyncJob=null;
+let wwexSyncNotice='';
+const wwexPreference=account=>'triton.speedship.outlook.'+account.homeAccountId;
+async function syncWwexOutlook(account,signal,interactive=false){
+  if(!account||account!==microsoftAccount||signal.aborted)throw Error('Sign in to Triton first.');
+  if(wwexSyncJob)return wwexSyncJob;
+  const request={scopes:['Mail.Read'],account};
+  let job=(async()=>{
+    let authorization;
+    try{authorization=await microsoft.acquireTokenSilent(request);}
+    catch(error){if(!interactive||error.name!=='InteractionRequiredAuthError')throw error;authorization=await microsoft.acquireTokenPopup(request);}
+    if(authorization.account?.homeAccountId!==account.homeAccountId||account!==microsoftAccount)throw Error('Connect with the same Triton account.');
+    signal.throwIfAborted();
+    const params=new URLSearchParams({'$select':'id,subject,from,receivedDateTime,body,isDraft','$filter':"from/emailAddress/address eq 'support@wwex.com' and receivedDateTime ge "+new Date(Date.now()-30*86400000).toISOString(),'$top':'100'});
+    let page='https://graph.microsoft.com/v1.0/me/messages?'+params;
+    const messages=[];
+    for(let i=0;page&&i<20;i++){
+      const url=new URL(page);
+      if(url.origin!=='https://graph.microsoft.com'||url.pathname!=='/v1.0/me/messages')throw Error('Unexpected Outlook paging link.');
+      const response=await fetch(url,{headers:{Authorization:'Bearer '+authorization.accessToken,Prefer:'outlook.body-content-type="text", IdType="ImmutableId"'},cache:'no-store',signal});
+      if(!response.ok)throw Error('Outlook shipping messages could not be read ('+response.status+').');
+      const data=await response.json();
+      messages.push(...(data.value||[]));page=data['@odata.nextLink'];
+    }
+    if(page)throw Error('More shipment emails than the safe import limit. No changes were made.');
+    const token=await operationsToken(true,interactive);
+    for(let attempt=0;attempt<3;attempt++){
+      signal.throwIfAborted();if(account!==microsoftAccount)throw Error('Portal sign-in changed.');
+      const latest=await readOperations('Shipment Tracker',token,signal,speedShipFile);
+      const result=mergeWwexNotifications(latest.records,messages,()=>crypto.randomUUID());
+      if(result.changed){
+        const response=await auditedRecordsFetch(operationsEndpoint('Shipment Tracker',speedShipFile)+':/content',{method:'PUT',signal,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(latest.etag?{'If-Match':latest.etag}:{'If-None-Match':'*'})},body:JSON.stringify({...latest.document,records:result.records})},'Shipment Tracker',latest.records,result.records);
+        if(response.status===412)continue;
+        if(!response.ok)throw Error('Private shipment feed could not be saved ('+response.status+').');
+        const verified=await readOperations('Shipment Tracker',token,signal,speedShipFile);
+        const remaining=mergeWwexNotifications(verified.records,messages,()=>crypto.randomUUID());
+        if(remaining.changed)throw Error('Shipment feed write could not be verified.');
+      }
+      localStorage.setItem(wwexPreference(account),'on');
+      wwexSyncNotice=(result.changed?result.changed+' shipment event(s) saved and verified.':'No new shipment events.')+' '+result.recognized+' matching notifications checked.'+(result.skipped?' Duplicate tracking records need review.':'')+' Checks run while the portal is open.';
+      return result;
+    }
+    throw Error('Shipment feed was changed by another session. Retry sync.');
+  })();
+  wwexSyncJob=job;
+  try{return await job;}catch(error){wwexSyncNotice='Outlook connection needs attention: '+(error.message||'Retry the connection.');throw error;}finally{if(wwexSyncJob===job)wwexSyncJob=null;}
+}
+
 function startSpeedShipAlerts(account) {
   stopSpeedShipAlerts?.();
   const controller = new AbortController();
@@ -1282,6 +1375,9 @@ function startSpeedShipAlerts(account) {
     if (checking || signal.aborted || document.hidden) return;
     checking = true;
     try {
+      if(localStorage.getItem(wwexPreference(account))==='on'){
+        try{await syncWwexOutlook(account,signal);}catch{/* Keep existing shipment alerts working even if Outlook needs attention. */}
+      }
       const feed = await readOperations('Shipment Tracker', await operationsToken(), signal, speedShipFile);
       if (feed.etag === null || signal.aborted) return;
       const entries = await Promise.all(feed.records.flatMap(record => {
@@ -1364,17 +1460,22 @@ function renderSpeedShip(panel, signal) {
   website.href = 'https://speedship.com/';
   website.target = '_blank';
   website.rel = 'noopener noreferrer';
-  controls.append(incoming, outgoing, review, refresh, add, website);
+  const sync = node('button','Connect / sync Outlook','primary');
+  const pauseSync=node('button','Pause Outlook sync');
+  const syncStatus=node('p',wwexSyncNotice||'Connect Outlook to import Worldwide Express UPS notifications. No mail is moved or marked read.','operations-status');
+  syncStatus.setAttribute('role','status');
+  pauseSync.hidden=localStorage.getItem(wwexPreference(microsoftAccount))!=='on';
+  controls.append(incoming, outgoing, review, refresh, add, sync, pauseSync, website);
   const status = node('p', '', 'operations-status');
   status.setAttribute('role', 'status');
   const results = node('div', '', 'operations-records');
-  panel.append(controls, status, results);
+  panel.append(controls, syncStatus, status, results);
   let records = [];
   let direction = 'Incoming';
   let feedAvailable = false;
   let lastRefresh = '';
   const directions = [[incoming, 'Incoming'], [outgoing, 'Outgoing'], [review, 'Needs direction']];
-  const fields = ['Carrier', 'Origin', 'Destination', 'ETA', 'Last update'];
+  const fields = ['Carrier','Reference','Origin','Destination','ETA','Carrier status','Carrier update','Last update'];
   function draw() {
     results.replaceChildren();
     for (const [button, label] of directions) {
@@ -1393,7 +1494,7 @@ function renderSpeedShip(panel, signal) {
     });
     status.textContent = rows.length + ' shipments · Portal checked ' + lastRefresh;
     if (!rows.length) results.append(node('p', 'No shipments in this view.', 'operations-empty'));
-    for (const {values} of rows) {
+    for (const {values,wwexEvents} of rows) {
       const card = node('article', '', 'operation-record');
       const heading = node('div', '', 'operation-record-heading');
       heading.append(node('h2', values['Tracking / PRO'] || 'Tracking number unavailable'));
@@ -1403,6 +1504,7 @@ function renderSpeedShip(panel, signal) {
         if (values[field]) details.append(node('dt', field), node('dd', values[field]));
       }
       card.append(heading, details);
+      if(wwexEvents?.length){const history=node('details');history.append(node('summary','Carrier event history'));const list=node('ul');for(const event of [...wwexEvents].reverse())list.append(node('li',event.status+' · '+new Date(event.at).toLocaleString()));history.append(list);card.append(history);}
       results.append(card);
     }
   }
@@ -1464,6 +1566,7 @@ function renderSpeedShip(panel, signal) {
         const match = latest.records.find(record => String(record.values?.['Tracking / PRO'] || '').toUpperCase() === tracking);
         const supplied = Object.fromEntries(Object.entries(values).filter(([, value]) => value));
         const updated = {
+          ...match,
           id: match?.id || crypto.randomUUID(),
           values: {...match?.values, ...supplied, 'Last update': new Date().toISOString()}
         };
@@ -1497,6 +1600,13 @@ function renderSpeedShip(panel, signal) {
   };
   for (const [button, label] of directions) button.onclick = () => { direction = label; draw(); };
   refresh.onclick = load;
+  sync.onclick=async()=>{
+    sync.disabled=true;pauseSync.disabled=true;syncStatus.textContent='Reading Worldwide Express notifications…';
+    try{await syncWwexOutlook(microsoftAccount,signal,true);direction='Needs direction';await load();pauseSync.hidden=false;}
+    catch{/* Display verified connection error below. */}
+    finally{if(!signal.aborted){syncStatus.textContent=wwexSyncNotice;sync.disabled=false;pauseSync.disabled=false;}}
+  };
+  pauseSync.onclick=()=>{localStorage.removeItem(wwexPreference(microsoftAccount));pauseSync.hidden=true;wwexSyncNotice='Outlook sync paused.';syncStatus.textContent=wwexSyncNotice;};
   draw();
   void load();
 }
