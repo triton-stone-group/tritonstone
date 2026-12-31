@@ -4998,3 +4998,13 @@ export async function operationsFleet(settings,signal){
   })};
 }
 
+
+/** Read-only onboarding projection; same active inventory, lifecycle and stock rules as Equipment. */
+export async function employeeEquipmentFleet(settings,signal){
+ const {items,source,carrier}=await readFleet(settings,signal,{fresh:true});
+ return {source,carrier,items:items.filter(inActiveInventory).map(r=>({
+  title:r.title,tag:r.tag,serial:r.serial,device:r.device,type:r.type,category:r.category,model:r.model,
+  person:r.person,employeeName:r.employeeName,location:r.location,status:currentLifecycleStatus(r),conflicts:r.conflicts||[],
+  identityConflict:Boolean(r.employeeReview)
+ }))};
+}
