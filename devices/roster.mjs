@@ -2270,7 +2270,7 @@ export async function mountRoster(view, signal, {
   .mdl-roster .stock-local-result.stock-transfer-result{border-left-color:#bd8c35;background:#fffbf0}
   .mdl-roster .stock-local-result p,.mdl-roster .stock-local-result small{margin:0;font-size:13px;color:#435a71}
   .mdl-roster .stock-local-result strong{color:#183c57;font-size:14px}
-  .mdl-roster .stock-transfer,.mdl-roster .stock-devices{min-width:0;background:#fff;border:1px solid #d0deec;border-radius:7px;overflow:hidden}
+  .mdl-roster .stock-transfer,.mdl-roster .stock-devices{min-width:0;padding:0;background:#fff;border:1px solid #d0deec;border-radius:7px;overflow:hidden}
   .mdl-roster .stock-section-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px 15px;border-bottom:1px solid #dae4ed}
   .mdl-roster .stock-section-head h3{font-size:15px;color:#1e4566;margin:0}
   .mdl-roster .stock-subtle{font-size:12px;color:#58728a;margin:0}
@@ -2959,8 +2959,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       devices.replaceChildren();
       if(!group)return;
       const stock=matchItems(group);
+      if(!stock.length)return;
       const top=add(devices,'div','','stock-section-head');add(top,'h3','Devices at '+label(group));add(top,'span',stock.length+' available','stock-subtle');
-      if(!stock.length){add(devices,'p','No matching devices at this location.','stock-subtle');return;}
       if(!permittedDetails){add(devices,'p','Individual asset details require Equipment or Asset Explorer access.','stock-subtle');return;}
       for(const asset of stock){
         const row=add(devices,'div','','stock-device-row');
@@ -2996,15 +2996,15 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       else{
         const scroller=add(transfer,'div','','stock-table-scroll'),table=add(scroller,'table','','stock-table');
         const visibleCats=category.value?[category.value]:categories;
-        const tr=add(add(table,'thead'),'tr');for(const h of ['Location',...visibleCats,'Total',''])add(tr,'th',h).scope='col';
+        const tr=add(add(table,'thead'),'tr');for(const h of ['Location',...visibleCats,...(category.value?[]:['Total']),''])add(tr,'th',h).scope='col';
         const tbody=add(table,'tbody');
         for(const g of others){
           const stock=matchItems(g),row=add(tbody,'tr');
           const cell=add(row,'td');add(cell,'strong',label(g));if(!g.confirmed)add(cell,'small',g.possible?'Closed location · verify':'Recorded location · verify');
           for(const c of visibleCats){const n=stock.filter(r=>categoryOf(r)===c).length;add(row,'td',n?String(n):'—',n?'stock-count':'stock-zero');}
-          add(row,'td',String(stock.length),'stock-count');
+          if(!category.value)add(row,'td',String(stock.length),'stock-count');
           const actions=add(row,'td');
-          if(permittedDetails){const button=add(actions,'button','View devices');button.type='button';button.setAttribute('aria-label','View '+stock.length+' devices at '+label(g));button.onclick=()=>{inspected=g.id;showDevices(g);devices.scrollIntoView({block:'nearest',behavior:'auto'});};}
+          if(permittedDetails){const button=add(actions,'button','View devices');button.type='button';button.setAttribute('aria-label','View '+stock.length+' devices at '+label(g));button.onclick=()=>{inspected=g.id;body.append(devices);showDevices(g);devices.scrollIntoView({block:'nearest',behavior:'auto'});};}
         }
       }
       const inspect=byId.get(inspected)||selected;
