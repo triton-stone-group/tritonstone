@@ -1,4 +1,4 @@
-import {groupDefinitions,protectedViews,sharedFiles,availableGrants,defaultGrants,normalizeGrants} from './permissions.mjs?v=universal261231a';
+import {groupDefinitions,protectedViews,sharedFiles,availableGrants,defaultGrants,normalizeGrants} from './permissions.mjs?v=locations261231c';
 const GRAPH='https://graph.microsoft.com/v1.0';
 const TENANT='55bb229b-0a24-496b-bc7d-cf904d95086a';
 const OWNER='thumphrey@tritonstone.com';
@@ -118,13 +118,62 @@ async function sourceItem(key,token,signal){
  return item;
 }
 const sourcePermission=(p,id)=>directNamedRead(p)&&identity(p).id===id;
+const sourcePath=name=>'/me/drive/root:/'+['Triton Management Portal','_System Administration',name].map(encodeURIComponent).join('/');
+const mapFile=sharedFiles['asset:locations'];
+const mapFields=Object.freeze(['Branch','Code','City','State','Address','Region','Type','Status','Photo URL','Latitude','Longitude']);
+export function makeBranchMap(records){
+ if(!Array.isArray(records)||!records.length)throw Error('Branch directory is empty or invalid; the shared map was not replaced.');
+ return {schema:1,records:records.map((record,index)=>{
+  if(!record||!record.values||typeof record.values!=='object')throw Error('Invalid branch record.');
+  const values=Object.fromEntries(mapFields.map(key=>[key,String(record.values[key]??'')]));
+  if(values['Photo URL']){try{const url=new URL(values['Photo URL']);if(url.protocol!=='https:'||url.username||url.password||[...url.searchParams.keys()].some(k=>/^(?:access_token|token|sig|authkey|key|api_key|client_secret)$/i.test(k)))values['Photo URL']='';}catch{values['Photo URL']='';}}
+  return {id:'branch-'+(index+1),values};
+ })};
+}
+async function readExactCompanyFile(item,expected,signal){
+ if(item.name!==expected||!item.id||!item.file||item.parentReference?.driveId!==OWNER_DRIVE||!item.eTag)throw Error('Cannot verify the exact '+expected+' file.');
+ const url=item['@microsoft.graph.downloadUrl'];
+ if(!url||new URL(url).protocol!=='https:')throw Error('Company file download unavailable.');
+ const response=await fetch(url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal});
+ if(!response.ok)throw Error('Company file download failed.');
+ return response.json();
+}
+// Only owner-drive map data is written. Explicitly allowlist location fields; never publish the private branch directory.
+export async function publishLocationsMap(token,signal){
+ const directory=await json(sourcePath('operations-branches.json'),token,signal);
+ const data=await readExactCompanyFile(directory,'operations-branches.json',signal);
+ const projected=makeBranchMap(data.records),body=JSON.stringify(projected);
+ const path=sourcePath(mapFile);
+ const existing=await graph(path,token,signal);
+ if(existing.ok){
+  const item=await existing.json(),old=await readExactCompanyFile(item,mapFile,signal);
+  const roster=await readAccess(token,signal);
+  if(!roster.manifest)throw Error('Verify the access roster before updating the shared map.');
+  const allowed=new Set(roster.viewers.filter(v=>roster.manifest.has(fold(v.id))&&(roster.manifest.grants.get(fold(v.id))||defaultGrants(v.email)).includes('asset:locations')).map(v=>fold(v.id)));
+  const permissions=await pages(ownItem(item.id)+'/permissions',token,signal);
+  if(permissions.some(p=>!p.roles?.includes('owner')&&(!directNamedRead(p)||!allowed.has(identity(p).id))))throw Error('The map has unexpected Microsoft file sharing. Review access before updating it.');
+  if(JSON.stringify(old)===body)return {item,records:projected.records.length};
+  await json(ownItem(item.id)+'/content',token,signal,{method:'PUT',headers:{'Content-Type':'application/json','If-Match':item.eTag},body});
+ }else if(existing.status===404){
+  const parent=directory.parentReference?.id;
+  if(!parent)throw Error('The private branch storage folder could not be verified.');
+  const parentPermissions=await pages(ownItem(parent)+'/permissions',token,signal);
+  if(parentPermissions.some(p=>!p.roles?.includes('owner')))throw Error('The branch storage folder is shared; the map was not created. Review private folder permissions.');
+  await json(path+':/content?@microsoft.graph.conflictBehavior=fail',token,signal,{method:'PUT',headers:{'Content-Type':'application/json','If-None-Match':'*'},body});
+ }else throw Error('Locations map could not be verified ('+existing.status+').');
+ const item=await sourceItem('asset:locations',token,signal);
+ const actual=await readExactCompanyFile(item,mapFile,signal);
+ if(JSON.stringify(actual)!==body)throw Error('The shared Locations map update could not be verified.');
+ return {item,records:projected.records.length};
+}
+
 export async function verifySourceShares(token,signal,person,values,previous,created){
  const id=fold(person.id),shares={...previous};
  for(const key of values.filter(x=>Object.hasOwn(sharedFiles,x))){
    const item=await sourceItem(key,token,signal),path=ownItem(item.id)+'/permissions';
    const before=await pages(path,token,signal);
    let match=before.find(p=>sourcePermission(p,id));
-   if(match){shares[key]={itemId:item.id,permissionId:match.id,managed:previous[key]?.itemId===item.id&&previous[key]?.permissionId===match.id&&previous[key]?.managed===true};continue;}
+   if(match){shares[key]={itemId:item.id,permissionId:match.id,managed:key==='asset:locations'||(previous[key]?.itemId===item.id&&previous[key]?.permissionId===match.id&&previous[key]?.managed===true)};continue;}
    // Never modify a broader grant; add only a named, read-only permission without email.
    await json(ownItem(item.id)+'/invite',token,signal,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recipients:[{objectId:id}],roles:['read'],requireSignIn:true,sendInvitation:false,retainInheritedPermissions:true})});
    match=(await pages(path,token,signal)).find(p=>sourcePermission(p,id));
@@ -244,6 +293,7 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     const copy=ui(d,'div','','access-stat-copy');const v=ui(copy,'strong','—');ui(copy,'span',t);return v;});
   const roster=ui(sheet,'section','','access-panel'),toolbar=ui(roster,'div','','access-toolbar');
   ui(toolbar,'h2','Access roster');const actions=ui(toolbar,'div','','access-toolbar'),refresh=ui(actions,'button','Refresh'),addToggle=ui(actions,'button','Add employee','primary');
+  const syncMap=ui(actions,'button','Sync Locations map');syncMap.title='Update the read-only branch map for every approved Locations user';
   const entra=ui(actions,'a','Microsoft approvals','access-entra');entra.href='https://entra.microsoft.com/#view/Microsoft_AAD_IAM/ManagedAppMenuBlade/~/Permissions/appId/24b7adfe-8225-4789-8449-67b5b0056f11/objectId/8b75432a-2769-45d3-9e5c-dd803ac6e13d';entra.target='_blank';entra.rel='noopener noreferrer';entra.title='Open Entra: Enterprise apps > Admin consent requests';
   ui(roster,'p','Microsoft app consent was verified on December 31, 2026. Existing delegated permissions already have organization-wide admin consent. Add named employees below; their work account and private roster grant remain required.','access-muted');
   const status=ui(roster,'p','Reading Microsoft access permissions…','access-status');status.setAttribute('role','status');
@@ -268,6 +318,7 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
       const files=grants.filter(k=>Object.hasOwn(sharedFiles,k));
       const changedFiles=files.filter(k=>!actual.includes(k));
       if(changedFiles.length&&!window.confirm('Grant '+person.name+' named read-only access to '+changedFiles.map(k=>sharedFiles[k]).join(', ')+'? This shares only those company records, not your OneDrive folder or Outlook. No invitation email will be sent.'))return;
+      if(files.includes('asset:locations'))await publishLocationsMap(token,signal);
       // First revoke access to removed sources; then verify named read access to selected sources.
       const remaining=await removeManagedShares(token,signal,person,beforeShares,files);
       const created={};
@@ -362,7 +413,7 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
         }catch(e){check();sourceStatus[key]='Could not verify Microsoft file sharing. The employee’s actual data access remains unconfirmed.';}
       }
       if(!diagnosticsOnly){if(typeof startImpersonator!=='function')throw Error('Impersonator unavailable; refresh the portal.');await startImpersonator({person:target,grants,sources});return;}
-      const {openEmployeePreview}=await import('./employee-preview.mjs?v=impersonator261231a');check();
+      const {openEmployeePreview}=await import('./employee-preview.mjs?v=locations261231c');check();
       openEmployeePreview({person:target,grants,sourceStatus,checkedAt:new Date(),signal,isCurrent});
     }catch(e){if(!signal.aborted&&isCurrent())setStatus(e.message||'Employee permission preview unavailable.',true);}
     finally{previewPending=false;if(!signal.aborted&&isCurrent())renderDetail();}
@@ -436,6 +487,38 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     finally{busy=false;refresh.disabled=false;find.disabled=!verified;}
   }
   refresh.onclick=()=>void load(true);
+
+  syncMap.onclick=async()=>{
+    if(busy||!verified)return;
+    busy=true;syncMap.disabled=true;setStatus('Verifying the private branch map and named Locations permissions…');
+    try{
+      check();const token=await getWriteToken();check();
+      let fresh=await readAccess(token,signal);
+      if(!fresh.manifest||fresh.viewers.some(v=>!fresh.manifest.has(fold(v.id)))||fresh.manifest.size!==fresh.viewers.length)throw Error('The private access roster must match Microsoft before syncing Locations.');
+      // Remove only portal-managed map shares from users whose Locations permission has been removed.
+      for(const person of fresh.viewers){
+        const id=fold(person.id),grants=fresh.manifest.grants.get(id)||defaultGrants(person.email),prior=fresh.manifest.shares.get(id)||{};
+        if(!grants.includes('asset:locations')&&prior['asset:locations']){
+          const shares=await removeManagedShares(token,signal,person,prior,Object.keys(prior).filter(k=>k!=='asset:locations'));
+          fresh=await syncPrivateRoster(token,signal,fresh,{id,grants,shares});
+        }
+      }
+      const updated=await publishLocationsMap(token,signal);let assigned=0;
+      for(const person of fresh.viewers){
+        check();const id=fold(person.id),grants=fresh.manifest.grants.get(id)||defaultGrants(person.email);
+        if(!grants.includes('asset:locations'))continue;
+        const prior=fresh.manifest.shares.get(id)||{},created={};
+        try{
+          const shares=await verifySourceShares(token,signal,person,['asset:locations'],prior,created);
+          if(JSON.stringify(prior)!==JSON.stringify(shares))fresh=await syncPrivateRoster(token,signal,fresh,{id,grants,shares});
+          assigned++;
+        }catch(e){try{await removeManagedShares(token,signal,person,created,[])}catch{}throw e;}
+      }
+      snapshot=fresh;verified=true;setStatus('Locations map verified · '+updated.records+' branch records · '+assigned+' approved employees. No invitation emails sent.');
+    }catch(e){if(!signal.aborted)setStatus(e.message||'Locations map sync could not be verified.',true);}
+    finally{busy=false;syncMap.disabled=false;if(!signal.aborted&&isCurrent())render();}
+  };
+
   const auto=()=>{
     if(document.hidden||signal.aborted||busy||activityBusy||!isCurrent())return;
     if(Date.now()-lastRosterCheck>=5*60*1000)void load(false);else void pollActivity();
@@ -458,9 +541,10 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
         busy=true;grant.disabled=true;find.disabled=true;
         try{check();const writeToken=await getWriteToken();check();const fresh=await ensureAccess(writeToken,signal);
           if(fresh.viewers.some(v=>v.id===chosen.id||v.email===chosen.email)){snapshot=await syncPrivateRoster(writeToken,signal,fresh);render();setNotice('This person already has operator access. Sign-in roster verified.');return;}
+          const defaultAccess=defaultGrants(chosen.email);if(defaultAccess.includes('asset:locations'))await publishLocationsMap(writeToken,signal);
           const response=await json(ownItem(fresh.item.id)+'/invite',writeToken,signal,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recipients:[{objectId:chosen.id}],roles:['read'],requireSignIn:true,sendInvitation:false,retainInheritedPermissions:true})});
           const after=await readAccess(writeToken,signal);if(!after.viewers.some(v=>v.id===chosen.id||v.email===chosen.email))throw Error('Microsoft did not confirm the named grant. Refresh before retrying.');
-          snapshot=await syncPrivateRoster(writeToken,signal,after);verified=true;render();candidate=null;candidateBox.replaceChildren();email.value='';setNotice('Operator permission verified for '+chosen.name+'. They must also have SharePoint inventory and audit permissions before making changes.');
+          const created={};try{const shares=await verifySourceShares(writeToken,signal,chosen,defaultAccess,{},created);snapshot=await syncPrivateRoster(writeToken,signal,after,{id:fold(chosen.id),grants:defaultAccess,shares});}catch(e){try{await removeManagedShares(writeToken,signal,chosen,created,[])}catch{}throw e;}verified=true;render();candidate=null;candidateBox.replaceChildren();email.value='';setNotice('Operator permission verified for '+chosen.name+'. They must also have SharePoint inventory and audit permissions before making changes.');
         }catch(e){verified=false;setNotice(e.message||'Grant was not confirmed. Refresh the roster.',true);render();}
         finally{busy=false;grant.disabled=false;find.disabled=!verified;}
       };

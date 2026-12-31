@@ -1,4 +1,4 @@
-import {assetTabs,employeeTabs,hrTabs,shipmentTabs,normalizeGrants,grantedRoutes,sharedFiles} from './permissions.mjs?v=universal261231a';
+import {assetTabs,employeeTabs,hrTabs,shipmentTabs,normalizeGrants,grantedRoutes,sharedFiles} from './permissions.mjs?v=locations261231c';
 
 // No authentication, live content, network requests, account switching or writes.
 // This projection uses the same saved roster grants and grant policy as production.

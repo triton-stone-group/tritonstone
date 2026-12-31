@@ -13,8 +13,8 @@ export const groupDefinitions=Object.freeze([
 ]);
 export const availableGrants=Object.freeze(groupDefinitions.flatMap(([,choices])=>choices.map(([key])=>key)));
 export const protectedViews=Object.freeze([['Asset Management','Global administrator audit history; source imports; automation changes; financial imports'],['Owner workspace','Admin Center, Todd Files, personal Outlook / task synchronization, IT Operations Center owner controls, executive vision and private resources']]);
-export const sharedFiles=Object.freeze({'shipment:ocean':'operations-shipments.json','shipment:speedship':'speedship-shipments.json','employee-records':'operations-employee-lifecycle.json'});
-export const safeOperationFile=(name,file)=>{if(name==='Shipment Tracker')return file==='speedship-shipments.json'?'shipment:speedship':file==='operations-shipments.json'?'shipment:ocean':null;if(name==='Employee Onboarding & Offboarding'&&file==='operations-employee-lifecycle.json')return 'employee-records';return null;};
+export const sharedFiles=Object.freeze({'asset:locations':'operations-branch-map.json','shipment:ocean':'operations-shipments.json','shipment:speedship':'speedship-shipments.json','employee-records':'operations-employee-lifecycle.json'});
+export const safeOperationFile=(name,file)=>{if(name==='Branch Directory'&&file==='operations-branch-map.json')return 'asset:locations';if(name==='Shipment Tracker')return file==='speedship-shipments.json'?'shipment:speedship':file==='operations-shipments.json'?'shipment:ocean':null;if(name==='Employee Onboarding & Offboarding'&&file==='operations-employee-lifecycle.json')return 'employee-records';return null;};
 const legacyAssets=['dashboard','equipment','locations','lifecycle','assets'].map(k=>'asset:'+k);
 export function defaultGrants(email){
  const user=String(email||'').trim().toLowerCase(),extended=['mthomas@tritonstone.com','bbarnard@tritonstone.com'].includes(user);

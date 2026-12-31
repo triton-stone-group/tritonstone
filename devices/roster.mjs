@@ -3171,7 +3171,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         target.focus({preventScroll:true});target.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
       }
       if(full){
-        input=add(top,'input');input.type='search';input.placeholder=directoryState==='off'?'Find recorded location code':'Find branch, city, contact or code';input.value=locationQuery;
+        input=add(top,'input');input.type='search';input.placeholder=directoryState==='off'?'Find recorded location code':assetOperator?'Find branch, city or code':'Find branch, city, contact or code';input.value=locationQuery;
         input.setAttribute('aria-label','Filter locations');
         const state=directoryState==='loading'?'Loading branch details…':directoryState==='failed'?'Directory unavailable. Refresh inventory to retry.':directoryState==='off'?named(locations)+' recorded inventory location labels · Branch directory details are not assigned to this account.':confirmedLocations.length+' locations with equipment · '+reviewAssetCount+' devices needing location review';
         add(panel,'small',state);
@@ -3221,8 +3221,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
             const address=branch.mailingAddress||branchMailingAddress(data);
             add(description,'span',address.street||'Street address not listed','branch-address-line');
             add(description,'span',address.locality||'City, state and ZIP not listed','branch-address-line');
-            add(description,'span',data.Manager||(data.Contact?data.Contact+' (contact)':'Manager not listed'),'branch-manager-line');
-            add(description,'span',data.Phone||'Phone not listed','branch-phone-line');
+            if(!assetOperator||data.Manager||data.Contact)add(description,'span',data.Manager||(data.Contact?data.Contact+' (contact)':'Manager not listed'),'branch-manager-line');
+            if(!assetOperator||data.Phone)add(description,'span',data.Phone||'Phone not listed','branch-phone-line');
           }
         }else if(full&&directoryState==='ready')add(wrapper,'small',key==='Unclassified'?'No location on the equipment record':'No confirmed directory match','location-info');
         if(only)add(wrapper,'small','No matched inventory group','location-info');

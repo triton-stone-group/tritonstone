@@ -1265,8 +1265,13 @@ const branchName=isBaythorne?houstonNames[code]:val(r,'Branch');
  return {id:r.id,code,branchName,values,directions,matchCodes,mailingAddress:branchMailingAddress(values)};
 }
 async function inventoryBranches(signal){
- const result=await readOperations('Branch Directory',await operationsToken(),signal);
+ const file=employeeMode()?'operations-branch-map.json':undefined;
+ const result=await readOperations('Branch Directory',await operationsToken(),signal,file);
  return result.records.map(branchCardInfo);
+}
+async function refreshSharedLocationsMap(token,signal,view){
+ try{const {publishLocationsMap}=await import(new URL('admin/user-access.mjs?v=locations261231c',portalRoot));await publishLocationsMap(token,signal);}
+ catch(e){if(!signal.aborted){const warning=node('p','Branch saved, but the shared map could not be refreshed. Use Admin Center → User Access → Sync Locations map.','access-status');warning.setAttribute('role','status');view.prepend(warning);}}
 }
 async function manageLocations(view,signal,action,id,refreshLocations){
  const result=await readOperations('Branch Directory',await operationsToken(),signal);
@@ -1276,7 +1281,7 @@ async function manageLocations(view,signal,action,id,refreshLocations){
  const download=node('button'),importButton=node('button');
  const dialog=document.createElement('dialog');dialog.className='branch-dialog';view.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  const close=()=>{dialog.close();dialog.replaceChildren();};signal.addEventListener('abort',()=>{if(dialog.open)close();},{once:true});
- async function save(next){const token=await operationsToken(true),latest=await readOperations('Branch Directory',token,signal);if(latest.etag!==etag)throw Error('The directory changed on another device. Refresh before saving.');const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};if(etag)headers['If-Match']=etag;const response=await auditedRecordsFetch(operationsEndpoint('Branch Directory')+':/content',{method:'PUT',headers,body:JSON.stringify({records:next}),signal},'Branch Directory',latest.records,next);if(!response.ok)throw Error('Directory could not be saved ('+response.status+').');const meta=await response.json();etag=meta.eTag;records=next;void refreshLocations();}
+ async function save(next){const token=await operationsToken(true),latest=await readOperations('Branch Directory',token,signal);if(latest.etag!==etag)throw Error('The directory changed on another device. Refresh before saving.');const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};if(etag)headers['If-Match']=etag;const response=await auditedRecordsFetch(operationsEndpoint('Branch Directory')+':/content',{method:'PUT',headers,body:JSON.stringify({records:next}),signal},'Branch Directory',latest.records,next);if(!response.ok)throw Error('Directory could not be saved ('+response.status+').');const meta=await response.json();etag=meta.eTag;records=next;await refreshSharedLocationsMap(token,signal,view);void refreshLocations();}
  function editor(r){dialog.replaceChildren(node('h2',r?'Edit branch':'Add branch'));const form=document.createElement('form'),inputs={};for(const key of branchFields){const label=node('label',key),input=document.createElement(['Notes','Address','Regional contacts'].includes(key)?'textarea':'input');input.value=r?val(r,key):key==='Status'?'Active':'';input.name=key;if(key==='Branch')input.required=true;label.append(input);form.append(label);inputs[key]=input;}const message=node('p'),submit=node('button','Save branch','primary');submit.type='submit';const cancel=node('button','Cancel');cancel.type='button';cancel.onclick=close;form.append(message,submit,cancel);if(r){const del=node('button','Delete branch');del.type='button';del.onclick=async()=>{if(del.textContent!=='Confirm delete'){del.textContent='Confirm delete';return;}try{await save(records.filter(x=>x.id!==r.id));close();}catch(e){message.textContent=e.message;}};form.append(del);}form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{const entry={id:r?.id||crypto.randomUUID(),values:Object.fromEntries(branchFields.map(k=>[k,inputs[k].value.trim()])),updatedAt:new Date().toISOString()};await save(r?records.map(x=>x.id===r.id?entry:x):[...records,entry]);close();}catch(e){message.textContent=e.message;submit.disabled=false;}};dialog.append(form);if(!dialog.open)dialog.showModal();}
  importButton.onclick=()=>{dialog.replaceChildren(node('h2','Import directory'));const text=document.createElement('textarea');text.setAttribute('aria-label','Directory JSON');text.rows=12;const note=node('p','Import adds new locations and updates matching IDs or unique branch codes. Omitted fields and other locations are retained.'),message=node('p'),apply=node('button','Save imported branches','primary'),cancel=node('button','Cancel');cancel.onclick=close;apply.onclick=async()=>{apply.disabled=true;try{const data=JSON.parse(text.value),incoming=Array.isArray(data)?data:data.records;if(!Array.isArray(incoming)||!incoming.length||incoming.some(r=>!r.values||(!r.id&&!r.values.Code)))throw Error('Use branch IDs or unique branch codes.');const merged=new Map(records.map(r=>[r.id,r]));const norm=s=>String(s||'').trim().toUpperCase();const seen=new Set();for(const r of incoming){const code=norm(r.values.Code);const matches=code?[...merged.values()].filter(x=>norm(x.values?.Code)===code):[];if(!r.id&&matches.length>1)throw Error('Ambiguous branch code: '+code);const previous=r.id?merged.get(String(r.id)):matches[0];const id=previous?.id||String(r.id||crypto.randomUUID());if(seen.has(id))throw Error('Duplicate import branch: '+code);seen.add(id);const values=Object.fromEntries(branchFields.map(k=>[k,String(Object.hasOwn(r.values,k)?r.values[k]??'':previous?.values?.[k]??'')]));if(!values.Branch||!values.Code)throw Error('Branch name and code are required.');if(!previous&&!values.Status)values.Status='Active';merged.set(id,{id,values,updatedAt:new Date().toISOString()});}await save([...merged.values()]);close();}catch(e){message.textContent=e.message;apply.disabled=false;}};dialog.append(note,text,message,apply,cancel);dialog.showModal();};
  download.onclick=()=>{const lines=['<!doctype html><meta charset="utf-8"><title>Branch Directory</title><style>body{font:16px system-ui;max-width:900px;margin:40px auto}article{break-inside:avoid;border-bottom:1px solid #aaa;padding:20px}dt{font-weight:bold}dd{margin:0 0 8px;white-space:pre-wrap}</style><h1>Branch Directory</h1>'];const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));for(const r of records){lines.push('<article><h2>'+esc(val(r,'Branch'))+'</h2><dl>'+branchFields.filter(k=>val(r,k)).map(k=>'<dt>'+esc(k)+'</dt><dd>'+esc(val(r,k))+'</dd>').join('')+'</dl></article>');}const url=URL.createObjectURL(new Blob(lines,{type:'text/html'})),a=document.createElement('a');a.href=url;a.download='Branch Directory.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
@@ -1897,6 +1902,7 @@ async function renderOperations(view,name,signal,{showHero = true,initialDraft=n
       if(etag)headers['If-Match']=etag;else if(lifecycle||name==='Task Tracker')headers['If-None-Match']='*';
       const response=await auditedRecordsFetch(operationsEndpoint(name)+':/content'+((lifecycle||name==='Task Tracker')&&!etag?'?@microsoft.graph.conflictBehavior=fail':''),{method:'PUT',headers,body:JSON.stringify({...latest.document,records:next}),signal},name,latest.records,next);
       if(!response.ok)throw Error(response.status===412?'Records changed on another device. Refresh before saving.':'OneDrive did not save the record ('+response.status+'). Microsoft write access may need approval.');
+      if(name==='Branch Directory')await refreshSharedLocationsMap(token,signal,view);
       if(editedTask){
         const expected=editedTask.values['Due date']||'';
         for(let attempt=0;attempt<3;attempt++){
@@ -2004,7 +2010,7 @@ async function renderContracts(view,signal,interactive=false){
  const account=microsoftAccount;
  const loading=node('div','Opening Contract Management…','module-documents');view.replaceChildren(loading);
  try{
-  const {mountContractWorkspace}=await import(new URL('contracts/readiness-workspace.mjs?v=universal261231a',portalRoot));
+  const {mountContractWorkspace}=await import(new URL('contracts/readiness-workspace.mjs?v=locations261231c',portalRoot));
   if(signal.aborted||account!==microsoftAccount)return;
   await mountContractWorkspace(view,{signal,account,isCurrent:()=>account===microsoftAccount,getSharePointToken,getWorkbookWriteToken,portalRoot,initialQuery:portalQueryFor('Contract Management'),onRefresh:()=>render(),cache:contractTextCache,pdfPageLines,readPdfPage,appendHighlights,interactive,readOnly:employeeMode()});
  }catch(err){if(!signal.aborted){loading.textContent='Contract Management could not load. Refresh the portal and try again.';if(!loading.isConnected)view.replaceChildren(loading);console.error('Contract workspace load failed',err)}}
@@ -2124,7 +2130,7 @@ function renderDashboard(view) {
     const key=add(training,'div','','ops-key');
     for(const [name,n,color] of parts)if(n||name!=='Unknown'){const label=add(key,'span');add(label,'i').style.backgroundColor=color;add(label,'span',name+' '+n)}
   },failed(training,trainingStat));
-  track(after(350,()=>import(new URL('devices/roster.mjs?v=stockimp261231b',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
+  track(after(350,()=>import(new URL('devices/roster.mjs?v=locations261231c',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
     fleet.replaceChildren();deviceStat(data.total,'MDL · '+data.locations+' inventory labels');
     const top=data.families;
     for(const [name,n] of top){
@@ -2397,7 +2403,7 @@ const previewIdentity=()=>impersonator?{account:impersonator.person.email,userId
 const blockImpersonatorWrite=async()=>{throw Error('Impersonator is read-only. Exit impersonation to save changes as yourself.');};
 async function beginImpersonator(details,isCurrent){
   if(!isCurrent()||portalAccessMode!=='owner'||!foldAccessOwner(microsoftAccount)||!sessionExpires||Date.now()>=sessionExpires||portalSessionClosing)throw Error('A current portal owner session is required.');
-  const policy=await import(new URL('admin/permissions.mjs?v=universal261231a',portalRoot));
+  const policy=await import(new URL('admin/permissions.mjs?v=locations261231c',portalRoot));
   if(!isCurrent()||!foldAccessOwner(microsoftAccount)||portalSessionClosing||Date.now()>=sessionExpires)throw Error('Administrator session changed.');
   const {person,grants,sources}=details;
   if(!person?.id||!/@tritonstone\.com$/i.test(person.email||'')||person.email.toLowerCase()==='thumphrey@tritonstone.com')throw Error('Expected a verified employee.');
@@ -3695,7 +3701,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount;
     const isCurrent=()=>!signal.aborted&&current==='User Access'&&microsoftAccount===account&&portalAccessMode==='owner'&&!impersonator&&foldAccessOwner(account);
     const getDirectoryToken=async()=>{if(!isCurrent()||!await approvedAccount(account))throw Error('Owner access required.');const request={scopes:['User.ReadBasic.All'],account};let result;try{result=await microsoft.acquireTokenSilent(request)}catch(e){if(e.name!=='InteractionRequiredAuthError')throw e;result=await microsoft.acquireTokenPopup(request)}if(!isCurrent()||result.account?.homeAccountId!==account.homeAccountId)throw Error('Choose the same Triton owner account.');return result.accessToken;};
-    import(new URL('admin/user-access.mjs?v=impersonator261231a',portalRoot)).then(({mountUserAccess})=>{if(isCurrent())return mountUserAccess(view,{account,signal,isCurrent,getReadToken:()=>operationsToken(false,false),getWriteToken:()=>operationsToken(true,true),getDirectoryToken,getActivity:async signal=>(await portalAuditReady).readPortalActivity(signal),startImpersonator:details=>beginImpersonator(details,isCurrent)});}).catch(()=>{if(isCurrent())view.append(node('p','User Access could not load. Refresh the portal to retry.'));});
+    import(new URL('admin/user-access.mjs?v=locations261231c',portalRoot)).then(({mountUserAccess})=>{if(isCurrent())return mountUserAccess(view,{account,signal,isCurrent,getReadToken:()=>operationsToken(false,false),getWriteToken:()=>operationsToken(true,true),getDirectoryToken,getActivity:async signal=>(await portalAuditReady).readPortalActivity(signal),startImpersonator:details=>beginImpersonator(details,isCurrent)});}).catch(()=>{if(isCurrent())view.append(node('p','User Access could not load. Refresh the portal to retry.'));});
   }
   else if(current==='Admin Center') {
     const auditPage=new URLSearchParams(location.search).get('section')==='audit';
@@ -3725,7 +3731,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount,key=current;
     const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('operations/workspace.css?v=alerts261223',portalRoot).href;view.append(stylesheet);
     const scopedRead=async(name,signal,file)=>{const token=await operationsToken(false,false);signal.throwIfAborted();const r=await readOperations(name,token,signal,file);if(!r.etag&&!r.notCreated)throw Error('Source unavailable');return r.records;};
-    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=stockimp261231b',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
+    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=locations261231c',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
     const getDirectoryToken=async interactive=>{
       if(account!==microsoftAccount||!await approvedAccount(account))throw Error('Owner account required');
       const request={scopes:['User.ReadBasic.All'],account};
@@ -3819,14 +3825,14 @@ function render() {
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=stockimp261231b', portalRoot))
+    import(new URL('devices/roster.mjs?v=locations261231c', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
         let term=portalQueryFor('Device Inventory');
         let qrTag='';try{if(location.hash.startsWith('#asset='))qrTag=decodeURIComponent(location.hash.slice(7)).slice(0,60);}catch{}
         if(qrTag)term=qrTag;
         const detail=new URLSearchParams(location.search).get('detail');
-        await mountRoster(view, signal, {node, loadBranches:assetViewer?undefined:inventoryBranches, manageLocations:assetViewer?undefined:manageLocations,locationDocuments:assetViewer?undefined:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getPersonalToken: assetViewer?undefined:operationsToken, getWorkbookWriteToken:writeForMountedView,impersonatorReadOnly:!!previewAtMount,assetOperator:assetViewer,assetGrants:assetViewer?effectiveGrants():undefined, ...previewIdentity(),initialQuery:term,initialDetail:qrTag?'Equipment':detail,exactTag:!!qrTag,portalRoot,initialNavigation:history.state?.assetView,onAssetNavigate:saveAssetView,registerNavigation:controller=>registerAssetNavigation(controller,signal),loadRecentShipments:assetViewer?undefined:async()=> (await readOperations('Shipment Tracker',await operationsToken(false,false),signal,speedShipFile)).records,openRecentShipment:assetViewer?undefined:tracking=>go('Shipment Tracker',new URLSearchParams({feed:'speedship',activity:'1'}),tracking)});
+        await mountRoster(view, signal, {node, loadBranches:assetViewer&&!portalCan('asset:locations')?undefined:inventoryBranches, manageLocations:assetViewer?undefined:manageLocations,locationDocuments:assetViewer?undefined:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getPersonalToken: assetViewer?undefined:operationsToken, getWorkbookWriteToken:writeForMountedView,impersonatorReadOnly:!!previewAtMount,assetOperator:assetViewer,assetGrants:assetViewer?effectiveGrants():undefined, ...previewIdentity(),initialQuery:term,initialDetail:qrTag?'Equipment':detail,exactTag:!!qrTag,portalRoot,initialNavigation:history.state?.assetView,onAssetNavigate:saveAssetView,registerNavigation:controller=>registerAssetNavigation(controller,signal),loadRecentShipments:assetViewer?undefined:async()=> (await readOperations('Shipment Tracker',await operationsToken(false,false),signal,speedShipFile)).records,openRecentShipment:assetViewer?undefined:tracking=>go('Shipment Tracker',new URLSearchParams({feed:'speedship',activity:'1'}),tracking)});
       })
       .catch(() => { if (!signal.aborted) view.append(node('p', 'IT Assets could not load. Refresh the portal to retry.')); });
   }
@@ -5065,7 +5071,7 @@ async function runPortalSearch(term){
  }
  async function searchAssets(){
   try{
-   const {searchFleet}=await import(new URL('devices/roster.mjs?v=stockimp261231b',portalRoot));
+   const {searchFleet}=await import(new URL('devices/roster.mjs?v=locations261231c',portalRoot));
    const result=await searchFleet({...previewIdentity(),getToken:getSharePointToken},term,signal);
    if(!active())return;
    if(result.total>result.matches.length)limited=true;
@@ -5270,7 +5276,7 @@ async function verifyViewer(account,result,reportFailure=false){
     if(!account||account.tenantId?.toLowerCase()!==oneDriveConfig.tenantId.toLowerCase())return false;
     const auth=result?.scopes?.some(s=>['sites.read.all','files.read.all'].includes(s.toLowerCase()))?result:await microsoft.acquireTokenSilent({scopes:['Files.Read.All'],account});
     if(!auth?.accessToken||auth.account?.homeAccountId!==account.homeAccountId)return false;
-    const [{resolveViewerAccess},policy]=await Promise.all([import(new URL('admin/user-access.mjs?v=impersonator261231a',portalRoot)),import(new URL('admin/permissions.mjs?v=universal261231a',portalRoot))]);
+    const [{resolveViewerAccess},policy]=await Promise.all([import(new URL('admin/user-access.mjs?v=locations261231c',portalRoot)),import(new URL('admin/permissions.mjs?v=locations261231c',portalRoot))]);
     portalPermissionPolicy=policy;
     const decision=await resolveViewerAccess(account,auth.accessToken,undefined,{details:true});
     if(!decision||!Array.isArray(decision.grants)||!decision.grants.length)return false;
