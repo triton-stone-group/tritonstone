@@ -7,10 +7,10 @@ import {financials,portfolioMetrics} from './financials.mjs?v=portfolio261228a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
 import {extractRows} from '../knowbe4/report.mjs?v=4';
-import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=applepairs1';
+import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=verifieddocs261231';
 import {showProductPhoto} from './product-photo-render.mjs?v=applepairs1';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
-import {renderDeviceConfiguration} from './device-configuration.mjs?v=fleetaudit261231a';
+import {renderDeviceConfiguration,verifiedModelDocumentation} from './device-configuration.mjs?v=verifieddocs261231';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
 import {
   mergeAssets,
@@ -3519,11 +3519,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if (hasDeviceViewer(record)) return null;
     const product = exactProductPhoto(record);
     if (!product) return null;
-    const link = node('a','','asset-photo-source');
-    link.href = product.source;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.setAttribute('aria-label','Open product source for '+product.name);
+    const link = node('div','','asset-photo-source');
     const photo = node('img','','asset-reference-photo');
     photo.alt = product.name;
     photo.loading = 'lazy';
@@ -3533,13 +3529,10 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   }
 
   function modelLookup(record) {
-    const model = String(record.model || '').trim();
-    if (!valid(model) || /don.t contact|^unclassified$/i.test(model)) return null;
-    const link = node('a','Find this model online','asset-model-lookup');
-    const manufacturer = valid(record.manufacturer)&&record.manufacturer!=='Unclassified' ? record.manufacturer+' ' : '';
-    link.href = 'https://www.google.com/search?q='+encodeURIComponent(manufacturer+'"'+model+'"');
-    link.target = '_blank';link.rel = 'noopener noreferrer';
-    return link;
+    const doc=verifiedModelDocumentation(record,fromDell(record));
+    if(!doc)return null;
+    const link=node('a','Manufacturer documentation · '+doc.name,'asset-model-lookup');
+    link.href=doc.url;link.target='_blank';link.rel='noopener noreferrer';return link;
   }
 
   let assignmentRoster;
@@ -3698,10 +3691,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     }
     if (hasDeviceViewer(record)) {
       const model = valid(record.model) ? record.model : record.category;
-      const dell5440 = fold(record.manufacturer) === 'dell' && /^(dell )?latitude 5440$/.test(fold(model));
-      const documentation = dell5440
-        ? 'https://www.dell.com/support/kbdoc/en-us/000211687/dell-latitude-5440-system-guide'
-        : detailProduct(record)?.source;
+      const documentation = verifiedModelDocumentation(record,fromDell(record));
       const viewer=detailProduct(record);
       panes.get('Equipment').append(deviceViewer(viewer, model, documentation));
     } else {
@@ -3833,9 +3823,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           const full=node('button','View factory record');full.type='button';
           full.onclick=()=>openDellConfiguration(node,ui,dellReference);content.append(full);
         }
-        const a=node('a','Open Dell support for '+record.serial);
-        a.href='https://www.dell.com/support/home/en-us/product-support/servicetag/'+encodeURIComponent(record.serial)+'/overview';a.target='_blank';a.rel='noopener noreferrer';
-        content.append(a);
+        // No guessed service-tag URL; exact verified model documentation is shown above when available.
       }
     }
     paintConfiguration();
