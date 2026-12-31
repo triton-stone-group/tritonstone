@@ -3585,7 +3585,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount;
     const isCurrent=()=>!signal.aborted&&current==='User Access'&&microsoftAccount===account&&portalAccessMode==='owner'&&foldAccessOwner(account);
     const getDirectoryToken=async()=>{if(!isCurrent()||!await approvedAccount(account))throw Error('Owner access required.');const request={scopes:['User.ReadBasic.All'],account};let result;try{result=await microsoft.acquireTokenSilent(request)}catch(e){if(e.name!=='InteractionRequiredAuthError')throw e;result=await microsoft.acquireTokenPopup(request)}if(!isCurrent()||result.account?.homeAccountId!==account.homeAccountId)throw Error('Choose the same Triton owner account.');return result.accessToken;};
-    import(new URL('admin/user-access.mjs?v=access261231',portalRoot)).then(({mountUserAccess})=>{if(isCurrent())return mountUserAccess(view,{account,signal,isCurrent,getReadToken:()=>operationsToken(false,false),getWriteToken:()=>operationsToken(true,true),getDirectoryToken});}).catch(()=>{if(isCurrent())view.append(node('p','User Access could not load. Refresh the portal to retry.'));});
+    import(new URL('admin/user-access.mjs?v=access261231b',portalRoot)).then(({mountUserAccess})=>{if(isCurrent())return mountUserAccess(view,{account,signal,isCurrent,getReadToken:()=>operationsToken(false,false),getWriteToken:()=>operationsToken(true,true),getDirectoryToken});}).catch(()=>{if(isCurrent())view.append(node('p','User Access could not load. Refresh the portal to retry.'));});
   }
   else if(current==='Admin Center') {
     const auditPage=new URLSearchParams(location.search).get('section')==='audit';
@@ -5031,7 +5031,7 @@ function endSession(message = '') {
   setLocked(true);
   if (microsoft) {
     signIn.disabled = true;
-    void microsoft.clearCache().catch(() => {}).finally(() => { signIn.disabled = viewerSignIn.disabled = false; });
+    void microsoft.clearCache().catch(() => {}).finally(() => { signIn.disabled = false; });
   }
 }
 
@@ -5081,14 +5081,18 @@ const redirectPendingKey = 'triton.microsoft.redirect.pending';
 const mobileSignIn = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-async function verifyViewer(account,result){
+const portalSignInScopes=['Files.Read','Sites.Read.All','Files.Read.All'];
+async function verifyViewer(account,result,reportFailure=false){
   try{
     if(!account||account.tenantId?.toLowerCase()!==oneDriveConfig.tenantId.toLowerCase())return false;
-    const auth=result?.scopes?.some(s=>s.toLowerCase()==='sites.read.all')?result:await microsoft.acquireTokenSilent({scopes:['Sites.Read.All'],account});
+    const auth=result?.scopes?.some(s=>['sites.read.all','files.read.all'].includes(s.toLowerCase()))?result:await microsoft.acquireTokenSilent({scopes:['Files.Read.All'],account});
     if(!auth?.accessToken||auth.account?.homeAccountId!==account.homeAccountId)return false;
-    const {resolveViewerAccess}=await import(new URL('admin/user-access.mjs?v=access261231',portalRoot));
+    const {resolveViewerAccess}=await import(new URL('admin/user-access.mjs?v=access261231b',portalRoot));
     return await resolveViewerAccess(account,auth.accessToken);
-  }catch{return false;}
+  }catch(error){
+    if(reportFailure)throw error;
+    return false;
+  }
 }
 async function completeMicrosoftSignIn(result) {
   if (!result?.accessToken) {
@@ -5096,15 +5100,20 @@ async function completeMicrosoftSignIn(result) {
     return;
   }
   const owner=await approvedAccount(result.account);
-  const viewer=!owner&&await verifyViewer(result.account,result);
-  if(!owner&&!viewer){endSession('Your account is not approved for this portal. Approved asset operators should use the Asset operator sign-in button.');return;}
+  let viewer=false;
+  try{viewer=!owner&&await verifyViewer(result.account,result,true);}
+  catch(error){
+    const code=/^ROSTER_[A-Z0-9_]+$/.test(error?.message||'')?error.message:'ROSTER_CHECK_FAILED';
+    endSession('Microsoft sign-in succeeded, but portal access could not be checked ('+code+'). Contact the portal administrator.');return;
+  }
+  if(!owner&&!viewer){endSession('Your Microsoft account is not approved for this portal. Contact the portal administrator.');return;}
   const now = Date.now();
   const expires = now + sessionDuration, absoluteExpires=now+maximumSessionDuration;
 
   // Preserve the requested workspace after the validated sign-in.
   selectRoute();
   startSession(result.account,expires,absoluteExpires,owner?'owner':'asset-operator');
-  signIn.disabled=viewerSignIn.disabled=false;
+  signIn.disabled=false;
   return;
 }
 
@@ -5114,14 +5123,13 @@ function reportMicrosoftSignInError(error) {
   endSession('Microsoft sign-in did not complete.' + (code ? ' Error code: ' + code + '.' : '') + ' Try signing in again.');
 }
 
-const viewerSignIn=node('button','Asset operator sign-in','microsoft-login');viewerSignIn.disabled=true;viewerSignIn.style.marginTop='10px';el('signin').append(viewerSignIn);
-async function signInWithScope(viewer=false) {
-  signIn.disabled = viewerSignIn.disabled = true;
+async function signInWithScope() {
+  signIn.disabled = true;
   el('authMessage').textContent = '';
   el('authStatus').textContent = mobileSignIn ? 'Opening Microsoft sign-in…'
     : 'Complete verification in Microsoft, then return to this tab.';
   try {
-    const request = {scopes:viewer?['Sites.Read.All']:graphScope, prompt:'select_account'};
+    const request = {scopes:portalSignInScopes,prompt:'select_account'};
     if (mobileSignIn) {
       sessionStorage.setItem(redirectPendingKey,'1');
       localStorage.setItem('triton.microsoft.redirect.started',String(Date.now()));
@@ -5134,10 +5142,10 @@ async function signInWithScope(viewer=false) {
     localStorage.removeItem('triton.microsoft.redirect.started');
     reportMicrosoftSignInError(error);
   } finally {
-    el('authStatus').textContent = '';viewerSignIn.disabled=signIn.disabled;
+    el('authStatus').textContent = '';
   }
 }
-signIn.onclick=()=>signInWithScope(false);viewerSignIn.onclick=()=>signInWithScope(true);
+signIn.onclick=()=>signInWithScope();
 
 async function initializeMicrosoft() {
   if (!oneDriveReady) {
@@ -5175,9 +5183,9 @@ async function initializeMicrosoft() {
         : null);
     const account = session && microsoft.getAccount({homeAccountId:session.accountId});
     if (account && Number.isFinite(session.expires) && Number.isFinite(session.absoluteExpires) && Math.min(session.expires,session.absoluteExpires)>Date.now()) {
-      const owner=await approvedAccount(account);const auth=await microsoft.acquireTokenSilent({scopes:owner?graphScope:['Sites.Read.All'],account});
+      const owner=await approvedAccount(account);const auth=await microsoft.acquireTokenSilent({scopes:owner?graphScope:portalSignInScopes,account});
       const authorized=owner?await approvedAccount(auth.account):await verifyViewer(auth.account,auth);
-      if(authorized&&auth.accessToken&&Math.min(session.expires,session.absoluteExpires)>Date.now()){startSession(auth.account,session.expires,session.absoluteExpires,owner?'owner':'asset-operator');signIn.disabled=viewerSignIn.disabled=false;return;}
+      if(authorized&&auth.accessToken&&Math.min(session.expires,session.absoluteExpires)>Date.now()){startSession(auth.account,session.expires,session.absoluteExpires,owner?'owner':'asset-operator');signIn.disabled=false;return;}
     }
     const started=Number(localStorage.getItem('triton.microsoft.redirect.started'));
     const recentReturn=Number.isFinite(started)&&Date.now()-started<5*60*1000;
