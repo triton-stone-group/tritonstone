@@ -20,6 +20,51 @@ import {
   validEid,
   valid
 } from './inventory-model.mjs?v=desktop261229c';
+
+const recentDay = at => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at));
+const recentTime = at => new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}).format(new Date(at));
+const recentDate = at => new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'long',month:'short',day:'numeric',year:'numeric'}).format(new Date(at));
+const recentStamp = value => typeof value==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : '';
+const recentText = value => String(value??'').trim();
+function buildRecentActivity(records,events,shipments){
+  const byKey=new Map(),out=[],seen=new Set();
+  for(const record of records){if(!record.key)continue;const matches=byKey.get(record.key)||[];matches.push(record);byKey.set(record.key,matches);}
+  const add=(item,key)=>{if(!item.at||seen.has(key))return;seen.add(key);out.push(item);};
+  for(const event of events){
+    const at=recentStamp(event.at),matches=byKey.get(event.key)||[],record=matches.length===1?matches[0]:null;
+    const changes=Object.entries(event.fields||{}).map(([key,value])=>key+': '+(recentText(value?.before)?recentText(value.before)+' → ':'')+recentText(value?.after));
+    const action=recentText(event.action)||'Asset updated';
+    const title=record?[record.manufacturer,record.model].filter(v=>v&&!/^unclassified$/i.test(v)).join(' ')||record.title||event.asset:event.asset||'Asset record';
+    const reference=record&&valid(record.tag)?'Asset '+record.tag:recentText(event.asset);
+    const detail=[reference,...changes,event.note&&event.note!=='Reason not recorded'?event.note:'',event.actor&&event.actor!=='Not recorded'?'By '+event.actor:''].filter(Boolean).join(' · ');
+    add({at,kind:'asset',action,title,detail,record},'asset|'+(event.id||[event.key,at,action,detail].join('|')));
+  }
+  for(const shipment of shipments){
+    const v=shipment?.values;if(!v||typeof v!=='object')continue;
+    const tracking=recentText(v['Tracking / PRO']),direction=/^(incoming|outgoing)$/i.test(recentText(v.Direction))?recentText(v.Direction):'Direction not recorded';
+    const title=recentText(v.Reference)||tracking||'Shipment record';
+    const detail=[tracking,direction,v.Carrier,v.Origin&&'From '+v.Origin,v.Destination&&'To '+v.Destination].filter(Boolean).join(' · ');
+    const id=tracking.toUpperCase()||shipment.id||detail;
+    const carrierAt=new Set();
+    for(const event of Array.isArray(shipment.wwexEvents)?shipment.wwexEvents:[]){
+      const at=recentStamp(event?.at),status=recentText(event?.status);if(!at||!status)continue;
+      carrierAt.add(at);add({at,kind:'shipment',action:status,title,detail,tracking},'shipment|'+id+'|'+at+'|'+status.toLowerCase());
+    }
+    const carrier=recentStamp(v['Carrier update']),carrierStatus=recentText(v['Carrier status']);
+    if(carrier&&carrierStatus&&!carrierAt.has(carrier)){carrierAt.add(carrier);add({at:carrier,kind:'shipment',action:carrierStatus,title,detail,tracking},'shipment|'+id+'|'+carrier+'|'+carrierStatus.toLowerCase());}
+    const updated=recentStamp(v['Last update']);
+    if(updated&&!carrierAt.has(updated))add({at:updated,kind:'shipment',action:'Shipment record updated',title,detail:[detail,v.Status&&'Recorded status: '+v.Status].filter(Boolean).join(' · '),tracking},'shipment|'+id+'|'+updated+'|record');
+  }
+  return out.sort((a,b)=>b.at.localeCompare(a.at));
+}
+function filterRecentActivity(items,{range='30',kind='all',query='',start='',end='',now=new Date()}={}){
+  const today=recentDay(now),offset=n=>{const d=new Date(today+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-n);return d.toISOString().slice(0,10)};
+  const from=range==='custom'?start:range==='all'?'':range==='yesterday'?offset(1):offset(Math.max(0,Number(range)-1));
+  const to=range==='custom'?end:range==='yesterday'?offset(1):range==='all'?'':today;
+  const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return items.filter(item=>{const day=recentDay(item.at);return (!from||day>=from)&&(!to||day<=to)&&(kind==='all'||item.kind===kind)&&words.every(w=>[item.action,item.title,item.detail].join(' ').toLowerCase().includes(w));});
+}
+
 // Employee identity is a display/search layer only. Device IDs, raw assignments,
 // branch codes, audit keys and workbook rows remain unchanged.
 const employeeWords=value=>{
@@ -1154,7 +1199,7 @@ function takeWarm(owner){
 export async function mountRoster(view, signal, {
   node,
   getToken,
-  getPersonalToken, getWorkbookWriteToken, account, userId, loadBranches, manageLocations, locationDocuments, initialQuery='',initialDetail='',exactTag=false,portalRoot,initialNavigation=null,onAssetNavigate,registerNavigation
+  getPersonalToken, getWorkbookWriteToken, account, userId, loadBranches, manageLocations, locationDocuments, initialQuery='',initialDetail='',exactTag=false,portalRoot,initialNavigation=null,onAssetNavigate,registerNavigation,loadRecentShipments,openRecentShipment
 }) {
   const ui = node('section', '', 'mdl-roster night');
   const header = node('header', '', 'mdl-header');
@@ -1449,6 +1494,80 @@ export async function mountRoster(view, signal, {
   const uniqueKey=r=>['serial','imei','tag','device'].filter(k=>valid(r[k])&&!/contact|guest|warehouse|reception/i.test(r[k])).map(k=>k+'='+compact(r[k])).join('|');
   let edits=Object.create(null),ready=false,workbookId,auditRows=[],assetEvents=[],historyNotice='',refreshOpenHistory=null,refreshOpenConfiguration=null;
   const auditViewState={query:'',kind:''};
+  let recentShipments=[],recentShipmentState='idle',recentDashboardRefresh=null,recentTimelineRefresh=null;
+  function refreshRecent(){recentDashboardRefresh?.();recentTimelineRefresh?.();}
+  function requestRecent(){
+    if(!admin||demo||!ready||loading||signal.aborted)return;
+    if(recentShipmentState==='idle'&&loadRecentShipments){
+      recentShipmentState='loading';const generation=loadGeneration;
+      Promise.resolve().then(loadRecentShipments).then(list=>{
+        if(signal.aborted||generation!==loadGeneration)return;
+        recentShipments=Array.isArray(list)?list:[];recentShipmentState='ready';refreshRecent();
+      }).catch(()=>{if(signal.aborted||generation!==loadGeneration)return;recentShipmentState='unavailable';refreshRecent();});
+    }
+  }
+  function recentItems(){return buildRecentActivity(records,assetEvents,recentShipments);}
+  function recentNotice(){
+    return [loading?'Loading inventory activity…':!ready?'Inventory activity unavailable.':'',
+      recentShipmentState==='loading'?'Loading shipment activity…':recentShipmentState==='unavailable'?'Shipment feed unavailable. Refresh inventory to retry.':'',
+      historyNotice].filter(Boolean).join(' · ');
+  }
+  function recentRow(item,onOpen){
+    const row=node('div','','recent-row'),icon=node('span',item.kind==='shipment'?'SHIP':'ASSET','recent-kind '+item.kind),content=node('div','','recent-copy');
+    content.append(node('strong',item.action),node('span',item.title),node('small',item.detail));
+    const time=node('time',recentTime(item.at)+' ET');time.dateTime=item.at;
+    row.append(icon,content,time);
+    if((item.record||item.tracking&&openRecentShipment)&&!loading){
+      const open=node('button',item.kind==='asset'?'Open asset':'Open shipment','recent-open');open.type='button';
+      open.onclick=()=>{onOpen?.();if(item.record)void showDetails(item.record,'Audit history');else openRecentShipment(item.tracking);};
+      row.append(open);
+    }
+    return row;
+  }
+  function renderRecentRows(host,items,onOpen){
+    host.replaceChildren();let day='';
+    for(const item of items){
+      const next=recentDay(item.at);if(next!==day){day=next;host.append(node('h3',recentDate(item.at),'recent-day'));}
+      host.append(recentRow(item,onOpen));
+    }
+  }
+  function showRecentTimeline(){
+    if(!admin||demo)return;
+    const dialog=node('dialog','','operation-dialog recent-timeline'),header=node('header','','recent-header'),heading=node('div');
+    heading.append(node('h2','Activity history'),node('p','Recorded asset changes and shipment events · Eastern time'));
+    const close=node('button','Close','recent-open');close.onclick=()=>dialog.close();header.append(heading,close);
+    const body=node('div','','recent-timeline-body'),controls=node('div','','recent-controls'),range=node('select'),kind=node('select'),query=node('input'),start=node('input'),end=node('input');
+    const labeled=(name,control)=>{const label=node('label',name);label.append(control);return label;};
+    for(const [value,label] of [['1','Today'],['yesterday','Yesterday'],['7','Last 7 days'],['14','Last 14 days'],['30','Last 30 days'],['all','All history'],['custom','Custom dates']])range.add(new Option(label,value));
+    range.value='30';for(const [value,label] of [['all','All activity'],['asset','Asset activity'],['shipment','Shipments']])kind.add(new Option(label,value));
+    query.type='search';query.placeholder='Employee, asset, tracking, location…';start.type=end.type='date';
+    const startLabel=labeled('From',start),endLabel=labeled('Through',end);
+    controls.append(labeled('Date range',range),labeled('Activity type',kind),labeled('Search activity',query),startLabel,endLabel);
+    const message=node('p','','recent-notice'),list=node('div','','recent-list'),more=node('button','Show more','recent-open');let limit=40;
+    function paint(){
+      if(!dialog.isConnected)return;
+      startLabel.hidden=endLabel.hidden=range.value!=='custom';
+      const all=filterRecentActivity(recentItems(),{range:range.value,kind:kind.value,query:query.value,start:start.value,end:end.value});
+      message.textContent=all.length+' recorded '+(all.length===1?'event':'events')+(recentNotice()?' · '+recentNotice():'');
+      renderRecentRows(list,all.slice(0,limit),()=>dialog.close());
+      if(!all.length)list.append(node('p','No recorded activity matches these filters.','recent-empty'));
+      more.hidden=all.length<=limit;
+    }
+    for(const control of [range,kind,query,start,end])control.addEventListener(control===query?'input':'change',()=>{limit=40;paint();});
+    more.onclick=()=>{limit+=40;paint();};body.append(controls,message,list,more);dialog.append(header,body);ui.append(dialog);
+    dialog.addEventListener('close',()=>{recentTimelineRefresh=null;dialog.remove();},{once:true});
+    dialog.setAttribute('aria-label','Activity history');dialog.showModal();recentTimelineRefresh=paint;requestRecent();ensureAudit();paint();
+  }
+  function renderRecentDashboard(root){
+    if(!admin||demo)return;
+    const panel=node('article','','recent-panel'),header=node('div','','recent-header'),heading=node('div');
+    heading.append(node('h2','Recent activity'),node('p','Latest recorded equipment and shipment activity'));
+    const button=node('button','View all activity','recent-open');button.type='button';button.onclick=showRecentTimeline;header.append(heading,button);
+    const message=node('p','','recent-notice'),list=node('div','','recent-list');
+    panel.append(header,message,list);root.append(panel);
+    recentDashboardRefresh=()=>{if(!panel.isConnected)return;message.textContent=recentNotice();message.hidden=!message.textContent;const items=recentItems().slice(0,5);renderRecentRows(list,items);if(!items.length)list.append(node('p',loading?'Loading recent activity…':'No recorded activity yet.','recent-empty'));};
+    requestRecent();recentDashboardRefresh();
+  }
   const sharedPath = name => {
     if (!driveRoot) throw Error('Connect to IT SharePoint before accessing shared inventory records.');
     return activeFolderId ? driveRoot+'/items/'+encodeURIComponent(activeFolderId)+':/'+encodeURIComponent(name) : driveRoot + '/root:/' + [...activeFolderPath, name].map(encodeURIComponent).join('/');
@@ -1477,8 +1596,8 @@ export async function mountRoster(view, signal, {
     if(!admin||!ready||loading||auditRead||signal.aborted)return auditRead;
     const generation=loadGeneration;
     historyNotice='Loading private portal activity…';
-    refreshOpenHistory?.();
-    auditRead=readJournal().then(({events,skipped})=>{if(signal.aborted||generation!==loadGeneration)return;const privateEvents=events.filter(e=>e.phase==='succeeded'&&e.assetDetail).map(e=>({...e.assetDetail,actor:e.actor,sourceTimestamp:e.assetDetail.at,at:e.at,key:e.assetDetail.key}));assetEvents=[...privateEvents,...assetEvents.filter(e=>!privateEvents.some(p=>p.id===e.id||(p.key===e.key&&p.sourceTimestamp===e.at)))];historyNotice=skipped?'Some private audit files could not be read. Activity may be incomplete; refresh to retry.':'';refreshOpenHistory?.();if(section==='Audit log')draw();}).catch(()=>{if(signal.aborted||generation!==loadGeneration)return;historyNotice='Private portal activity could not be retrieved. Refresh inventory to retry.';refreshOpenHistory?.();if(section==='Audit log')draw();});
+    refreshOpenHistory?.();refreshRecent();
+    auditRead=readJournal().then(({events,skipped})=>{if(signal.aborted||generation!==loadGeneration)return;const privateEvents=events.filter(e=>e.phase==='succeeded'&&e.assetDetail).map(e=>({...e.assetDetail,actor:e.actor,sourceTimestamp:e.assetDetail.at,at:e.at,key:e.assetDetail.key}));assetEvents=[...privateEvents,...assetEvents.filter(e=>!privateEvents.some(p=>p.id===e.id||(p.key===e.key&&p.sourceTimestamp===e.at)))];historyNotice=skipped?'Some private audit files could not be read. Activity may be incomplete; refresh to retry.':'';refreshOpenHistory?.();refreshRecent();if(section==='Audit log')draw();}).catch(()=>{if(signal.aborted||generation!==loadGeneration)return;historyNotice='Private portal activity could not be retrieved. Refresh inventory to retry.';refreshOpenHistory?.();refreshRecent();if(section==='Audit log')draw();});
     return auditRead;
   }
   async function appendWorkbookRows(rows,detail) {
@@ -1572,7 +1691,7 @@ export async function mountRoster(view, signal, {
       if(!verifyReturn)throw error;
       ready=false;preview=true;const uncertain=Error((error.message||'Save not confirmed')+' Refresh inventory before retrying; do not create another return.');uncertain.requiresRefresh=true;throw uncertain;
     }
-    auditRows.push(row);assetEvents.unshift({...event,key:r.key});
+    auditRows.push(row);assetEvents.unshift({...event,key:r.key});refreshRecent();
     edits[r.key]={...edits[r.key],...changes};
   }
   const dellTag=r=>r.manufacturer==='Dell'&&/^[a-z0-9]{7}$/i.test(r.serial);
@@ -1775,6 +1894,36 @@ export async function mountRoster(view, signal, {
 
   const style=node('style');
   style.textContent=`
+
+.recent-panel,.recent-timeline{--recent-ink:#152c48;--recent-muted:#52677c;--recent-line:#dbe5ef;color:var(--recent-ink)!important;background:#f6f9fd!important}
+.fleet .recent-panel{padding:20px;display:grid;gap:12px;border-color:#cbdbea}
+.recent-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.recent-header h2{font:700 22px/1.2 system-ui!important;color:var(--recent-ink)!important;margin:0}
+.recent-header p{margin:5px 0 0;color:var(--recent-muted)!important;font-size:14px}
+.recent-panel .recent-open,.recent-timeline .recent-open{background:#205a98!important;color:white!important;border:1px solid #205a98!important;border-radius:8px;padding:10px 14px;font:600 14px/1.2 system-ui;cursor:pointer;white-space:nowrap;box-shadow:none;transition:none}
+.recent-panel .recent-open:hover,.recent-timeline .recent-open:hover{background:#164578!important;transform:none}
+.recent-notice,.recent-empty{color:var(--recent-muted)!important;font-size:13px;margin:0}
+.recent-list{display:grid;gap:6px;min-width:0}
+.recent-day{color:#274c71!important;font:700 13px/1.3 system-ui;margin:12px 0 2px}
+.recent-row{display:grid;grid-template-columns:58px minmax(0,1fr) auto auto;align-items:center;gap:12px;background:#fff;color:var(--recent-ink);border:1px solid var(--recent-line);border-radius:10px;padding:11px 12px}
+.recent-kind{color:#194477;background:#e0edfc;border-radius:6px;padding:7px 3px;text-align:center;font:700 10px system-ui;letter-spacing:.4px}
+.recent-kind.shipment{color:#166348;background:#e1f5eb}
+.recent-copy{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.recent-copy strong{font-size:15px;color:var(--recent-ink)!important}
+.recent-copy span{font-size:14px;color:#244969!important}
+.recent-copy small{font-size:12px;color:var(--recent-muted)!important;line-height:1.45}
+.recent-row time{font-size:12px;color:var(--recent-muted);white-space:nowrap}
+.recent-timeline{width:min(1040px,calc(100vw - 28px));max-height:88dvh;padding:0;border:1px solid #cbdbea;border-radius:15px;overflow:auto;}
+.recent-timeline::backdrop{background:#101e36b3}
+.recent-timeline>.recent-header{position:sticky;top:0;z-index:2;background:#f6f9fd;padding:20px;border-bottom:1px solid var(--recent-line)}
+.recent-timeline-body{padding:20px;display:grid;gap:14px}
+.recent-controls{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+.recent-controls label{display:grid;gap:5px;font:600 13px system-ui;color:var(--recent-ink)}
+.recent-controls label[hidden],.recent-notice[hidden],.recent-timeline button[hidden]{display:none!important}
+.recent-controls input,.recent-controls select{background:white!important;color:var(--recent-ink)!important;border:1px solid #a9bed2;border-radius:7px;padding:9px;font:14px system-ui;max-width:100%}
+.recent-controls label:has(input[type=search]){flex:1 1 220px}
+@media(max-width:640px){.recent-row{grid-template-columns:48px minmax(0,1fr) auto;gap:8px;padding:9px}.recent-row .recent-open{grid-column:2/-1;justify-self:start}.recent-panel .recent-open,.recent-timeline .recent-open{padding:8px 10px}.recent-timeline-body,.recent-timeline>.recent-header{padding:14px}.fleet .recent-panel{padding:12px}.recent-row time{font-size:11px}}
+
 .mdl-roster [hidden]{display:none!important}
 .fleet{--ink:#202733;--accent:#fb762d;color:var(--ink);display:grid;gap:16px;min-width:0;font:14px/1.45 system-ui}
 .fleet .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}
@@ -3025,6 +3174,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(admin&&!demo&&section==='Financials'){cards.remove();finance(root,{drill,unassigned,upload:uploadPurchase});return}
     if(section==='Dashboard'){
       cards.remove();
+      renderRecentDashboard(root);
       const row=add(root,'div','','command tech-command fleet-dashboard-grid');
       const aggregate=(!records.length||!coreComplete)&&cachedSummary&&Date.now()-cachedSummary.time<=summaryTTL?cachedSummary:null;
       const total=aggregate?.total??records.length;
@@ -4198,7 +4348,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     loading=true;ready=false;refresh.disabled=true;
     // Keep a complete previous snapshot visible, but read-only until the core is revalidated.
     if(coreComplete&&records.length)preview=true;
-    loadGeneration++;auditRead=null;snapshotRead=null;
+    loadGeneration++;auditRead=null;snapshotRead=null;recentShipments=[];recentShipmentState='idle';
     if(!hardwarePending)hardwareRead=null;
     employeeRead=null;
     void syncBranches();
