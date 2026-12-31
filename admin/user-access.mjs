@@ -175,7 +175,7 @@ async function readAccess(token,signal){
 }
 async function ensureAccess(token,signal){return readAccess(token,signal);}
 function ui(parent,tag,value='',cls=''){const n=document.createElement(tag);n.textContent=value;n.className=cls;parent.append(n);return n;}
-export async function mountUserAccess(view,{account,signal,getReadToken,getWriteToken,getDirectoryToken,getActivity,isCurrent}){
+export async function mountUserAccess(view,{account,signal,getReadToken,getWriteToken,getDirectoryToken,getActivity,isCurrent,startImpersonator}){
   if(fold(account?.username)!==OWNER||fold(account?.tenantId)!==TENANT||!isCurrent())return;
   const check=()=>{signal.throwIfAborted();if(!isCurrent())throw Error('Administrator session changed.');};
   const sheet=ui(view,'section','','access-workspace');
@@ -337,7 +337,7 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     save.disabled=busy||!verified||!draft.values.length||JSON.stringify(draft.values)===JSON.stringify(draft.original);
   }
   let previewPending=false;
-  async function viewAsEmployee(person){
+  async function viewAsEmployee(person,diagnosticsOnly=false){
     if(previewPending||!verified||person.owner)return;
     previewPending=true;renderDetail();
     const id=fold(person.id);
@@ -347,19 +347,22 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
       const target=fresh.viewers.find(v=>fold(v.id)===id);
       if(!target||!fresh.manifest?.has(id))throw Error('The employee no longer has verified portal access. Refresh the roster.');
       const grants=normalizeGrants(fresh.manifest.grants?.get(id)||defaultGrants(target.email));
-      const entries=fresh.manifest.shares?.get(id)||{},sourceStatus={};
+      const entries=fresh.manifest.shares?.get(id)||{},sourceStatus={},sources={};
       for(const key of grants.filter(k=>Object.hasOwn(sharedFiles,k))){
         try{
           const item=await sourceItem(key,token,signal);
           const named=(await pages(ownItem(item.id)+'/permissions',token,signal)).find(p=>sourcePermission(p,id));
           check();
-          sourceStatus[key]=named&&entries[key]?.itemId===item.id&&entries[key]?.permissionId===named.id
+          const exact=named&&entries[key]?.itemId===item.id&&entries[key]?.permissionId===named.id;
+          if(exact)sources[key]=item.id;
+          sourceStatus[key]=exact
             ?'Named read-only file grant and saved source reference verified.'
             :named?'Named read-only grant exists, but the saved source reference is missing or different. Review and save permissions.'
             :'No exact named read-only file grant was confirmed. Review file sharing.';
         }catch(e){check();sourceStatus[key]='Could not verify Microsoft file sharing. The employee’s actual data access remains unconfirmed.';}
       }
-      const {openEmployeePreview}=await import('./employee-preview.mjs?v=viewas261231a');check();
+      if(!diagnosticsOnly){if(typeof startImpersonator!=='function')throw Error('Impersonator unavailable; refresh the portal.');await startImpersonator({person:target,grants,sources});return;}
+      const {openEmployeePreview}=await import('./employee-preview.mjs?v=impersonator261231a');check();
       openEmployeePreview({person:target,grants,sourceStatus,checkedAt:new Date(),signal,isCurrent});
     }catch(e){if(!signal.aborted&&isCurrent())setStatus(e.message||'Employee permission preview unavailable.',true);}
     finally{previewPending=false;if(!signal.aborted&&isCurrent())renderDetail();}
@@ -373,10 +376,11 @@ export async function mountUserAccess(view,{account,signal,getReadToken,getWrite
     ui(copy,'h2',person.name||person.email);ui(copy,'p',(person.email||'')+' · '+(person.owner?'Portal owner':'Portal employee'),'access-muted');
     const profileActions=ui(head,'div','','access-toolbar');
     if(!person.owner){
-      const preview=ui(profileActions,'button',previewPending?'Checking permissions…':'View as employee','primary');
+      const preview=ui(profileActions,'button',previewPending?'Checking permissions…':'Impersonator','primary');
       preview.type='button';preview.disabled=previewPending||!verified||!snapshot?.manifest?.has(fold(person.id));
-      preview.title='Preview this employee’s saved navigation and check permissions without signing in as them.';
+      preview.title='Open the actual portal with this employee’s saved permissions in read-only administrator mode.';
       preview.onclick=()=>void viewAsEmployee(person);
+      const diagnose=ui(profileActions,'button','Permission diagnostics');diagnose.type='button';diagnose.disabled=preview.disabled;diagnose.onclick=()=>void viewAsEmployee(person,true);
     }
     const close=ui(profileActions,'button','Close');close.onclick=()=>{selectedId='';render();};
     renderPermissions(detail,person);

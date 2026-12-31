@@ -1,6 +1,7 @@
 import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=access261231d';
 const fetch=makeAuditedFetch("Asset Management");
-import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,unavailableLifecycle,lifecycleStatuses} from './asset-audit.mjs?v=eid261229b';
+import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,currentLifecycleStatus,lifecycleStatuses} from './asset-audit.mjs?v=stock261231b';
+import {isUnassignedStock,availableInventory} from './stock-classification.mjs?v=stock261231b';
 import {mountStockReturn,canReturnToStock,verifyStockReturnRows} from './return-to-stock.mjs?v=stock261229a';
 import {mountBranchMap} from './branch-map.mjs?v=card-jump261229';
 import {financials,portfolioMetrics} from './financials.mjs?v=universal261231a';
@@ -74,7 +75,7 @@ const employeeWords=value=>{
   return name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').replace(/['’]/g,'').match(/[\p{L}\p{N}]+/gu)||[];
 };
 const employeeNameKey=value=>employeeWords(value).join(' ');
-const isPersonAssignment=value=>valid(value)&&!/^(unassigned|available|spare|in stock|open)$/i.test(String(value).trim());
+const isPersonAssignment=value=>!isUnassignedStock(value);
 const nicknameFamilies=[
   ['jeffrey','jeffery','jeff'],['matthew','matt'],['joshua','josh'],['michael','mike'],
   ['robert','rob','bob','bobby'],['william','will','bill','billy'],['james','jim','jimmy'],
@@ -1079,7 +1080,7 @@ async function parse(bytes, required = true) {
 // Share only the pending primary read within the authenticated session.
 let pendingInventory=null,lastInventory=null;
 const parsedWorkbooks=new Map();
-const summaryKey='triton.asset-dashboard.summary.v1';
+const summaryKey='triton.asset-dashboard.summary.v2';
 const summaryTTL=15*60*1000;
 function clearDashboardSummary(){try{sessionStorage.removeItem(summaryKey)}catch{}}
 function readDashboardSummary(owner,admin){
@@ -1203,7 +1204,7 @@ function takeWarm(owner){
 export async function mountRoster(view, signal, {
   node,
   getToken,
-  getPersonalToken, getWorkbookWriteToken, account, userId, loadBranches, manageLocations, locationDocuments, assetOperator=false, assetGrants, initialQuery='',initialDetail='',exactTag=false,portalRoot,initialNavigation=null,onAssetNavigate,registerNavigation,loadRecentShipments,openRecentShipment
+  getPersonalToken, getWorkbookWriteToken, account, userId, loadBranches, manageLocations, locationDocuments, assetOperator=false, impersonatorReadOnly=false, assetGrants, initialQuery='',initialDetail='',exactTag=false,portalRoot,initialNavigation=null,onAssetNavigate,registerNavigation,loadRecentShipments,openRecentShipment
 }) {
   const ui = node('section', '', 'mdl-roster night');
   const header = node('header', '', 'mdl-header');
@@ -1685,6 +1686,7 @@ export async function mountRoster(view, signal, {
     });
   }
   async function persist(r,changes,reason,{verifyReturn=false}={}){
+    if(impersonatorReadOnly)throw Error('Impersonator is read-only. Exit impersonation to save changes as yourself.');
     if(Object.hasOwn(changes,'status')&&changes.status!==''&&!lifecycleStatuses.includes(changes.status))throw Error('Choose a recorded device status.');
     if(Object.hasOwn(changes,'location')&&!assignmentLocations().has(changes.location)){
       throw Error('Select a current location from the Branch Directory.');
@@ -2875,10 +2877,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       save.onclick=()=>persist();
     }catch{notice.textContent='Could not read Dell Sync. Refresh inventory and check SharePoint access.'}
   }
-  const unassigned=asset=>!valid(asset.person) ||
-    /^(unassigned|available|spare|in stock|open)$/i.test(asset.person.trim());
-  const available=asset=>unassigned(asset) && valid(asset.location) &&
-    !unavailableLifecycle(asset);
+  const unassigned=asset=>isUnassignedStock(asset.person);
+  const available=asset=>availableInventory(asset,currentLifecycleStatus(asset));
   function openAvailability(title,items){
     if(demo)return;
     const dialog=node('dialog','','operation-dialog mdl-detail inventory-availability-dialog');

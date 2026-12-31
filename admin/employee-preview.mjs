@@ -49,8 +49,8 @@ export function openEmployeePreview({person,grants,sourceStatus={},checkedAt=new
  @media(max-width:660px){.triton-employee-preview .pv-body{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}.triton-employee-preview .pv-nav{padding:8px;flex-direction:row;overflow-x:auto}.triton-employee-preview .pv-nav button{white-space:nowrap}.triton-employee-preview .pv-brand{display:none}.triton-employee-preview .pv-main{padding:14px}.triton-employee-preview .pv-banner{padding:12px}.triton-employee-preview h1{font-size:18px}}
  `;
  const layout=node(dialog,'div','','pv-layout'),banner=node(layout,'header','','pv-banner'),heading=node(banner,'div');
- node(heading,'h1','View as '+(person.name||person.email));
- node(heading,'p','Permission preview · signed in as Todd Humphrey · live data and changes disabled');
+ node(heading,'h1','Impersonator diagnostics · '+(person.name||person.email));
+ node(heading,'p','Saved permissions · signed in as Todd Humphrey · live data and changes disabled');
  btn(banner,'Exit preview',()=>dialog.close(),'pv-exit');
  const body=node(layout,'div','','pv-body'),nav=node(body,'nav','','pv-nav'),main=node(body,'main','','pv-main');
  nav.setAttribute('aria-label','Employee preview navigation');node(nav,'div','TRITON MANAGEMENT PORTAL','pv-brand');

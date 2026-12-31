@@ -1,3 +1,4 @@
+import {isUnassignedStock} from './stock-classification.mjs?v=stock261231b';
 // Asset events share the existing append-only workbook row with the edit itself.
 export const auditKey='_portalAudit';
 export const fieldLabels={person:'Assigned employee',location:'Location',tag:'Asset tag',serial:'Serial / service tag',imei:'IMEI',eid:'EID',manufacturer:'Manufacturer',type:'Form factor',model:'Model',touch:'Touchscreen',os:'Operating system',device:'Device name',warranty:'Warranty end',dueYear:'Replacement year',price:'Replacement cost',status:'Device status'};
@@ -54,7 +55,7 @@ export function renderDeviceHistory(host,record,events,{node,privateHistory=''})
   const snapshot=make('section','','asset-current-snapshot');
   snapshot.append(make('h4','Current device record'));
   const grid=make('dl','','asset-current-grid');
-  const person=present(record.person)&&!/^(unassigned|available|spare|in stock|open)$/i.test(record.person)?record.person:'Unassigned';
+  const person=!isUnassignedStock(record.person)?record.person:'Unassigned';
   for(const [label,value] of [['Assigned to',person],['Location',present(record.location)?record.location:'Not recorded'],['Device status',currentLifecycleStatus(record)||'Not recorded'],['Identifier',metadata(record)||'Not recorded']]){
     const cell=make('div','','asset-current-cell');cell.append(make('dt',label),make('dd',value));grid.append(cell);
   }
