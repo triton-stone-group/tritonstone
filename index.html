@@ -2246,7 +2246,7 @@ function renderOperationsDashboard(view) {
     const key=add(training,'div','','ops-key');
     for(const [name,n,color] of parts)if(n||name!=='Unknown'){const label=add(key,'span');add(label,'i').style.backgroundColor=color;add(label,'span',name+' '+n)}
   },failed(training,trainingStat));
-  track(after(350,()=>import(new URL('devices/roster.mjs?v=dashboard-search-270101a',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
+  track(after(350,()=>import(new URL('devices/roster.mjs?v=equipment-intune-270101z',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
     fleet.replaceChildren();deviceStat(data.total,'MDL · '+data.locations+' inventory labels');
     const top=data.families;
     for(const [name,n] of top){
@@ -2630,6 +2630,21 @@ async function getSharePointToken(interactive) {
           }
           return result.accessToken;
         }
+
+// Intune is a separate, on-demand delegated scope. Never request it for sign-in,
+ // employee views, impersonation, or ordinary background dashboard loads.
+async function getIntuneInventoryToken(interactive,signal) {
+  const account=microsoftAccount,tenant=oneDriveConfig.tenantId.toLowerCase();
+  const active=()=>{signal?.throwIfAborted();if(!account||microsoftAccount!==account||portalAccessMode!=='owner'||employeeMode()||!foldAccessOwner(account)||account.tenantId?.toLowerCase()!==tenant||!sessionExpires||Date.now()>=sessionExpires||portalSessionClosing)throw Error('A current Triton owner session is required.');};
+  active();
+  const scope='DeviceManagementManagedDevices.Read.All',request={scopes:[scope],account};
+  let result;
+  try{result=await microsoft.acquireTokenSilent(request);}
+  catch(error){active();if(!interactive||error.name!=='InteractionRequiredAuthError')throw error;result=await microsoft.acquireTokenPopup(request);}
+  active();
+  if(result.account?.homeAccountId!==account.homeAccountId||result.account?.tenantId?.toLowerCase()!==tenant||!result.scopes?.some(s=>s.toLowerCase().split('/').at(-1)===scope.toLowerCase()))throw Error('Intune permission or account could not be verified.');
+  return result.accessToken;
+}
 
 function renderRockItHub(view) {
   const page = node('section', '', 'records-hub rock-it-hub');
@@ -3854,7 +3869,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount,key=current;
     const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('operations/workspace.css?v=alerts261223',portalRoot).href;view.append(stylesheet);
     const scopedRead=async(name,signal,file)=>{const token=await operationsToken(false,false);signal.throwIfAborted();const r=await readOperations(name,token,signal,file);if(!r.etag&&!r.notCreated)throw Error('Source unavailable');return r.records;};
-    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=dashboard-search-270101a',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
+    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=equipment-intune-270101z',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
     const getDirectoryToken=async interactive=>{
       if(account!==microsoftAccount||!await approvedAccount(account))throw Error('Owner account required');
       const request={scopes:['User.ReadBasic.All'],account};
@@ -3948,14 +3963,14 @@ function render() {
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=dashboard-search-270101a', portalRoot))
+    import(new URL('devices/roster.mjs?v=equipment-intune-270101z', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
         let term=portalQueryFor('Device Inventory');
         let qrTag='';try{if(location.hash.startsWith('#asset='))qrTag=decodeURIComponent(location.hash.slice(7)).slice(0,60);}catch{}
         if(qrTag)term=qrTag;
         const detail=new URLSearchParams(location.search).get('detail');
-        await mountRoster(view, signal, {node, loadBranches:assetViewer&&!portalCan('asset:locations')?undefined:inventoryBranches, manageLocations:assetViewer?undefined:manageLocations,locationDocuments:assetViewer?undefined:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getPersonalToken: assetViewer?undefined:operationsToken, getWorkbookWriteToken:writeForMountedView,impersonatorReadOnly:!!previewAtMount,assetOperator:assetViewer,assetGrants:assetViewer?effectiveGrants():undefined, ...previewIdentity(),initialQuery:term,initialDetail:qrTag?'Equipment':detail,exactTag:!!qrTag,portalRoot,initialNavigation:history.state?.assetView,onAssetNavigate:saveAssetView,registerNavigation:controller=>registerAssetNavigation(controller,signal),loadRecentShipments:assetViewer?undefined:async()=> (await readOperations('Shipment Tracker',await operationsToken(false,false),signal,speedShipFile)).records,openRecentShipment:assetViewer?undefined:tracking=>go('Shipment Tracker',new URLSearchParams({feed:'speedship',activity:'1'}),tracking)});
+        await mountRoster(view, signal, {node, loadBranches:assetViewer&&!portalCan('asset:locations')?undefined:inventoryBranches, manageLocations:assetViewer?undefined:manageLocations,locationDocuments:assetViewer?undefined:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getIntuneToken:assetViewer||previewAtMount?undefined:interactive=>getIntuneInventoryToken(interactive,signal), getPersonalToken: assetViewer?undefined:operationsToken, getWorkbookWriteToken:writeForMountedView,impersonatorReadOnly:!!previewAtMount,assetOperator:assetViewer,assetGrants:assetViewer?effectiveGrants():undefined, ...previewIdentity(),initialQuery:term,initialDetail:qrTag?'Equipment':detail,exactTag:!!qrTag,portalRoot,initialNavigation:history.state?.assetView,onAssetNavigate:saveAssetView,registerNavigation:controller=>registerAssetNavigation(controller,signal),loadRecentShipments:assetViewer?undefined:async()=> (await readOperations('Shipment Tracker',await operationsToken(false,false),signal,speedShipFile)).records,openRecentShipment:assetViewer?undefined:tracking=>go('Shipment Tracker',new URLSearchParams({feed:'speedship',activity:'1'}),tracking)});
       })
       .catch(() => { if (!signal.aborted) view.append(node('p', 'IT Assets could not load. Refresh the portal to retry.')); });
   }
@@ -4004,7 +4019,7 @@ function render() {
       .then(({mountEmployeeSetup})=>{if(signal.aborted)return;mountEmployeeSetup(view,signal,{
         node,loadTrainingVideo,
         loadEquipment:(!assetViewer||portalCan('asset:assets')||portalCan('asset:equipment'))?async childSignal=>{
-          const m=await import(new URL('devices/roster.mjs?v=dashboard-search-270101a',portalRoot));
+          const m=await import(new URL('devices/roster.mjs?v=equipment-intune-270101z',portalRoot));
           childSignal.throwIfAborted();
           return m.employeeEquipmentFleet({...previewIdentity(),getToken:getSharePointToken},childSignal);
         }:undefined,
@@ -5203,7 +5218,7 @@ async function runPortalSearch(term){
  }
  async function searchAssets(){
   try{
-   const {searchFleet}=await import(new URL('devices/roster.mjs?v=dashboard-search-270101a',portalRoot));
+   const {searchFleet}=await import(new URL('devices/roster.mjs?v=equipment-intune-270101z',portalRoot));
    const result=await searchFleet({...previewIdentity(),getToken:getSharePointToken},term,signal);
    if(!active())return;
    if(result.total>result.matches.length)limited=true;

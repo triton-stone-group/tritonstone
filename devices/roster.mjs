@@ -13,6 +13,7 @@ import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=verifieddo
 import {showProductPhoto} from './product-photo-render.mjs?v=applepairs1';
 import {carrierQuickLook,quickMetadata,snapshotQuickLook,consoleShortcut} from './quick-look.mjs?v=270101x';
 import {recentAssetTitle,recentAssetSummary,recentShipmentSummary,makeRecentShipmentMatcher} from './recent-activity.mjs?v=270101a';
+import {readIntuneInventory,indexPortalIdentifiers,intuneQuickLook,intuneDeviceHref} from './intune-inventory.mjs?v=270101a';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {renderDeviceConfiguration,verifiedModelDocumentation} from './device-configuration.mjs?v=verifieddocs261231';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
@@ -1265,7 +1266,7 @@ function takeWarm(owner){
 export async function mountRoster(view, signal, {
   node,
   getToken,
-  getPersonalToken, getWorkbookWriteToken, account, userId, loadBranches, manageLocations, locationDocuments, assetOperator=false, impersonatorReadOnly=false, assetGrants, initialQuery='',initialDetail='',exactTag=false,portalRoot,initialNavigation=null,onAssetNavigate,registerNavigation,loadRecentShipments,openRecentShipment
+  getIntuneToken, getPersonalToken, getWorkbookWriteToken, account, userId, loadBranches, manageLocations, locationDocuments, assetOperator=false, impersonatorReadOnly=false, assetGrants, initialQuery='',initialDetail='',exactTag=false,portalRoot,initialNavigation=null,onAssetNavigate,registerNavigation,loadRecentShipments,openRecentShipment
 }) {
   const ui = node('section', '', 'mdl-roster night');
   const header = node('header', '', 'mdl-header');
@@ -1368,7 +1369,7 @@ export async function mountRoster(view, signal, {
     touch: node('select'),
     warranty: node('select'),
     sort: node('select'),
-    quality: node('select'), assignmentStatus:node('select'), carrier:node('select'), mdm:node('select'), abm:node('select')
+    quality: node('select'), assignmentStatus:node('select'), carrier:node('select'), mdm:node('select'), intune:node('select'), abm:node('select')
   };
   for (const [control, label] of [
       [selectors.location, 'Location'],
@@ -1438,12 +1439,13 @@ export async function mountRoster(view, signal, {
   staticSelect(selectors.assignmentStatus,[['','Status: All'],['assigned','Assigned'],['stock','In stock'],['unassigned','Unassigned'],['historical','Retired / disposed']]);
   staticSelect(selectors.carrier,[['','Carrier: All'],['positive','Recorded active'],['attention','Unverified / review'],['negative','Recorded inactive'],['neutral','No line / Wi-Fi only']]);
   const evidenceOptions=label=>[['',label+': All'],['positive',label==='MDM'?'Enrolled':'Assigned'],['negative',label==='MDM'?'Not enrolled / inactive':'Unassigned / released'],['unmatched','No exact match'],['review','Needs review / stale'],['other','Other recorded status'],['na','Not applicable / assessed']];
-  staticSelect(selectors.mdm,evidenceOptions('MDM'));staticSelect(selectors.abm,evidenceOptions('ABM'));
+  staticSelect(selectors.mdm,evidenceOptions('MDM'));staticSelect(selectors.intune,[['','Intune: All'],['positive','Enrolled'],['negative','Not managed / revoked'],['unmatched','No exact match'],['review','Needs review']]);staticSelect(selectors.abm,evidenceOptions('ABM'));
   const evidenceFields=[];
-  for(const [select,label] of [[selectors.assignmentStatus,'Asset status'],[selectors.carrier,'AT&T carrier status'],[selectors.mdm,'Workspace ONE status'],[selectors.abm,'Apple Business Manager status']]){
+  for(const [select,label] of [[selectors.assignmentStatus,'Asset status'],[selectors.carrier,'AT&T carrier status'],[selectors.mdm,'Workspace ONE status'],[selectors.intune,'Microsoft Intune status'],[selectors.abm,'Apple Business Manager status']]){
     const field=node('label','','quick-filter-field');field.append(node('span',label,'quick-sr-label'),select);select.setAttribute('aria-label',label);quickFilters.append(field);if(select!==selectors.assignmentStatus)evidenceFields.push(field);
   }
   const quickClear=node('button','Clear filters');quickClear.type='button';quickClear.onclick=()=>clear.click();quickFilters.append(quickClear);
+  const intuneConnect=node('button','Connect Intune');intuneConnect.type='button';intuneConnect.hidden=true;quickFilters.append(intuneConnect);
   quickToolbar.append(quickToolbarHead,quickFilters);quickToolbar.hidden=true;
   const advanced=node('details','','advanced-filter');
   advanced.append(node('summary','Filters and sorting'),controls);
@@ -4173,7 +4175,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     syncQuickSnapshotGeneration();
     const generation=loadGeneration;
     if(Object.hasOwn(quickSnapshotResults,kind))return Promise.resolve(quickSnapshotResults[kind]);
-    return (kind==='mdm'?readWorkspaceEvidence():readAppleEvidence()).then(result=>{
+    return (kind==='mdm'?readWorkspaceEvidence():kind==='intune'?readIntuneEvidence():readAppleEvidence()).then(result=>{
       if(!signal.aborted&&generation===loadGeneration&&admin&&ready&&!preview&&!loading){quickSnapshotResults[kind]=result;}
       return result;
     });
@@ -4181,7 +4183,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   function quickFilterSnapshots(match){
     syncQuickSnapshotGeneration();
     let pending=false,unavailable=false;
-    for(const kind of ['mdm','abm']){
+    for(const kind of ['mdm','intune','abm']){
       if(!match[kind])continue;
       if(loading){pending=true;continue;}if(!ready||preview){unavailable=true;continue;}
       if(Object.hasOwn(quickSnapshotResults,kind)){unavailable ||= !quickSnapshotResults[kind];continue;}
@@ -4291,7 +4293,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       :scoped?equipmentScope()
       :scope&&!searching?records.filter(r=>scope.items.has(rowId(r)))
       :section==='Equipment'&&(!searching||mode==='assets')?records.filter(inActiveInventory):records;
-    const currentQuick=quickView?match:{...match,assignmentStatus:'',carrier:'',mdm:'',abm:''};
+    const currentQuick=quickView?match:{...match,assignmentStatus:'',carrier:'',mdm:'',intune:'',abm:''};
     const filterProblem=admin&&quickView?quickFilterSnapshots(currentQuick):{pending:false,unavailable:false};
     const uniqueSerials=new Map();
     if(admin&&results)for(const r of records){const key=workspaceSerial(r.serial);uniqueSerials.set(key,(uniqueSerials.get(key)||0)+1);}
@@ -4302,6 +4304,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       if(carrier&&carrierQuickLook(r,displayPhone(r.phone)).tone!==carrier)return false;
       const id=workspaceSerial(r.serial),unique=/^[A-Z0-9-]{4,64}$/.test(id)&&uniqueSerials.get(id)===1;
       if(currentQuick.mdm&&snapshotQuickLook('mdm',r,quickSnapshotResults.mdm,unique,true).filter!==currentQuick.mdm)return false;
+      if(currentQuick.intune&&intuneQuickLook(r,quickSnapshotResults.intune,intunePortalIndex()).filter!==currentQuick.intune)return false;
       if(currentQuick.abm&&snapshotQuickLook('apple',r,quickSnapshotResults.abm,unique,appleAsset(r)).filter!==currentQuick.abm)return false;
       return true;
     };
@@ -4565,6 +4568,59 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       evidence.append(node('p','Exact serial match. Apple registry evidence is not live MDM enrollment, cellular service or an automatic change to inventory.'));
     });
   }
+  let intuneEvidenceRead=null,intuneEvidenceGeneration=-1,intuneIndexRecords=null,intuneIndexVersion=-1,intuneIndex=null;
+  function intunePortalIndex(){
+    if(intuneIndexRecords!==records||intuneIndexVersion!==version){intuneIndexRecords=records;intuneIndexVersion=version;intuneIndex=indexPortalIdentifiers(records);}
+    return intuneIndex;
+  }
+  function readIntuneEvidence(interactive=false){
+    if(!admin||!getIntuneToken||demo||!ready||loading||preview||signal.aborted)return Promise.resolve(null);
+    const generation=loadGeneration;
+    if(!interactive&&intuneEvidenceRead&&intuneEvidenceGeneration===generation)return intuneEvidenceRead;
+    if(intuneEvidenceGeneration!==generation){intuneConnect.disabled=false;intuneConnect.textContent='Connect Intune';}
+    intuneEvidenceGeneration=generation;intuneConnect.hidden=true;
+    intuneEvidenceRead=readIntuneInventory({fetcher:fetch,getToken:getIntuneToken,signal,interactive}).then(result=>{
+      if(signal.aborted||generation!==loadGeneration||!admin||preview)return null;
+      intuneConnect.hidden=true;return result;
+    }).catch(()=>{
+      if(!signal.aborted&&generation===loadGeneration&&admin&&!preview)intuneConnect.hidden=false;
+      return null;
+    });
+    return intuneEvidenceRead;
+  }
+  intuneConnect.onclick=()=>{
+    if(!admin||!getIntuneToken||demo||preview||signal.aborted)return;
+    const generation=loadGeneration;intuneConnect.disabled=true;intuneConnect.textContent='Connecting…';
+    void readIntuneEvidence(true).then(result=>{
+      if(signal.aborted||generation!==loadGeneration)return;
+      syncQuickSnapshotGeneration();quickSnapshotResults.intune=result;
+      intuneConnect.textContent='Connect Intune';intuneConnect.disabled=false;intuneConnect.hidden=!!result;draw();
+    });
+  };
+  function attachIntuneEvidence(panel,record){
+    if(!admin||!getIntuneToken||demo||!ready||preview||signal.aborted)return;
+    const evidence=node('div');evidence.append(node('p','Microsoft Intune · checking live read-only inventory…'));panel.append(evidence);
+    const generation=loadGeneration;
+    const paint=result=>{
+      if(!evidence.isConnected||signal.aborted||generation!==loadGeneration||!admin||preview)return;
+      const lookup=intuneQuickLook(record,result,intunePortalIndex()),d=lookup.match;
+      evidence.replaceChildren();
+      const status=node('p','Microsoft Intune · '+lookup.value);evidence.append(status);
+      if(lookup.note)evidence.append(node('p',lookup.note));
+      const exact=intuneDeviceHref(d?.id);
+      if(exact){const link=node('a','Open exact device in Microsoft Intune ↗');link.href=exact;link.target='_blank';link.rel='noopener noreferrer';link.referrerPolicy='no-referrer';evidence.append(link);}
+      if(!result){
+        const connect=node('button','Connect Intune');connect.type='button';connect.onclick=()=>{
+          connect.disabled=true;
+          void readIntuneEvidence(true).then(updated=>{if(signal.aborted||generation!==loadGeneration)return;syncQuickSnapshotGeneration();quickSnapshotResults.intune=updated;paint(updated);});
+        };evidence.append(connect);
+      }
+      if(d)detailsGroup(evidence,'Intune · read-only evidence',[
+        ['Enrollment date',d.enrolledDateTime],['Last sync',d.lastSyncDateTime],['Compliance',d.complianceState],['Ownership',d.managedDeviceOwnerType],['Management channel',d.managementAgent],['Registration state',d.deviceRegistrationState],['Operating system',[d.operatingSystem,d.osVersion].filter(Boolean).join(' ')],['Model',d.model]
+      ]);
+    };
+    void quickRead('intune').then(paint);
+  }
   // Compact read-only evidence for search and stock rows. Cached snapshot readers
   // keep the existing admin-only access boundary and avoid per-device requests.
   function attachQuickEvidence(parent,record,serialCounts){
@@ -4604,6 +4660,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       launch.setAttribute('aria-live','polite');copy.append(launch);
       chip.setAttribute('aria-label',label+' — '+(canCopy?'open console in a new tab and copy '+shortcut.lookupLabel:'open console in a new tab'));
       if(canCopy)chip.addEventListener('click',()=>{
+        if(chip.dataset.exactDevice==='1')return;
         try{void navigator.clipboard.writeText(shortcut.lookup).then(()=>{
           launch.textContent=shortcut.lookupLabel+' copied · open ↗';
         },()=>{launch.textContent='Open console ↗ · copy unavailable';});}
@@ -4627,8 +4684,17 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const cell=carrierQuickLook(record,number);
     row('cell','AT&T cellular',cell.value,cell.tone==='neutral'?'muted':cell.tone,cell.note,cell.bars);
     const unique=/^[A-Z0-9-]{4,64}$/.test(serial)&&(serialCounts?serialCounts.get(serial):records.filter(r=>workspaceSerial(r.serial)===serial).length)===1;
-    for(const [kind,label,applicable] of [['mdm','Workspace ONE',true],['intune','Microsoft Intune',false],['apple','Apple Business Manager',apple]]){
-      if(kind==='intune'){row(kind,label,'Not assessed','muted','No verified portal snapshot');continue;}
+    for(const [kind,label,applicable] of [['mdm','Workspace ONE',true],['intune','Microsoft Intune',true],['apple','Apple Business Manager',apple]]){
+      if(kind==='intune'){
+        if(!getIntuneToken){row(kind,label,'Not assessed','muted','Intune connection unavailable');continue;}
+        const chip=row(kind,label,'Checking…','neutral');
+        void quickRead('intune').then(result=>{
+          if(!current())return;const resolved=intuneQuickLook(record,result,intunePortalIndex());state(chip,resolved.value,resolved.tone,resolved.note);
+          const exact=intuneDeviceHref(resolved.match?.id);
+          if(exact){chip.href=exact;chip.dataset.exactDevice='1';chip.setAttribute('aria-label','Microsoft Intune — open exact matched device in a new tab');chip.querySelector('.asset-quick-launch').textContent='Open device ↗';}
+        });
+        continue;
+      }
       const filterKey=kind==='apple'?'abm':'mdm';
       const initial=(!unique||!applicable)?snapshotQuickLook(kind,record,null,unique,applicable):{value:'Checking…',tone:'neutral',note:''};
       const chip=row(kind,label,initial.value,applicable?initial.tone:'muted',initial.note);
@@ -4954,6 +5020,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       }
     }
     attachWorkspaceEvidence(panes.get('Equipment'),record);
+    attachIntuneEvidence(panes.get('Equipment'),record);
     attachAppleEvidence(panes.get('Equipment'),record);
     paintConfiguration();
     if(record.manufacturer==='Dell')refreshOpenConfiguration=paintConfiguration;
