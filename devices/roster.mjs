@@ -2153,6 +2153,17 @@ export async function mountRoster(view, signal, {
 .mdl-roster .asset-quick-chip b::before{content:'';display:inline-block;width:6px;height:6px;background:var(--state);border-radius:50%;margin:0 5px 2px 0}
 .mdl-roster .asset-quick-chip .asset-quick-note{font-size:11px;color:#cfdaea!important;margin-top:3px;font-weight:450}
 @media(max-width:850px){.mdl-roster .mdl-result:not(.employee-device-row){grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.mdl-roster .mdl-result:not(.employee-device-row)>.mdl-identity,.mdl-roster .mdl-result:not(.employee-device-row)>.mdl-device-actions{grid-column:1/-1}.mdl-roster .mdl-result:not(.employee-device-row)>.mdl-device-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* The portal's single-column inventory grid must not grow to the intrinsic
+   width of a long model name, filter option or device identifier. Nested
+   navigation keeps its own intentional horizontal scrolling. */
+@media(max-width:850px){
+  #view .mdl-roster{grid-template-columns:minmax(0,1fr)}
+  #view .mdl-roster .mdl-workspace{grid-template-columns:minmax(0,1fr);min-width:0}
+  #view .mdl-roster .mdl-results,#view .mdl-roster .equipment-view-switch,#view .mdl-roster .advanced-filter{min-width:0;max-width:100%}
+}
+@media(max-width:480px){
+  #view .mdl-roster .asset-quick-chip{flex:1 1 100%;max-width:100%;min-width:0}
+}
 @media(max-width:560px){.mdl-roster .asset-quick-photo{width:58px;height:58px;flex-basis:58px}.mdl-roster .asset-quick-chip{flex-basis:145px;max-width:none;padding:8px;gap:7px}.mdl-roster .asset-quick-chip svg{width:23px;height:23px;flex-basis:23px}.mdl-roster .asset-quick-chip[data-integration="cell"] svg{width:26px;height:24px;flex-basis:26px}.mdl-roster .stock-device-row{align-items:flex-start;flex-wrap:wrap}.mdl-roster .stock-device-row>div{min-width:0;flex:1 1 100%}}
 
 
