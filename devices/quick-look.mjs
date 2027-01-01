@@ -29,3 +29,69 @@ export function carrierQuickLook(record, number=''){
   const wifiOnly=/\bwi[ -]?fi[ -]+only\b/i.test([record.model,record.type].join(' '));
   return {value:wifiOnly?'Wi-Fi only':'No cellular line recorded',tone:'neutral',bars:'off',note:wifiOnly?'Recorded model description':'Service availability not confirmed'};
 }
+
+const evidenceText=value=>typeof value==='string'?value.trim().slice(0,100):'';
+const recordedField=(record,keys)=>{
+  const values=new Map();
+  for(const source of record.sources||[]){
+    for(const key of keys){
+      const value=text(source.values?.get(key));
+      if(valid(value))values.set(value.toLowerCase(),value);
+    }
+  }
+  return values.size>1?'Conflicting source values':values.size===1?[...values.values()][0]:'';
+};
+// Display actual, explicit fields only. Model availability is not proof of this
+// unit's storage, finish or service start; registry dates are not service dates.
+export function quickMetadata(record){
+  return {
+    storage:recordedField(record,['storage capacity','device storage','storage','internal storage','storage size']),
+    ram:recordedField(record,['ram','installed ram','memory capacity','system memory']),
+    color:recordedField(record,['device color','device colour','color','colour','finish']),
+    os:valid(record.os)?text(record.os):recordedField(record,['os version','operating system version','operating system','os']),
+    inService:recordedField(record,['in service date','in-service date','date in service','placed in service','service start date','asset in service date'])
+  };
+}
+const stamp=t=>new Date(t).toLocaleString('en-US',{dateStyle:'short',timeStyle:'short'});
+// The same exact-serial/IMEI evidence powers both the badges and the filters.
+export function snapshotQuickLook(kind,record,result,unique,applicable=true){
+  const registry=kind==='apple';
+  const make=(value,tone='neutral',note='',filter='other')=>({value,tone,note,filter});
+  if(!applicable)return make(registry?'Not applicable':'Not assessed for this device','neutral','','na');
+  if(!unique)return make('Serial needs review','attention','','review');
+  if(!result)return make('Snapshot unavailable','attention','','review');
+  const id=serial(record.serial),devices=result.data.devices;
+  const match=Object.hasOwn(devices,id)?devices[id]:null;
+  const snapshot=(registry?'Registry snapshot ':'Snapshot ')+stamp(result.time);
+  if(!match||match.serialNumber!==id)return make(registry?'No exact registry match':'No exact match',result.stale?'attention':'neutral',snapshot+(result.stale?' · stale':''),result.stale?'review':'unmatched');
+  const local=imei(record.imei);
+  const remote=registry?(Array.isArray(match.imeis)?match.imeis.map(imei).filter(Boolean):[]):[imei(match.imei)].filter(Boolean);
+  if(local&&remote.length&&!remote.includes(local))return make('IMEI mismatch','attention',snapshot,'review');
+  const value=evidenceText(registry?match.status:match.enrollmentStatus)||'Not reported';
+  const seen=registry?'':evidenceText(match.lastSeen),seenTime=Date.parse(seen),owner=registry?'':evidenceText(match.ownership);
+  const note=[seen?'Last reported '+(Number.isFinite(seenTime)?stamp(seenTime):seen):'',owner,snapshot].filter(Boolean).join(' · ');
+  const positive=registry?/^assigned$/i.test(value):/^enrolled$/i.test(value);
+  return make(value+(result.stale?' · stale':''),result.stale?'attention':positive?'positive':'neutral',note,result.stale?'review':positive?'positive':'other');
+}
+
+// Public sign-in links only. Never place an inventory identifier in a URL.
+// An explicit link click may copy a lookup value locally; it makes no API call.
+const consoleLinks=Object.freeze({
+  cell:'https://www.wireless.att.com/business/index.jsp',
+  mdm:'https://connect.omnissa.com/',
+  intune:'https://intune.microsoft.com/',
+  apple:'https://business.apple.com/'
+});
+export function consoleShortcut(kind,record,number='',allowed=false){
+  const href=Object.hasOwn(consoleLinks,kind)?consoleLinks[kind]:'';
+  const result=(lookup='',lookupLabel='')=>({href,lookup,lookupLabel});
+  if(!href||!allowed)return result();
+  if(kind==='cell'){
+    const digits=String(number).replace(/\D/g,'');
+    return /^(?:1)?\d{10}$/.test(digits)?result(digits.slice(-10),'phone number'):result();
+  }
+  const id=serial(record.serial);
+  if(/^[A-Z0-9-]{4,64}$/.test(id))return result(id,'serial');
+  const model=text(record.model||record.device||'');
+  return valid(model)&&model.length<=100?result(model,'model'):result();
+}

@@ -12,7 +12,7 @@ import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
 import {extractRows} from '../knowbe4/report.mjs?v=4';
 import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=verifieddocs261231';
 import {showProductPhoto} from './product-photo-render.mjs?v=applepairs1';
-import {carrierQuickLook} from './quick-look.mjs?v=270101a';
+import {carrierQuickLook,quickMetadata,snapshotQuickLook,consoleShortcut} from './quick-look.mjs?v=270101v';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {renderDeviceConfiguration,verifiedModelDocumentation} from './device-configuration.mjs?v=verifieddocs261231';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
@@ -1336,7 +1336,7 @@ export async function mountRoster(view, signal, {
     touch: node('select'),
     warranty: node('select'),
     sort: node('select'),
-    quality: node('select')
+    quality: node('select'), assignmentStatus:node('select'), carrier:node('select'), mdm:node('select'), abm:node('select')
   };
   for (const [control, label] of [
       [selectors.location, 'Location'],
@@ -1361,7 +1361,12 @@ export async function mountRoster(view, signal, {
   const list = node('div', '', 'mdl-results'),
     previous=node('button','Previous'), more = node('button', 'Next'),
     rosterStatus = node('p', '', 'mdl-status');
-  explorer.append(rosterStatus, list, previous, more);
+  const quickColumns=node('div','','equipment-quick-columns');quickColumns.setAttribute('aria-hidden','true');
+  const quickLegend=node('div','','equipment-quick-legend'),quickPager=node('div','','equipment-quick-pagination'),quickShown=node('span','','equipment-quick-shown');
+  for(const [tone,label] of [['positive','Recorded active / enrolled / assigned'],['attention','Unverified, stale or needs review'],['negative','Recorded inactive'],['neutral','No recorded line / not assessed']])quickLegend.append(node('span',label,'quick-legend-'+tone));
+  quickLegend.append(node('small','Cellular bars show recorded service availability, not measured signal. Brand colors identify integrations; gray status means not recorded, not applicable, restricted or not assessed.'));
+  quickPager.append(quickShown,previous,more);
+  explorer.append(rosterStatus,quickColumns,list,quickPager,quickLegend);
   const manager=node('details','','locations-admin'),manageStatus=node('p'),locationFiles=node('div');
   const manageTools=node('div','','mdl-actions');
   async function runLocationAction(action,id){
@@ -1382,9 +1387,35 @@ export async function mountRoster(view, signal, {
   for(const b of [browseModels,activeDevices,retiredDevices])b.type='button';
   browseModels.onclick=()=>go(1);activeDevices.onclick=()=>go(4);
   equipmentViews.append(browseModels,activeDevices,retiredDevices);
+  const quickToolbar=node('section','','equipment-quick-toolbar');
+  const quickToolbarHead=node('div','','equipment-quick-toolbar-head'),quickTitle=node('strong','Equipment inventory'),quickCategories=node('div','','equipment-category-tabs'),quickLayoutSwitch=node('div','','equipment-layout-toggle');
+  quickCategories.setAttribute('role','group');quickCategories.setAttribute('aria-label','Equipment categories');
+  const regularCategories=['Phones','Tablets','Laptops','Desktops'];
+  const categoryBtns=new Map();
+  for(const [value,label] of [['','All equipment'],...regularCategories.map(c=>[c,c]),['__other__','Other']]){
+    const b=node('button',label);b.type='button';b.onclick=()=>{cancelSearchRedraw();selectors.category.value=value;limit=8;draw();saveNavigation(false);};quickCategories.append(b);categoryBtns.set(value,b);
+  }
+  let quickLayout='list';
+  const layoutBtns=new Map();
+  for(const [value,label] of [['list','List'],['cards','Cards']]){
+    const b=node('button',label);b.type='button';b.onclick=()=>{quickLayout=value;draw();saveNavigation(false)};quickLayoutSwitch.append(b);layoutBtns.set(value,b);
+  }
+  quickToolbarHead.append(quickTitle,quickCategories,quickLayoutSwitch);
+  const quickFilters=node('div','','equipment-service-filters');
+  const staticSelect=(select,items)=>select.replaceChildren(...items.map(([value,label])=>new Option(label,value)));
+  staticSelect(selectors.assignmentStatus,[['','Status: All'],['assigned','Assigned'],['stock','In stock'],['unassigned','Unassigned'],['historical','Retired / disposed']]);
+  staticSelect(selectors.carrier,[['','Carrier: All'],['positive','Recorded active'],['attention','Unverified / review'],['negative','Recorded inactive'],['neutral','No line / Wi-Fi only']]);
+  const evidenceOptions=label=>[['',label+': All'],['positive',label==='MDM'?'Enrolled':'Assigned'],['unmatched','No exact match'],['review','Needs review / stale'],['other','Other recorded status'],['na','Not applicable / assessed']];
+  staticSelect(selectors.mdm,evidenceOptions('MDM'));staticSelect(selectors.abm,evidenceOptions('ABM'));
+  const evidenceFields=[];
+  for(const [select,label] of [[selectors.assignmentStatus,'Asset status'],[selectors.carrier,'AT&T carrier status'],[selectors.mdm,'Workspace ONE status'],[selectors.abm,'Apple Business Manager status']]){
+    const field=node('label','','quick-filter-field');field.append(node('span',label,'quick-sr-label'),select);select.setAttribute('aria-label',label);quickFilters.append(field);if(select!==selectors.assignmentStatus)evidenceFields.push(field);
+  }
+  const quickClear=node('button','Clear filters');quickClear.type='button';quickClear.onclick=()=>clear.click();quickFilters.append(quickClear);
+  quickToolbar.append(quickToolbarHead,quickFilters);quickToolbar.hidden=true;
   const advanced=node('details','','advanced-filter');
   advanced.append(node('summary','Filters and sorting'),controls);
-  ui.append(header,stickyControls,equipmentViews,advanced,status,manager,overview,explorer,sources);
+  ui.append(header,stickyControls,equipmentViews,quickToolbar,advanced,status,manager,overview,explorer,sources);
   view.append(ui);
   let tabs = [],
     records = [],
@@ -1529,7 +1560,7 @@ export async function mountRoster(view, signal, {
   }
   function snapshotNavigation(){
     const i=Math.max(0,sections.indexOf(section));
-    return {owner,route:routes[i],equipmentView:section==='Equipment'?(mode==='assets'?'list':'models'):null,equipmentPath:equipmentPath?{...equipmentPath}:null,scope:scope?{...scope,items:[...scope.items]}:null,query:search.value,filters:pendingFilters||Object.fromEntries(Object.entries(selectors).map(([key,input])=>[key,input.value])),locationQuery,selectedLocation,limit,lifeStart,lifeMode,lifeGroup,lifeExpanded};
+    return {owner,route:routes[i],equipmentView:section==='Equipment'?(mode==='assets'?'list':'models'):null,equipmentPath:equipmentPath?{...equipmentPath}:null,scope:scope?{...scope,items:[...scope.items]}:null,query:search.value,filters:pendingFilters||Object.fromEntries(Object.entries(selectors).map(([key,input])=>[key,input.value])),locationQuery,selectedLocation,limit,lifeStart,lifeMode,lifeGroup,lifeExpanded,quickLayout};
   }
   function saveNavigation(push=true){if(!restoringNavigation&&onAssetNavigate&&!signal.aborted&&!demo)onAssetNavigate(snapshotNavigation(),push);}
   function restoreNavigation(state){
@@ -1541,7 +1572,7 @@ export async function mountRoster(view, signal, {
     try{
       go(i,false,state?.scope?{...state.scope,items:new Set(state.scope.items||[])}:null,state?.equipmentPath||null,true);
       search.value=state?.query||'';locationQuery=state?.locationQuery||'';selectedLocation=state?.selectedLocation||'';
-      limit=Number.isInteger(state?.limit)?state.limit:8;
+      limit=Number.isInteger(state?.limit)?state.limit:8;quickLayout=state?.quickLayout==='cards'?'cards':'list';
       if(state?.lifeStart)lifeStart=state.lifeStart;if(state?.lifeMode)lifeMode=state.lifeMode;if(state?.lifeGroup)lifeGroup=state.lifeGroup;lifeExpanded=!!state?.lifeExpanded;
       if(state?.filters){pendingFilters={...state.filters};for(const [key,value] of Object.entries(pendingFilters)){if(selectors[key]&&[...selectors[key].options].some(o=>o.value===value))selectors[key].value=value;}if(records.length)pendingFilters=null;}
       draw();header.scrollIntoView({block:'start'});
@@ -1943,13 +1974,9 @@ export async function mountRoster(view, signal, {
     const appendGroup=(label,items)=>{
       body.append(node('h3',label+' ('+items.length+')'));
       if(!items.length){body.append(node('p','No devices in this group.'));return;}
-      for(const r of items){
-        const b=node('button','','employee-quick-device');b.type='button';
-        const info=node('span');
-        info.append(node('strong',r.model||r.device||r.title||'Equipment'),node('small',[r.tag&&'Asset '+r.tag,r.location,r.status].filter(Boolean).join(' · ')||'Location or status not recorded'));
-        b.append(info,node('span','View details'));
-        b.onclick=()=>{dialog.close();void showDetails(r);};body.append(b);
-      }
+      const cards=node('div','','equipment-quick-list equipment-dialog-list');
+      for(const r of items)cards.append(renderUniversalEquipmentCard(r,{personLink:false,beforeOpen:()=>dialog.close()}));
+      body.append(cards);
     };
     appendGroup('Active devices',active);
     if(historical.length)appendGroup('Retired & disposed',historical);
@@ -1982,6 +2009,7 @@ export async function mountRoster(view, signal, {
     if(startCategory&&mode==='assets'&&records.some(r=>r.category===startCategory)){
       current.category=startCategory;startCategory=null;
     }
+    selectors.category.add(new Option('Other equipment','__other__'));
     options(selectors.source, 'All sources', [...new Set(records.flatMap(r => r.sources.map(s => s.sheet)))]);
     options(selectors.touch, 'All touch options', ['Yes', 'No', 'Unspecified']);
     selectors.warranty.replaceChildren(new Option('All warranty statuses',''),new Option('In warranty','active'),new Option('Out of warranty','expired'),new Option('Warranty unknown','unknown'));
@@ -3159,13 +3187,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const countText=(n,singular,plural=singular+'s')=>n+' '+(n===1?singular:plural);
     function assetRows(parent,stock){
       if(!permittedDetails)return;
-      for(const asset of stock){
-        const row=add(parent,'div','','stock-device-row');
-        const info=add(row,'div');const identity=add(info,'div','','stock-quick-identity');identity.append(quickPhoto(asset));const copy=add(identity,'div');add(copy,'strong',modelOf(asset));add(copy,'small',[categoryOf(asset),valid(asset.tag)?'Asset '+asset.tag:'',asset.status||'Available'].filter(Boolean).join(' · '));
-        if(valid(asset.serial))add(copy,'small','Serial · '+asset.serial);
-        attachQuickEvidence(info,asset);
-        const details=add(row,'button','Details');details.type='button';details.onclick=()=>{dialog.close();showDetails(asset)};
-      }
+      const cards=add(parent,'div','','equipment-quick-list equipment-dialog-list');
+      for(const asset of stock)cards.append(renderUniversalEquipmentCard(asset,{beforeOpen:()=>dialog.close()}));
     }
     function render(){
       const selected=byId.get(destination.value),selectedStock=matchItems(selected);
@@ -3203,7 +3226,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         const top=add(article,'div','','stock-branch-main'),info=add(top,'div','','stock-branch-info');
         add(info,'strong',label(group));if(!group.confirmed)add(info,'small',group.possible?'Location requires confirmation':'Recorded location · verify');
         const list=add(info,'div','','stock-type-list');
-        for(const [name,count] of tally(stock,categoryOf))add(list,'span',count+' '+name);
+        for(const [name,count] of tally(stock,categoryOf)){const pill=add(list,'span',count+' '+name,'stock-type-pill');pill.dataset.type=name.toLowerCase();}
         if(category.value&&permittedDetails){const models=tally(stock,modelOf).map(([name,count])=>count+' × '+name);add(info,'small',models.join(' · '),'stock-model-summary');}
         const side=add(top,'div','','stock-branch-actions');add(side,'strong',String(stock.length),'stock-location-count');
         if(permittedDetails){const details=add(side,'button','View devices');details.type='button';details.setAttribute('aria-expanded','false');details.setAttribute('aria-label','View '+stock.length+' devices at '+label(group));const expanded=add(article,'div','','stock-inline-devices');expanded.hidden=true;
@@ -3920,6 +3943,235 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     go(4);
     selectors[key].value=value;draw();saveNavigation(false);
   }
+  style.textContent+=`
+/* Equipment Intelligence: same data and permissions, denser read-only presentation. */
+#view .mdl-roster .equipment-quick-toolbar[hidden],#view .mdl-roster .equipment-quick-columns[hidden],#view .mdl-roster .equipment-quick-legend[hidden],#view .mdl-roster .quick-filter-field[hidden]{display:none!important}
+#view .mdl-roster .equipment-quick-toolbar{min-width:0;border:1px solid #376b98;border-radius:12px;background:linear-gradient(135deg,#102e4d,#0b1c31);box-shadow:0 0 15px #31c9ff12;overflow:hidden}
+#view .mdl-roster .equipment-quick-toolbar-head{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 12px;border-bottom:1px solid #2f5476;min-width:0}
+#view .mdl-roster .equipment-quick-toolbar-head>strong{font-size:17px;color:#f0f9ff;margin-right:auto}
+#view .mdl-roster :is(.equipment-category-tabs,.equipment-layout-toggle){display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0}
+#view .mdl-roster :is(.equipment-category-tabs,.equipment-layout-toggle) button{min-height:34px;padding:7px 10px;border:1px solid #365c80;border-radius:8px;background:#132d49;color:#d8e9f8;font-size:12px;font-weight:650;box-shadow:none;white-space:normal}
+#view .mdl-roster :is(.equipment-category-tabs,.equipment-layout-toggle) button[aria-pressed=true]{background:linear-gradient(135deg,#1272c3,#04b7de);border-color:#6de8ff;color:#fff;box-shadow:0 0 11px #15c5fd50}
+#view .mdl-roster .equipment-service-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px;padding:9px 12px;min-width:0}
+#view .mdl-roster .quick-filter-field{display:block;min-width:0}
+#view .mdl-roster .quick-sr-label{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#view .mdl-roster .equipment-service-filters select,#view .mdl-roster .equipment-service-filters button{box-sizing:border-box;min-width:0;width:100%;min-height:38px;padding:7px 10px;border:1px solid #426e99;border-radius:7px;background:#102943;color:#e7f7ff;font-size:12px;font-weight:650;box-shadow:none}
+#view .mdl-roster .equipment-service-filters button:hover{background:#1a4d76}
+#view .mdl-roster .equipment-quick-columns{display:none}
+#view .mdl-roster .equipment-quick-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;padding:9px}
+#view .mdl-roster .equipment-quick-list .equipment-intel-row{box-sizing:border-box;min-width:0;margin:0;border:1px solid #347eaa;border-radius:12px;box-shadow:0 0 0 1px #2cb9ef13,inset 0 0 24px #1886bc12,0 4px 13px #060e1c55;background:linear-gradient(120deg,#102b45,#0a1d31);padding:12px;gap:10px;color:#f3f9ff}
+#view .mdl-roster .equipment-quick-list .equipment-intel-row:hover{border-color:#5ddcff;box-shadow:0 0 10px #19c8ed38}
+#view .mdl-roster .equipment-intel-row :is(.equipment-intel-assignment,.equipment-intel-device,.equipment-intel-identifiers,.equipment-intel-specs,.mdl-device-actions){min-width:0;overflow-wrap:anywhere}
+#view .mdl-roster .equipment-intel-row .equipment-intel-specs strong{font-size:15px;line-height:1.35;color:#f1f9ff}
+#view .mdl-roster .equipment-intel-row small{font-size:12px;line-height:1.38;color:#c4d9ec}
+#view .mdl-roster .equipment-intel-row .equipment-intel-assignment .mdl-person-link{font-size:14px;line-height:1.3;font-weight:750;color:#effbff}
+#view .mdl-roster .equipment-assignment-pill{display:inline-flex;align-items:center;margin-top:7px;padding:3px 8px;border:1px solid #4d748c;border-radius:99px;background:#20394d;color:#d5e6f3;font-size:11px;font-weight:750;line-height:1.4}
+#view .mdl-roster .assignment-assigned{border-color:#2ba875;background:#103e32;color:#a1f5c8}
+#view .mdl-roster .assignment-stock{border-color:#c9913e;background:#49371a;color:#ffde99}
+#view .mdl-roster .assignment-historical{border-color:#b77a85;background:#422b3c;color:#ffc0c9}
+#view .mdl-roster .equipment-intel-row .asset-quick-photo{width:70px;height:82px;flex-basis:70px;border:1px solid #50779c;background:radial-gradient(ellipse at 50% 45%,#284d71,#0e2339)}
+#view .mdl-roster .equipment-intel-row[data-category="Phones"] .asset-quick-photo{height:105px}
+#view .mdl-roster .equipment-intel-row .mdl-device-actions button{min-height:38px;border:1px solid #327cad;border-radius:7px;background:linear-gradient(135deg,#153f68,#0d2b47);color:#edfaff;font-weight:700;box-shadow:none;font-size:12px}
+#view .mdl-roster .equipment-intel-row .mdl-device-actions button:hover{border-color:#75e5ff;background:#1a527b}
+#view .mdl-roster .asset-quick-chip[data-integration="cell"]{--brand:#35c9ff;--surface:#083750;--border:#1b92c8}
+#view .mdl-roster .asset-quick-chip[data-integration="mdm"]{--brand:#c6a4ff;--surface:#311d52;--border:#9061d6}
+#view .mdl-roster .asset-quick-chip[data-integration="apple"]{--brand:#ff8796;--surface:#4a192a;--border:#d5576d}
+#view .mdl-roster .equipment-quick-list .asset-quick-evidence{width:100%;box-sizing:border-box;gap:6px;margin:0;min-width:0}
+#view .mdl-roster .equipment-quick-list .asset-quick-chip{min-width:0;max-width:none;padding:8px;box-shadow:inset 0 0 13px #0b122333;border-color:var(--border);border-top:2px solid var(--brand)}
+#view .mdl-roster .equipment-quick-list .asset-quick-label{font-size:11px;font-weight:750;line-height:1.25}
+#view .mdl-roster .equipment-quick-list .asset-quick-chip b{font-size:12px;line-height:1.3;overflow-wrap:anywhere}
+#view .mdl-roster .equipment-quick-list .asset-quick-note{font-size:10.5px;line-height:1.35}
+#view .mdl-roster .equipment-quick-list .equipment-connection-unavailable{font-size:12px;color:#ffde99}
+#view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"user device" "services services" "ids actions";align-items:start}
+#view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)[data-evidence="false"]{grid-template-areas:"user device" "ids actions"}
+#view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.equipment-intel-assignment{grid-area:user}
+#view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.equipment-intel-device{grid-area:device}
+#view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.asset-quick-evidence{grid-area:services;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.equipment-intel-identifiers{grid-area:ids}
+#view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.mdl-device-actions{grid-area:actions;grid-template-columns:1fr}
+#view .mdl-roster .equipment-quick-pagination{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:9px;padding:9px 12px;min-width:0}
+#view .mdl-roster .equipment-quick-shown{font-size:12px;color:#c7daef;margin-right:auto}
+#view .mdl-roster .equipment-quick-legend{display:flex;flex-wrap:wrap;align-items:center;gap:7px 16px;padding:9px 12px;border-top:1px solid #315777;background:#0d2239;color:#c8dbed;font-size:11px}
+#view .mdl-roster .equipment-quick-legend span{display:inline-flex;align-items:center;gap:5px}
+#view .mdl-roster .equipment-quick-legend span::before{content:'';width:9px;height:9px;border-radius:50%;background:currentColor}
+#view .mdl-roster .quick-legend-positive{color:#9cf2bf}
+#view .mdl-roster .quick-legend-attention{color:#ffd88a}
+#view .mdl-roster .quick-legend-negative{color:#ff9ba9}
+#view .mdl-roster .quick-legend-neutral{color:#bac8db}
+#view .mdl-roster .equipment-quick-legend small{font-size:11px;color:#b9cbdc}
+@container (min-width:1060px){
+ #view .mdl-roster .equipment-quick-columns:not([hidden]),#view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row){grid-template-columns:minmax(0,1.13fr) minmax(0,1.55fr) minmax(0,2.65fr) minmax(0,1.42fr) minmax(90px,.85fr);gap:10px}
+ #view .mdl-roster .equipment-quick-columns:not([hidden]){display:grid;padding:10px 21px;color:#d8f2ff;font-size:12px;font-weight:750;border-top:1px solid #315777;border-bottom:1px solid #315777;background:#0b233b}
+ #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row){grid-template-areas:"user device services ids actions";align-items:center}
+ #view .mdl-roster .equipment-quick-columns.without-evidence:not([hidden]),#view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row)[data-evidence="false"]{grid-template-columns:minmax(0,1.15fr) minmax(0,1.8fr) minmax(0,1.4fr) minmax(100px,.9fr)}
+ #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row)[data-evidence="false"]{grid-template-areas:"user device ids actions"}
+ #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row)>.asset-quick-evidence{align-items:stretch}
+ #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row) .asset-quick-chip{display:grid;align-content:start;justify-items:center;text-align:center;gap:4px;border-left-width:1px;border-top-width:2px;padding:8px 5px}
+ #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row) .asset-quick-chip svg{margin:0;width:25px;height:23px}
+ #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row) .equipment-intel-device{border-right:1px solid #315777;padding-right:8px}
+ #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row) .equipment-intel-identifiers{border-left:1px solid #315777;padding-left:8px}
+ #view .mdl-roster .equipment-card-layout{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #view .mdl-roster .equipment-card-layout>.employee-result-card{grid-column:1/-1}
+}
+@container (max-width:620px){
+ #view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row){grid-template-columns:minmax(0,1fr);grid-template-areas:"user" "device" "services" "ids" "actions";gap:11px;padding:11px}
+ #view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)[data-evidence="false"]{grid-template-areas:"user" "device" "ids" "actions"}
+ #view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.asset-quick-evidence{grid-template-columns:minmax(0,1fr)}
+ #view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.mdl-device-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #view .mdl-roster .equipment-quick-toolbar-head{padding:9px;gap:8px}
+ #view .mdl-roster .equipment-category-tabs{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #view .mdl-roster .equipment-service-filters{padding:9px;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #view .mdl-roster .equipment-quick-list{padding:6px}
+}
+/* Universal equipment cards in employee groups and modal stock lists. */
+#view .mdl-roster .equipment-dialog-list{container-type:inline-size;min-width:0;border:0;padding:8px}
+#view .mdl-roster .employee-result-card{display:grid;grid-template-columns:minmax(0,1fr);background:#0c2238;border-color:#376b98;color:#edf8ff}
+#view .mdl-roster .employee-card-identity{background:#12344e;padding:12px;border-bottom:1px solid #376b98}
+#view .mdl-roster .employee-card-identity :is(button,small,b){color:#e5f5ff}
+#view .mdl-roster .employee-card-devices{border:0}
+#view .mdl-roster .asset-quick-chip[data-integration="intune"]{--brand:#72a8ff;--surface:#162f59;--border:#487de0}
+#view .mdl-roster .asset-quick-chip[data-integration="intune"] svg path{fill:currentColor;stroke:none}
+#view .mdl-roster .asset-quick-chip[data-integration="cell"] .asset-quick-label::before{content:"";display:inline-block;width:13px;height:13px;vertical-align:-2px;margin-right:4px;border-radius:50%;background:repeating-linear-gradient(170deg,#35c9ff 0 2px,#0b314a 2px 3.3px);box-shadow:0 0 5px #35c9ff55}
+#view .mdl-roster .asset-quick-chip.asset-quick-tone-muted{--surface:#202b3a;--border:#526273;--state:#c2cbd6}
+#view .mdl-roster a.asset-quick-chip{cursor:pointer;text-decoration:none;color:#f4f8ff;transition:border-color .15s,box-shadow .15s}
+#view .mdl-roster a.asset-quick-chip:hover,#view .mdl-roster a.asset-quick-chip:focus-visible{border-color:var(--brand);box-shadow:0 0 12px color-mix(in srgb,var(--brand) 28%,transparent);outline:2px solid var(--brand);outline-offset:1px}
+#view .mdl-roster .asset-quick-launch{display:block;margin-top:6px;font-size:10.5px;font-weight:750;line-height:1.3;color:var(--brand);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+
+#view .mdl-roster dialog.employee-quick-detail[open]{width:min(1120px,95vw);max-width:1120px;border:1px solid #4e9fce;background:#0d223a;color:#eaf7ff}
+#view .mdl-roster dialog.employee-quick-detail>.mdl-detail-heading{background:linear-gradient(125deg,#16395a,#0d2440);border-bottom:1px solid #4385a9;color:#f0faff}
+#view .mdl-roster dialog.employee-quick-detail>.mdl-detail-heading h2{color:#f0faff}
+#view .mdl-roster dialog.employee-quick-detail>.employee-quick-body{background:#0d223a;color:#eaf7ff;min-width:0}
+#view .mdl-roster dialog.employee-quick-detail>.employee-quick-body h3{color:#d5efff}
+#view .mdl-roster .equipment-quick-list>.equipment-intel-row>.asset-quick-evidence{min-width:0;grid-column:auto;grid-area:services}
+#view .mdl-roster .equipment-quick-list .equipment-intel-row .mdl-identity{grid-column:auto;grid-area:device}
+#view .mdl-roster .equipment-quick-list .equipment-intel-row .mdl-device-actions{grid-column:auto;grid-area:actions}
+@container (min-width:1060px){
+ #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row .asset-quick-chip{display:flex;align-items:flex-start;text-align:left;gap:6px;padding:7px}
+ #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row .asset-quick-chip svg{width:20px;height:22px;flex-basis:20px}
+}
+@media(max-width:560px){
+ #view .mdl-roster .equipment-dialog-list{padding:4px}
+ #view .mdl-roster dialog.employee-quick-detail[open]{width:96vw;max-width:96vw;box-sizing:border-box}
+}
+/* Available Inventory uses the same dark command-center color system, without
+   changing its filters, stock computation, access checks or scroll mechanics. */
+#view .mdl-roster dialog.stock-finder[open]{border:1px solid #4e9fce;border-radius:14px;background:#0d223a;color:#eaf7ff;box-shadow:0 0 38px #1ec9fa28,0 18px 55px #030a14b0}
+#view .mdl-roster dialog.stock-finder>.mdl-detail-heading{background:linear-gradient(125deg,#16395a,#0d2440);border-bottom:1px solid #4385a9;padding:20px 24px;color:#f0faff}
+#view .mdl-roster dialog.stock-finder>.mdl-detail-heading h2{color:#f0faff}
+#view .mdl-roster dialog.stock-finder>.mdl-detail-heading button{background:#173e64;border:1px solid #4f93bc;color:#f0faff}
+#view .mdl-roster dialog.stock-finder>.stock-finder-controls{background:#112c48;color:#eaf7ff;border-bottom:1px solid #32638b}
+#view .mdl-roster dialog.stock-finder .stock-finder-filters label{color:#cfe6f8}
+#view .mdl-roster dialog.stock-finder .stock-finder-filters select{background:#0e253b;border-color:#427ba4;color:#f0faff;color-scheme:dark}
+#view .mdl-roster dialog.stock-finder>.stock-finder-body{background:radial-gradient(ellipse at 10% 0%,#163b59,#0a1c30 65%);color:#eaf7ff;scrollbar-color:#477a9d #102b47}
+#view .mdl-roster dialog.stock-finder .stock-finder-summary{background:#102a43;border-color:#397da5;border-radius:11px;box-shadow:0 0 13px #32b6e51c}
+#view .mdl-roster dialog.stock-finder .stock-kpi{border-color:#315976;background:linear-gradient(135deg,#153a55,#102942)}
+#view .mdl-roster dialog.stock-finder .stock-kpi span{color:#d3eafd}
+#view .mdl-roster dialog.stock-finder .stock-kpi strong{color:#6ee3ff;font-size:32px}
+#view .mdl-roster dialog.stock-finder .stock-kpi small,#view .mdl-roster dialog.stock-finder .stock-subtle{color:#b9cede}
+#view .mdl-roster dialog.stock-finder :is(.stock-transfer,.stock-devices){background:#102841;border:1px solid #37668b;border-radius:10px}
+#view .mdl-roster dialog.stock-finder .stock-section-head{background:#12334f;border-bottom:1px solid #37668b}
+#view .mdl-roster dialog.stock-finder .stock-section-head h3{color:#e5f4ff;font-size:15px}
+#view .mdl-roster dialog.stock-finder :is(.stock-branch-row,.stock-device-row){border-color:#2d506d}
+#view .mdl-roster dialog.stock-finder .stock-branch-main{background:linear-gradient(115deg,#102c47,#10243c)}
+#view .mdl-roster dialog.stock-finder .stock-branch-main:hover{background:#143650}
+#view .mdl-roster dialog.stock-finder .stock-branch-info>strong,#view .mdl-roster dialog.stock-finder .stock-device-row strong{color:#eaf7ff}
+#view .mdl-roster dialog.stock-finder .stock-branch-info>small,#view .mdl-roster dialog.stock-finder .stock-device-row small{color:#c1d6e8}
+#view .mdl-roster dialog.stock-finder .stock-type-list{gap:5px;min-width:0}
+#view .mdl-roster dialog.stock-finder .stock-type-pill{padding:3px 7px;border:1px solid #3c6888;border-radius:6px;background:#173b55;color:#cde8fc;font-size:11px;font-weight:650;line-height:1.35}
+#view .mdl-roster dialog.stock-finder .stock-type-pill[data-type="phones"]{border-color:#2daac9;background:#123e51;color:#92eaff}
+#view .mdl-roster dialog.stock-finder .stock-type-pill[data-type="tablets"]{border-color:#775ec4;background:#30284f;color:#d8c9ff}
+#view .mdl-roster dialog.stock-finder .stock-type-pill[data-type="laptops"]{border-color:#3a9476;background:#163d38;color:#9eeacb}
+#view .mdl-roster dialog.stock-finder .stock-location-count{color:#71e5b2}
+#view .mdl-roster dialog.stock-finder .stock-inline-devices{background:#0a2036;border-color:#32638b}
+#view .mdl-roster dialog.stock-finder button:not(.mdl-detail-heading button){background:linear-gradient(135deg,#19486d,#112f4e);border-color:#4b8eb6;color:#e7f9ff;box-shadow:none}
+#view .mdl-roster dialog.stock-finder button:not(.mdl-detail-heading button):hover{background:#205b80;border-color:#79d9fa}
+#view .mdl-roster dialog.stock-finder button:disabled{opacity:.45}
+#view .mdl-roster dialog.stock-finder .stock-local-result{background:#122e49;border-color:#38688b;border-left-color:#6b92b4}
+#view .mdl-roster dialog.stock-finder .stock-local-result.stock-positive{background:#10382f;border-left-color:#46c28a}
+#view .mdl-roster dialog.stock-finder .stock-local-result.stock-transfer-result{background:#3b3020;border-left-color:#eab965}
+#view .mdl-roster dialog.stock-finder .stock-local-result :is(strong,p,small){color:#e6f3ff}
+@media(max-width:600px){
+ #view .mdl-roster dialog.stock-finder>.mdl-detail-heading{padding:14px 12px}
+ #view .mdl-roster dialog.stock-finder .stock-kpi strong{font-size:24px}
+ #view .mdl-roster dialog.stock-finder .stock-kpi span,#view .mdl-roster dialog.stock-finder .stock-kpi small{font-size:11px;overflow-wrap:anywhere}
+ #view .mdl-roster dialog.stock-finder .stock-finder-filters{grid-template-columns:minmax(0,1fr)}
+ #view .mdl-roster dialog.stock-finder .stock-finder-filters button{grid-column:auto;justify-self:stretch;min-height:36px}
+}
+`;
+  function recordQuickStatus(r){return !inActiveInventory(r)?'historical':available(r)?'stock':hasAssignee(r)?'assigned':'unassigned';}
+  let quickSnapshotGeneration=-1,quickSnapshotResults={},quickSnapshotPending=new Set();
+  function syncQuickSnapshotGeneration(){
+    if(quickSnapshotGeneration!==loadGeneration){quickSnapshotGeneration=loadGeneration;quickSnapshotResults={};quickSnapshotPending=new Set();}
+  }
+  function quickRead(kind){
+    syncQuickSnapshotGeneration();
+    const generation=loadGeneration;
+    if(Object.hasOwn(quickSnapshotResults,kind))return Promise.resolve(quickSnapshotResults[kind]);
+    return (kind==='mdm'?readWorkspaceEvidence():readAppleEvidence()).then(result=>{
+      if(!signal.aborted&&generation===loadGeneration&&admin&&ready&&!preview&&!loading){quickSnapshotResults[kind]=result;}
+      return result;
+    });
+  }
+  function quickFilterSnapshots(match){
+    syncQuickSnapshotGeneration();
+    let pending=false,unavailable=false;
+    for(const kind of ['mdm','abm']){
+      if(!match[kind])continue;
+      if(loading){pending=true;continue;}if(!ready||preview){unavailable=true;continue;}
+      if(Object.hasOwn(quickSnapshotResults,kind)){unavailable ||= !quickSnapshotResults[kind];continue;}
+      pending=true;
+      if(quickSnapshotPending.has(kind))continue;
+      quickSnapshotPending.add(kind);const generation=loadGeneration;
+      void quickRead(kind).then(()=>{if(signal.aborted||generation!==loadGeneration)return;quickSnapshotPending.delete(kind);draw();});
+    }
+    return {pending,unavailable};
+  }
+  // Shared card: all individual equipment views retain the same five regions.
+  // Permission checks and source readers belong to the mounted roster.
+  function renderUniversalEquipmentCard(record,{people,beforeOpen=()=>{},personLink=true}={}){
+    const row=node('div','','mdl-result equipment-intel-row'),
+      identity=node('span','','mdl-identity equipment-intel-device'),
+      asset=node('span','','equipment-intel-specs'),
+      assignment=node('span','','equipment-intel-assignment'),
+      ids=node('span','','equipment-intel-identifiers');
+    row.dataset.category=record.category||'';
+    const meta=quickMetadata(record);
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    if(hasAssignee(record)){
+      const name=record.employeeName||record.person;
+      if(personLink){
+        const devices=people||devicesForPerson(record),person=node('button',name,'mdl-person-link');
+        person.type='button';person.setAttribute('aria-label','View devices for '+name);
+        person.onclick=()=>{beforeOpen();openAssignedDevices(record,devices);};
+        assignment.append(person);
+        if(devices.length>1)assignment.append(node('small',devices.length+' assigned devices'));
+      }else assignment.append(node('strong',name));
+      if(record.employeeReview)assignment.append(node('small','Identity needs review','employee-review-note'));
+    }else assignment.append(node('strong','Unassigned'));
+    const location=directoryMatch(record.location);
+    assignment.append(node('small',location.branch&&!location.possible?(location.branch.branchName||record.location):record.location||'Location missing'));
+    const lifecycle=recordQuickStatus(record),labels={assigned:'Assigned',stock:'In stock',unassigned:'Unassigned',historical:'Retired / disposed'};
+    assignment.append(node('span',labels[lifecycle],'equipment-assignment-pill assignment-'+lifecycle));
+    if(record.status&&fold(record.status)!==fold(labels[lifecycle]))assignment.append(node('small',record.status,'mdl-device-status'));
+    asset.append(node('strong',record.model||record.device||record.type||'Equipment'),node('small',[record.manufacturer,record.type].filter(Boolean).join(' · ')));
+    const number=displayPhone(record.phone);
+    asset.append(node('small','Phone · '+(number||'Not recorded')),node('small','OS · '+(meta.os||'Not recorded')),node('small','Storage · '+(meta.storage||'Not recorded')),node('small','RAM · '+(meta.ram||'Not recorded')),node('small','Color · '+(meta.color||'Not recorded')));
+    identity.append(quickPhoto(record),asset);
+    ids.append(node('strong','Asset '+(valid(record.tag)?record.tag:'—')),node('small',(record.manufacturer==='Dell'?'Service tag ':'Serial ')+(valid(record.serial)?record.serial:'—')));
+    if(admin){
+      ids.append(node('small','IMEI · '+(/^\d{14,16}$/.test(String(record.imei||''))?record.imei:'Not recorded')),node('small','EID · '+(validEid(record.eid)?record.eid:'Not recorded')));
+    }
+    const end=coverage(record)?.end;
+    ids.append(node('small','Warranty · '+(end?(end<today?'Expired ':'Expires ')+end:'Unknown')),node('small','In service · '+(meta.inService||'Not recorded')));
+    const details=node('button','Details','mdl-open'),historyButton=node('button','Audit history','mdl-open mdl-audit-open');
+    details.type=historyButton.type='button';
+    details.setAttribute('aria-label','Details for '+record.title);historyButton.setAttribute('aria-label','Audit history for '+record.title);
+    details.onclick=()=>{beforeOpen();void showDetails(record);};
+    historyButton.onclick=()=>{beforeOpen();void showDetails(record,'Audit history');};
+    const actions=node('span','','mdl-device-actions');actions.append(details,historyButton);
+    row.append(assignment,identity);attachQuickEvidence(row,record);row.append(ids,actions);
+    return row;
+  }
   function draw(){
     // Background requests can finish while typing; let the scheduled draw use
     // the latest data rather than rebuilding the list during the keystroke.
@@ -3946,6 +4198,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     advanced.hidden=mode!=='assets'||demo;
     const activeFilters=Object.entries(selectors).filter(([k,input])=>k!=='sort'&&input.value).length;
     advanced.firstChild.textContent='Filters and sorting'+(activeFilters?' · '+activeFilters+' active':'');
+    quickToolbar.hidden=true;quickColumns.hidden=true;quickLegend.hidden=true;
     if(demo){overview.hidden=false;explorer.hidden=controls.hidden=manager.hidden=sources.hidden=true;status.textContent='';dashboard();return}
     if(canReviewDelta&&section==='Delta'){overview.hidden=false;explorer.hidden=controls.hidden=manager.hidden=sources.hidden=true;search.hidden=true;availableButton.hidden=true;status.textContent='';dashboard();return;}
     const searching=!!search.value.trim(),scoped=section==='Equipment'&&!!equipmentPath,results=searching||mode==='assets'||(scoped&&!!equipmentPath.model);
@@ -3955,6 +4208,11 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     quickAccess.classList.toggle('equipment-scoped-search',scoped);
     sources.hidden=searching||mode!=='sources';
     explorer.hidden=!results;
+    const quickView=section==='Equipment'&&results;
+    quickToolbar.hidden=!quickView;quickLegend.hidden=!results;
+    list.classList.toggle('equipment-quick-list',results);list.classList.toggle('equipment-card-layout',quickView&&quickLayout==='cards');
+    for(const field of evidenceFields)field.hidden=!admin;
+    if(quickView){const fleet=scope?.historical?records.filter(r=>!inActiveInventory(r)):scoped?equipmentScope():records.filter(inActiveInventory);quickTitle.textContent='Equipment inventory ('+fleet.length.toLocaleString()+')';for(const [value,b] of categoryBtns){const n=!value?fleet.length:fleet.filter(r=>value==='__other__'?!regularCategories.includes(r.category):r.category===value).length;const label=!value?'All equipment':value==='__other__'?'Other':value;b.textContent=label+' ('+n.toLocaleString()+')';b.setAttribute('aria-pressed',String(selectors.category.value===value));}for(const [value,b] of layoutBtns)b.setAttribute('aria-pressed',String(quickLayout===value));}
     manager.hidden=section!=='Locations'||searching||!manageLocations;
     controls.hidden=mode!=='assets';
     if(!overview.hidden&&section==='Dashboard'){status.textContent='';dashboard();return;}
@@ -3967,12 +4225,27 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       :scoped?equipmentScope()
       :scope&&!searching?records.filter(r=>scope.items.has(rowId(r)))
       :section==='Equipment'&&(!searching||mode==='assets')?records.filter(inActiveInventory):records;
-    const visible=filterAssets(candidates.filter(r=>
-      (!match.category||r.category===match.category)&&(!match.modelGroup||r.modelGroup===match.modelGroup)&&warrantyMatches(r)),match);
+    const currentQuick=quickView?match:{...match,assignmentStatus:'',carrier:'',mdm:'',abm:''};
+    const filterProblem=admin&&quickView?quickFilterSnapshots(currentQuick):{pending:false,unavailable:false};
+    const uniqueSerials=new Map();
+    if(admin&&quickView&&(currentQuick.mdm||currentQuick.abm))for(const r of records){const key=workspaceSerial(r.serial);uniqueSerials.set(key,(uniqueSerials.get(key)||0)+1);}
+    const matchesQuick=r=>{
+      const status=currentQuick.assignmentStatus,carrier=currentQuick.carrier;
+      if(status&&recordQuickStatus(r)!==status)return false;
+      if(!admin)return true;
+      if(carrier&&carrierQuickLook(r,displayPhone(r.phone)).tone!==carrier)return false;
+      const id=workspaceSerial(r.serial),unique=/^[A-Z0-9-]{4,64}$/.test(id)&&uniqueSerials.get(id)===1;
+      if(currentQuick.mdm&&snapshotQuickLook('mdm',r,quickSnapshotResults.mdm,unique,true).filter!==currentQuick.mdm)return false;
+      if(currentQuick.abm&&snapshotQuickLook('apple',r,quickSnapshotResults.abm,unique,appleAsset(r)).filter!==currentQuick.abm)return false;
+      return true;
+    };
+    const visible=filterProblem.pending?[]:filterAssets(candidates.filter(r=>
+      (!match.category||(match.category==='__other__'?!regularCategories.includes(r.category):r.category===match.category))&&(!match.modelGroup||r.modelGroup===match.modelGroup)&&warrantyMatches(r)&&matchesQuick(r)),match);
+    quickShown.textContent=filterProblem.pending?'Loading service evidence…':visible.length.toLocaleString()+' matching equipment';
     if(visible.length&&limit>visible.length)limit=Math.ceil(visible.length/8)*8;
     const showAll=searching||!!scope?.showAll;
     const page=assetResultWindow(visible,limit,showAll);
-    status.textContent=results?(scope&&(scope.historical||!searching)?scope.title+' · ':'')+visible.length+' matching assets'+(match.warranty&&hardwarePending?' · Warranty data is still loading':''):'';
+    status.textContent=filterProblem.pending?'Loading service evidence…':results?(scope&&(scope.historical||!searching)?scope.title+' · ':'')+visible.length+' matching assets'+(filterProblem.unavailable?' · Service snapshot unavailable':'')+(match.warranty&&hardwarePending?' · Warranty data is still loading':''):'';
     if(loading&&!records.length){
       status.textContent=searching?'Search ready. Matches will appear as inventory arrives.':'';
       if(section==='Dashboard'&&!overview.hidden){dashboard();return}
@@ -3988,59 +4261,15 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     list.replaceChildren();
     for(const element of quickPhotoPending.keys())if(!element.isConnected){quickPhotoObserver?.unobserve(element);quickPhotoPending.delete(element);}
     const groupByEmployee=!scoped&&!!(scope?.personKey&&!searching||searching&&employeeSearchMatcher(records,search.value));
+    quickColumns.hidden=!results||groupByEmployee||(quickView&&quickLayout==='cards')||!visible.length;
+    quickColumns.replaceChildren(...['User / location','Equipment details','Connections & services','Asset & identifiers','Actions'].map(label=>node('span',label)));
     const grouped=new Map();
-    const deviceGroups=new Map(),scopedDeviceGroups=new Map(),locationCache=new Map();
+    const deviceGroups=new Map(),scopedDeviceGroups=new Map();
     const personKey=r=>r.employeeKey||'raw:'+employeeNameKey(r.person);
     const collect=(items,map)=>{for(const r of items){if(!hasAssignee(r))continue;const key=personKey(r),group=map.get(key)||[];group.push(r);map.set(key,group);}};
     if(results){collect(records,deviceGroups);if(scoped)collect(equipmentScope(),scopedDeviceGroups);}
     const devicesInDraw=(r,onlyScoped=false)=>(onlyScoped?scopedDeviceGroups:deviceGroups).get(personKey(r))||[];
     if(groupByEmployee)for(const record of page.rows){const key=record.employeeKey||record.person;if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(record)}
-    function renderDeviceRow(record,groupedRow=false){
-      const row=node('div','','mdl-result'+(groupedRow?' employee-device-row':'')),
-        identity=node('span','','mdl-identity'),asset=node('span');
-      asset.append(node('strong',record.model||record.device||record.type),node('small',record.manufacturer+' · '+record.type));
-      const number=displayPhone(record.phone);
-      if(number)asset.append(node('small','Phone · '+number));
-      if(valid(record.os))asset.append(node('small','OS · '+record.os));
-      if(scoped||mode==='assets'){const end=coverage(record)?.end;asset.append(node('small',end?(end<today?'Out of warranty':'In warranty')+' · '+end:'Warranty unknown'));}
-      identity.append(quickPhoto(record));
-      identity.append(asset);
-      const assignment=node('span');
-      if(!groupedRow){
-        if(hasAssignee(record)){
-          const person=node('button',record.employeeName||record.person,'mdl-person-link');
-          person.type='button';
-          person.setAttribute('aria-label','View devices for '+(record.employeeName||record.person));
-          const devices=devicesInDraw(record,scoped);
-          person.onclick=()=>openAssignedDevices(record,devices);
-          assignment.append(person);
-          if(devices.length>1)assignment.append(node('small',devices.length+' assigned devices'));
-          if(record.employeeReview)assignment.append(node('small','Identity needs review','employee-review-note'));
-        }else assignment.append(node('strong','Unassigned'));
-        const location=directoryMatch(record.location);assignment.append(node('small',location.branch&&!location.possible?(location.branch.branchName||record.location):record.location||'Location missing'));
-        if(record.status)assignment.append(node('small',record.status,'mdl-device-status'));
-      }else if(record.status)asset.append(node('small',record.status,'mdl-device-status'));
-      const ids=node('span');
-      ids.append(node('strong','Asset '+(valid(record.tag)?record.tag:'—')),node('small',(record.manufacturer==='Dell'?'Service tag ':'Serial ')+(valid(record.serial)?record.serial:'—')));
-      if(admin&&/^\d{14,16}$/.test(String(record.imei||'')))ids.append(node('small','IMEI · '+record.imei));
-      if(groupedRow&&record.location){
-        const code=directoryMatch(record.location).branch?.code||record.location;
-        const key=personKey(record);
-        if(!locationCache.has(key))locationCache.set(key,[...new Set(devicesInDraw(record).map(r=>directoryMatch(r.location).branch?.code||r.location).filter(Boolean))]);
-        const personLocations=locationCache.get(key);
-        if(personLocations.length>1)ids.append(node('small',code));
-      }
-      const details=node('button','Details','mdl-open');
-      details.type='button';details.setAttribute('aria-label','Details for '+record.title);
-      details.onclick=()=>showDetails(record);
-      const historyButton=node('button','Audit history','mdl-open mdl-audit-open');
-      historyButton.type='button';historyButton.setAttribute('aria-label','Audit history for '+record.title);
-      historyButton.onclick=()=>showDetails(record,'Audit history');
-      const rowActions=node('span','','mdl-device-actions');rowActions.append(details,historyButton);
-      row.append(identity,...(groupedRow?[]:[assignment]),ids,rowActions);
-      attachQuickEvidence(row,record);
-      return row;
-    }
     const tasks=[];
     if(results){
       if(groupByEmployee){
@@ -4058,12 +4287,12 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           identity.append(node('b',all.length+' '+(all.length===1?'device':'devices'),'employee-device-count'));
           if(group.length!==all.length)identity.append(node('small',group.length+' matching current filters'));
           if(record.employeeReview)identity.append(node('small',record.employeeReview,'employee-review-note'));
-          const devices=node('div','','employee-card-devices');
-          for(const item of group)devices.append(renderDeviceRow(item,true));
+          const devices=node('div','','employee-card-devices equipment-quick-list equipment-dialog-list');
+          for(const item of group)devices.append(renderUniversalEquipmentCard(item,{people:all}));
           card.append(identity,devices);
           return card;
         });
-      }else for(const record of page.rows)tasks.push(()=>renderDeviceRow(record));
+      }else for(const record of page.rows)tasks.push(()=>renderUniversalEquipmentCard(record,{people:devicesInDraw(record,scoped)}));
     }
     // Keep all results (including employee groups) but progressively attach
     // them. Limit each batch by both elapsed time and item count so typing,
@@ -4081,9 +4310,10 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       };
       renderBatch();
     }
-    if (results && !visible.length) list.append(node('p', 'No matching assets. Clear a filter or try another identifier.', 'mdl-empty'));
+    if (results && !visible.length) list.append(node('p', filterProblem.pending?'Loading service evidence…':filterProblem.unavailable?'No matching assets. One or more service snapshots are unavailable; clear the service filter to see all devices.':'No matching assets. Clear a filter or try another identifier.', 'mdl-empty'));
     previous.hidden=!results||!page.previous;
     previous.onclick=()=>{limit-=8;draw()};
+    if(visible.length&&results){quickShown.textContent='Showing '+(showAll?'1–'+visible.length:((page.page-1)*8+1)+'–'+Math.min(page.page*8,visible.length))+' of '+visible.length.toLocaleString()+' matching devices';}
     if(visible.length&&results)rosterStatus.textContent+=showAll?' · Showing all '+visible.length+' matching devices':' · Page '+page.page+' of '+page.pages;
     more.hidden = !results || !page.next;
   }
@@ -4267,12 +4497,14 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   // Compact read-only evidence for search and stock rows. Cached snapshot readers
   // keep the existing admin-only access boundary and avoid per-device requests.
   function attachQuickEvidence(parent,record){
-    if(!admin||demo||!ready||preview||signal.aborted)return;
-    const mobile=workspaceMobile(record),apple=appleAsset(record);
+    const allowed=admin&&!demo&&ready&&!preview&&!signal.aborted;
+    const apple=appleAsset(record);
     const number=displayPhone(record.phone);
     const strip=node('div','','asset-quick-evidence');
     const row=(kind,label,value,tone='neutral',note='',bars='unknown')=>{
-      const chip=node('div','','asset-quick-chip asset-quick-tone-'+tone);
+      const shortcut=consoleShortcut(kind,record,number,allowed&&(kind!=='apple'||apple));
+      const chip=node('a','','asset-quick-chip asset-quick-tone-'+tone);
+      chip.href=shortcut.href;chip.target='_blank';chip.rel='noopener noreferrer';chip.referrerPolicy='no-referrer';
       chip.dataset.integration=kind;chip.dataset.bars=bars;
       const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
       icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
@@ -4291,53 +4523,46 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         if(bars==='unknown'){const mark=document.createElementNS('http://www.w3.org/2000/svg','text');mark.setAttribute('x','22');mark.setAttribute('y','11');mark.setAttribute('class','asset-cell-question');mark.textContent='?';icon.append(mark);}
         icon.setAttribute('aria-label','Recorded service availability, not radio signal strength');chip.title='Recorded cellular availability, not live signal strength';
       }else{
-        path.setAttribute('d',kind==='mdm'?'M12 3 3 7v5c0 5 4 8 9 10 5-2 9-5 9-10V7L12 3zM8 12l3 3 5-6':kind==='apple'?'M12 5c0-3 2-4 4-4m-4 6c-7-5-12 1-9 9 2 6 5 7 9 4 4 3 7 2 9-4 1-3 0-6-2-8-2 2-7 1-7-1z':'M5 12l4 4L19 6');
+        path.setAttribute('d',kind==='mdm'?'M12 2 3 7v10l9 5 9-5V7L12 2zM12 2v5m9 0-4 3m0 4 4 3m-9 5v-5m-9 0 4-3m0-4L3 7m9 0 5 3v4l-5 3-5-3v-4l5-3z':kind==='apple'?'M12 5c0-3 2-4 4-4m-4 6c-7-5-12 1-9 9 2 6 5 7 9 4 4 3 7 2 9-4 1-3 0-6-2-8-2 2-7 1-7-1z':'M2 2h9v9H2zM13 2h9v9h-9zM2 13h9v9H2zM13 13h9v9h-9z');
         icon.append(path);
       }
       const copy=node('div');copy.append(node('span',label,'asset-quick-label'),node('b',value));
       if(note)copy.append(node('small',note,'asset-quick-note'));
+      const canCopy=Boolean(shortcut.lookup&&navigator.clipboard?.writeText);
+      const launch=node('small',canCopy?'Open + copy '+shortcut.lookupLabel+' ↗':'Open console ↗','asset-quick-launch');
+      launch.setAttribute('aria-live','polite');copy.append(launch);
+      chip.setAttribute('aria-label',label+' — '+(canCopy?'open console in a new tab and copy '+shortcut.lookupLabel:'open console in a new tab'));
+      if(canCopy)chip.addEventListener('click',()=>{
+        try{void navigator.clipboard.writeText(shortcut.lookup).then(()=>{
+          launch.textContent=shortcut.lookupLabel+' copied · open ↗';
+        },()=>{launch.textContent='Open console ↗ · copy unavailable';});}
+        catch{launch.textContent='Open console ↗ · copy unavailable';}
+      });
       chip.append(icon,copy);strip.append(chip);return chip;
     };
     const state=(chip,value,tone='neutral',note='')=>{
       chip.className='asset-quick-chip asset-quick-tone-'+tone;
       const copy=chip.lastChild;copy.querySelector('b').textContent=value;
       const old=copy.querySelector('.asset-quick-note');if(old)old.remove();
-      if(note)copy.append(node('small',note,'asset-quick-note'));
+      if(note)copy.insertBefore(node('small',note,'asset-quick-note'),copy.querySelector('.asset-quick-launch'));
     };
-    const stamp=t=>new Date(t).toLocaleString('en-US',{dateStyle:'short',timeStyle:'short'});
-    const safe=v=>typeof v==='string'?v.slice(0,100).trim():'';
-    const serial=workspaceSerial(record.serial),localImei=String(record.imei||'').trim();
-    const generation=loadGeneration;
+    const serial=workspaceSerial(record.serial),generation=loadGeneration;
     const current=()=>strip.isConnected&&!signal.aborted&&generation===loadGeneration&&admin&&!preview;
-    const cell=carrierQuickLook(record,number);
-    row('cell','AT&T cellular',cell.value,cell.tone,cell.note,cell.bars);
-    const unique=/^[A-Z0-9-]{4,64}$/.test(serial)&&records.filter(r=>workspaceSerial(r.serial)===serial).length===1;
-    if(mobile){
-      const chip=row('mdm','Workspace ONE',unique?'Checking…':'Serial needs review');
-      if(unique)void readWorkspaceEvidence().then(result=>{
-        if(!current())return;
-        if(!result){state(chip,'Snapshot unavailable','attention');return;}
-        const match=Object.hasOwn(result.data.devices,serial)?result.data.devices[serial]:null;
-        if(!match||match.serialNumber!==serial){state(chip,'No exact match','neutral','Snapshot '+stamp(result.time));return;}
-        const imei=safe(match.imei);
-        if(/^[0-9]{14,16}$/.test(imei)&&/^[0-9]{14,16}$/.test(localImei)&&imei!==localImei){state(chip,'IMEI mismatch','attention');return;}
-        const enrollment=safe(match.enrollmentStatus)||'Not reported';
-        const seen=safe(match.lastSeen),seenTime=Date.parse(seen);
-        const note=(seen?'Last reported '+(Number.isFinite(seenTime)?stamp(seenTime):seen)+' · ':'')+(safe(match.ownership)?safe(match.ownership)+' · ':'')+'Snapshot '+stamp(result.time);
-        state(chip,enrollment+(result.stale?' · stale':''),result.stale?'attention':/^enrolled$/i.test(enrollment)?'positive':'neutral',note);
-      });
+    if(!allowed){
+      for(const [kind,label] of [['cell','AT&T cellular'],['mdm','Workspace ONE'],['intune','Microsoft Intune'],['apple','Apple Business Manager']])
+        row(kind,label,admin?'Evidence unavailable':'Restricted','muted','',kind==='cell'?'unknown':'unknown');
+      parent.append(strip);return;
     }
-    if(apple){
-      const chip=row('apple','Apple Business Manager',unique?'Checking…':'Serial needs review');
-      if(unique)void readAppleEvidence().then(result=>{
-        if(!current())return;
-        if(!result){state(chip,'Snapshot unavailable','attention');return;}
-        const match=Object.hasOwn(result.data.devices,serial)?result.data.devices[serial]:null;
-        if(!match||match.serialNumber!==serial){state(chip,'No exact registry match','neutral','Snapshot '+stamp(result.time));return;}
-        const imeis=Array.isArray(match.imeis)?match.imeis.filter(x=>typeof x==='string'&&/^[0-9]{14,16}$/.test(x)):[];
-        if(imeis.length&&/^[0-9]{14,16}$/.test(localImei)&&!imeis.includes(localImei)){state(chip,'IMEI mismatch','attention');return;}
-        const status=safe(match.status)||'Not reported';
-        state(chip,status+(result.stale?' · stale':''),result.stale?'attention':/^assigned$/i.test(status)?'positive':'neutral','Registry snapshot '+stamp(result.time));
+    const cell=carrierQuickLook(record,number);
+    row('cell','AT&T cellular',cell.value,cell.tone==='neutral'?'muted':cell.tone,cell.note,cell.bars);
+    const unique=/^[A-Z0-9-]{4,64}$/.test(serial)&&records.filter(r=>workspaceSerial(r.serial)===serial).length===1;
+    for(const [kind,label,applicable] of [['mdm','Workspace ONE',true],['intune','Microsoft Intune',false],['apple','Apple Business Manager',apple]]){
+      if(kind==='intune'){row(kind,label,'Not assessed','muted','No verified portal snapshot');continue;}
+      const filterKey=kind==='apple'?'abm':'mdm';
+      const initial=(!unique||!applicable)?snapshotQuickLook(kind,record,null,unique,applicable):{value:'Checking…',tone:'neutral',note:''};
+      const chip=row(kind,label,initial.value,applicable?initial.tone:'muted',initial.note);
+      if(unique&&applicable)void quickRead(filterKey).then(result=>{
+        if(!current())return;const resolved=snapshotQuickLook(kind,record,result,unique,applicable);state(chip,resolved.value,resolved.tone,resolved.note);
       });
     }
     parent.append(strip);
