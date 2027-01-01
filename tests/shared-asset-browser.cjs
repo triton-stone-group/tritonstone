@@ -2,10 +2,11 @@ const {chromium}=require('playwright');
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=process.cwd(),host='127.0.0.1';fs.mkdirSync('.audit-local',{recursive:true});
 const row=(row,fields)=>({row,sheet:'MDL',fields:Object.entries(fields).map(([label,value])=>({label,key:label.toLowerCase(),value}))});
-const rows=[row(12,{'Tag #':'TEST-101','Serial #':'TESTABC','Device Name':'Fictional Laptop A','Name':'Example Person A','Location':'BRANCH-A','Manufacturer':'Test Manufacturer','Device Type':'Laptop','Model':'Test Laptop','Status':'In service','Old User':'Example Former User','Notes':'12/5/25--Assigned to Example Former User. 12/14/26--Returned for repair. 12/20/26--Issued to Example Person A.'}),row(13,{'Tag #':'TEST-102','Serial #':'TESTXYZ','Device Name':'Fictional Laptop B','Name':'Example Person A','Location':'BRANCH-A','Manufacturer':'Test Manufacturer','Device Type':'Laptop','Model':'Test Laptop','Status':'In inventory'})];
+const rows=[row(12,{'Tag #':'TEST-101','Serial #':'TESTABC','Device Name':'Fictional Laptop A','Name':'Example Person A','Location':'BRANCH-A','Manufacturer':'Test Manufacturer','Device Type':'Laptop','Model':'Test Laptop','Status':'In service','Old User':'Example Former User','Notes':'12/5/25--Assigned to Example Former User. 12/14/26--Returned for repair. 12/20/26--Issued to Example Person A.'}),row(13,{'Tag #':'TEST-102','Serial #':'TESTXYZ','Device Name':'Fictional Laptop B','Name':'Example Person A','Location':'BRANCH-A','Manufacturer':'Test Manufacturer','Device Type':'Laptop','Model':'Test Laptop','Status':'In inventory'}),row(14,{'Tag #':'TEST-103','Serial #':'TESTAPPLE1','Device Name':'Fictional iPhone','Name':'Example Person A','Location':'BRANCH-A','Manufacturer':'Apple','Device Type':'Phone','Model':'iPhone 16 Pro Max','Status':'In service','IMEI':'999999999999999'})];
 const key='serial=testabc|tag=test101|device=fictionallaptopa';
 let edits=[['Asset key','Changed fields','Saved at UTC']];
 let carrierMode='missing';
+let snapshotReads=0;
 const carrierRows=[{...row(3,{'Serial #':'FAKE-CELL-001','Tag #':'TEST-CELL','Device Name':'Fictional Phone','Name':'Example Person A','Location':'BRANCH-A','Device Type':'Phone','Model':'Test Phone','Cell Number':'2025550100'}),sheet:'AT&T List'},{...row(4,{'Tag #':'TEST-101','Serial #':'TESTABC','Device Name':'Fictional Laptop A','Name':'Example Person A','Location':'BRANCH-A','Device Type':'Laptop'}),sheet:'AT&T List'}];
 let journal=new Map();let sharedItems=[];const fixtureOid='11111111-1111-4111-8111-111111111111';
 const styles=[...fs.readFileSync('index.html','utf8').matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(x=>'<style>'+x[1]+'</style>').join('');
@@ -32,7 +33,7 @@ const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath
 try{
 for(const size of [{width:1440,height:900},{width:390,height:844}]){
  const context=await browser.newContext({viewport:size,deviceScaleFactor:1,isMobile:size.width<500,hasTouch:size.width<500});
- const page=await context.newPage();page.setDefaultTimeout(12000);edits=[['Asset key','Changed fields','Saved at UTC']];carrierMode='missing';journal.clear();sharedItems=[];const errors=[];page.on('pageerror',err=>errors.push(err.message));
+ const page=await context.newPage();page.setDefaultTimeout(12000);edits=[['Asset key','Changed fields','Saved at UTC']];carrierMode='missing';snapshotReads=0;journal.clear();sharedItems=[];const errors=[];page.on('pageerror',err=>errors.push(err.message));
  await context.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url()),p=decodeURIComponent(url.pathname),method=req.method();
   if(url.origin===base)return route.continue();
@@ -43,6 +44,10 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
   if(url.hostname==='fixture.invalid'&&p==='/carrier')return json([{name:'AT&T List',records:carrierRows}]);
   if(url.hostname==='fixture.invalid'&&p==='/carrier-snapshot')return json({importedAt:'2026-12-20T12:00:00Z',rows:carrierRows});
   if(url.hostname==='fixture.invalid'&&p==='/people')return json({});
+  if(url.hostname==='fixture.sharepoint.com'&&p==='/workspace-one-fixture'){snapshotReads++;return json({schema:1,source:'workspace-one',refreshedUtc:new Date().toISOString(),devices:{TESTAPPLE1:{serialNumber:'TESTAPPLE1',enrollmentStatus:'Enrolled',ownership:'Corporate',platform:'iOS',model:'Fictional iPhone',imei:'999999999999999'}}});}
+  if(url.hostname==='fixture.sharepoint.com'&&p==='/apple-business-fixture'){snapshotReads++;return json({schema:1,source:'apple-business',refreshedUtc:new Date().toISOString(),devices:{TESTAPPLE1:{serialNumber:'TESTAPPLE1',status:'ASSIGNED',model:'Fictional iPhone',productFamily:'iPhone',imeis:['999999999999999']}}});}
+  if(p.endsWith('/workspace-one-snapshot.json'))return json({'@microsoft.graph.downloadUrl':'https://fixture.sharepoint.com/workspace-one-fixture'});
+  if(p.endsWith('/apple-business-snapshot.json'))return json({'@microsoft.graph.downloadUrl':'https://fixture.sharepoint.com/apple-business-fixture'});
   if(url.hostname==='cdn.sheetjs.com')return route.fulfill({status:200,headers:cors,contentType:'text/javascript',body:'export function read(){return {SheetNames:["Active List"],Sheets:{"Active List":{}}}};export const utils={sheet_to_json:()=>[["Name"],["Example Person A"],["Example Person B"]]};'});
   if(url.hostname!=='graph.microsoft.com')return route.abort();
   if(p==='/v1.0/sites'&&url.searchParams.has('search')){
@@ -79,6 +84,19 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  });
  await page.goto(base+'/?inventory=assets');
  await page.getByText(/Inventory updated/).waitFor({timeout:15000});
+ await page.getByRole('searchbox',{name:'Search inventory'}).fill('TESTAPPLE1');
+ await page.getByRole('button',{name:/^Details for /}).click();
+ const mobileDetail=page.locator('dialog[open]');
+ await mobileDetail.getByRole('heading',{name:'Workspace ONE · read-only evidence'}).waitFor();
+ await mobileDetail.getByRole('heading',{name:'Apple Business Manager · read-only evidence'}).waitFor();
+ assert.ok(await mobileDetail.getByText('Enrolled',{exact:true}).isVisible());
+ assert.ok(await mobileDetail.getByText('ASSIGNED',{exact:true}).isVisible());
+ assert.equal(await mobileDetail.getByText(/Exact serial match/).count(),2);
+ assert.equal(snapshotReads,2,'each private API snapshot read exactly once');
+ assert.equal(edits.length,1,'API evidence must not write asset assignments');
+ await mobileDetail.getByRole('button',{name:'Close',exact:true}).click();
+ await page.getByRole('searchbox',{name:'Search inventory'}).fill('');
+ console.log('PASS',size,'both private API evidence panels, exact serial match and no inventory writes');
  await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).click();
  const d=page.locator('dialog[open]');
  await d.getByRole('heading',{name:'Device audit history'}).waitFor();
@@ -144,4 +162,3 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
 }
 }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1});
-
