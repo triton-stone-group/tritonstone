@@ -2115,7 +2115,7 @@ export async function mountRoster(view, signal, {
 .mdl-roster .mdl-identity .asset-reference-photo{width:clamp(40px,6vw,62px)}
 .mdl-roster .asset-model-lookup{display:inline-block;margin-block-start:6px}
 .mdl-roster .mdl-result>span{min-width:0;overflow-wrap:anywhere}
-.mdl-roster .asset-quick-evidence{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-width:0}
+.mdl-roster .asset-quick-evidence{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-width:0}.mdl-roster .mdl-result>.asset-quick-evidence{grid-column:1/-1;width:100%;margin-top:0}.mdl-roster .asset-quick-chip{box-sizing:border-box}
 .mdl-roster .asset-quick-chip{display:flex;align-items:flex-start;gap:7px;min-width:0;max-width:100%;padding:7px 9px;border-radius:8px;background:#f0f5fb;border:1px solid #d2dfeb;color:#294969;overflow-wrap:anywhere}
 .mdl-roster .asset-quick-chip svg{width:18px;height:18px;flex:0 0 18px;margin-top:2px}
 .mdl-roster .asset-quick-chip div{min-width:0;line-height:1.3}
@@ -3968,7 +3968,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           if(devices.length>1)assignment.append(node('small',devices.length+' assigned devices'));
           if(record.employeeReview)assignment.append(node('small','Identity needs review','employee-review-note'));
         }else assignment.append(node('strong','Unassigned'));
-        assignment.append(node('small',record.location||'Location missing'));
+        const location=directoryMatch(record.location);assignment.append(node('small',location.branch&&!location.possible?(location.branch.branchName||record.location):record.location||'Location missing'));
         if(record.status)assignment.append(node('small',record.status,'mdl-device-status'));
         row.append(assignment);
       }else if(record.status)asset.append(node('small',record.status,'mdl-device-status'));
@@ -3988,8 +3988,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       historyButton.type='button';historyButton.setAttribute('aria-label','Audit history for '+record.title);
       historyButton.onclick=()=>showDetails(record,'Audit history');
       const rowActions=node('span','','mdl-device-actions');rowActions.append(details,historyButton);
-      attachQuickEvidence(asset,record);
       row.append(identity,ids,rowActions);
+      attachQuickEvidence(row,record);
       return row;
     }
     const tasks=[];
