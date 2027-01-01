@@ -2115,6 +2115,19 @@ export async function mountRoster(view, signal, {
 .mdl-roster .mdl-identity .asset-reference-photo{width:clamp(40px,6vw,62px)}
 .mdl-roster .asset-model-lookup{display:inline-block;margin-block-start:6px}
 .mdl-roster .mdl-result>span{min-width:0;overflow-wrap:anywhere}
+.mdl-roster .asset-quick-evidence{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-width:0}
+.mdl-roster .asset-quick-chip{display:flex;align-items:flex-start;gap:7px;min-width:0;max-width:100%;padding:7px 9px;border-radius:8px;background:#f0f5fb;border:1px solid #d2dfeb;color:#294969;overflow-wrap:anywhere}
+.mdl-roster .asset-quick-chip svg{width:18px;height:18px;flex:0 0 18px;margin-top:2px}
+.mdl-roster .asset-quick-chip div{min-width:0;line-height:1.3}
+.mdl-roster .asset-quick-chip .asset-quick-label,.mdl-roster .asset-quick-chip b,.mdl-roster .asset-quick-chip small{display:block;font-size:11px;line-height:1.3;color:inherit}
+.mdl-roster .asset-quick-chip b{font-size:12px;font-weight:700}.mdl-roster .asset-quick-chip .asset-quick-note{opacity:.85;margin-top:2px}
+.mdl-roster .asset-quick-chip.positive{color:#17643d;background:#e7f6ed;border-color:#b9dfc9}
+.mdl-roster .asset-quick-chip.attention{color:#824700;background:#fff2d8;border-color:#eaca8e}
+.night .mdl-roster .asset-quick-chip{color:#d1e3fc;background:#173358;border-color:#395b82}
+.night .mdl-roster .asset-quick-chip.positive{color:#9ce9bc;background:#173f35;border-color:#397957}
+.night .mdl-roster .asset-quick-chip.attention{color:#ffde9d;background:#493619;border-color:#906b35}
+@media(max-width:560px){.mdl-roster .asset-quick-chip{flex:1 1 145px}.mdl-roster .stock-device-row{align-items:flex-start}.mdl-roster .stock-device-row>div{min-width:0;flex:1}.mdl-roster .stock-device-row>button{flex-shrink:0}}
+
 .mdl-roster .mdl-result small,.mdl-roster .mdl-result strong{display:block}
 .mdl-roster .mdl-detail summary{cursor:pointer;margin-top:16px}
 `;
@@ -3102,6 +3115,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       for(const asset of stock){
         const row=add(parent,'div','','stock-device-row');
         const info=add(row,'div');add(info,'strong',modelOf(asset));add(info,'small',[categoryOf(asset),valid(asset.tag)?'Asset '+asset.tag:'',asset.status||'Available'].filter(Boolean).join(' · '));
+        attachQuickEvidence(info,asset);
         const details=add(row,'button','Details');details.type='button';details.onclick=()=>{dialog.close();showDetails(asset)};
       }
     }
@@ -3974,6 +3988,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       historyButton.type='button';historyButton.setAttribute('aria-label','Audit history for '+record.title);
       historyButton.onclick=()=>showDetails(record,'Audit history');
       const rowActions=node('span','','mdl-device-actions');rowActions.append(details,historyButton);
+      attachQuickEvidence(asset,record);
       row.append(identity,ids,rowActions);
       return row;
     }
@@ -4167,6 +4182,90 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       evidence.append(node('p','Exact serial match. Apple registry evidence is not live MDM enrollment, cellular service or an automatic change to inventory.'));
     });
   }
+  // Compact read-only evidence for search and stock rows. Cached snapshot readers
+  // keep the existing admin-only access boundary and avoid per-device requests.
+  function attachQuickEvidence(parent,record){
+    if(!admin||demo||!ready||preview||signal.aborted)return;
+    const mobile=workspaceMobile(record),apple=appleAsset(record);
+    const carrierRows=(record.sources||[]).filter(r=>fold(r.sheet)==='at&t list');
+    const number=displayPhone(record.phone),cellular=mobile||carrierRows.length||/^[0-9]{14,16}$/.test(String(record.imei||''));
+    if(!cellular&&!apple)return;
+    const strip=node('div','','asset-quick-evidence');
+    const row=(kind,label,value,tone='neutral',note='')=>{
+      const chip=node('div','','asset-quick-chip '+tone);
+      const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+      icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
+      icon.setAttribute('fill','none');icon.setAttribute('stroke','currentColor');icon.setAttribute('stroke-width','2');
+      icon.setAttribute('stroke-linecap','round');icon.setAttribute('stroke-linejoin','round');
+      const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+      path.setAttribute('d',kind==='cell'?'M3 20v-3m6 3v-7m6 7V9m6 11V4':kind==='mdm'?'M12 3 3 7v5c0 5 4 8 9 10 5-2 9-5 9-10V7L12 3z':kind==='apple'?'M12 5v-2m0 2c3-3 8-1 8 5 0 7-4 11-8 8-4 3-8-1-8-8 0-6 5-8 8-5z':'M5 12l4 4L19 6');
+      icon.append(path);
+      const copy=node('div');copy.append(node('span',label,'asset-quick-label'),node('b',value));
+      if(note)copy.append(node('small',note,'asset-quick-note'));
+      chip.append(icon,copy);strip.append(chip);return chip;
+    };
+    const state=(chip,value,tone='neutral',note='')=>{
+      chip.className='asset-quick-chip '+tone;
+      const copy=chip.lastChild;copy.querySelector('b').textContent=value;
+      const old=copy.querySelector('.asset-quick-note');if(old)old.remove();
+      if(note)copy.append(node('small',note,'asset-quick-note'));
+    };
+    const stamp=t=>new Date(t).toLocaleString('en-US',{dateStyle:'short',timeStyle:'short'});
+    const safe=v=>typeof v==='string'?v.slice(0,100).trim():'';
+    const serial=workspaceSerial(record.serial),localImei=String(record.imei||'').trim();
+    const generation=loadGeneration;
+    const current=()=>strip.isConnected&&!signal.aborted&&generation===loadGeneration&&admin&&!preview;
+    if(cellular){
+      // A phone number is not proof of active cellular service. Only a
+      // dedicated carrier-status field from an unambiguous source is evidence.
+      const exact=carrierRows.filter(source=>{
+        const c=normalize(source);
+        const cs=workspaceSerial(c.serial),ci=String(c.imei||'').trim();
+        return ((serial&&cs===serial)||(localImei&&ci===localImei))&&!(serial&&cs&&cs!==serial)&&!(localImei&&ci&&ci!==localImei);
+      });
+      let carrierState='';
+      if(exact.length===1){
+        for(const key of ['line status','service status','subscriber status','cellular status','wireless status']){
+          const v=safe(exact[0].values.get(key));
+          if(v){carrierState=v;break;}
+        }
+      }
+      const active=/^active$/i.test(carrierState),inactive=/^(?:inactive|cancelled|canceled|disconnected|suspended)$/i.test(carrierState);
+      const line=number||'No phone number recorded';
+      row('cell','AT&T cellular',active?'Active in carrier record':inactive?carrierState+' in carrier record':number||exact.length?'Line recorded · status unverified':'No line recorded',active?'positive':inactive?'attention':'neutral',line);
+    }
+    const unique=serial&&records.filter(r=>workspaceSerial(r.serial)===serial).length===1;
+    if(mobile){
+      const chip=row('mdm','Workspace ONE',unique?'Checking…':'Serial needs review');
+      if(unique)void readWorkspaceEvidence().then(result=>{
+        if(!current())return;
+        if(!result){state(chip,'Unavailable');return;}
+        const match=Object.hasOwn(result.data.devices,serial)?result.data.devices[serial]:null;
+        if(!match||match.serialNumber!==serial){state(chip,'No exact match','neutral','Snapshot '+stamp(result.time));return;}
+        const imei=safe(match.imei);
+        if(/^[0-9]{14,16}$/.test(imei)&&/^[0-9]{14,16}$/.test(localImei)&&imei!==localImei){state(chip,'IMEI mismatch','attention');return;}
+        const enrollment=safe(match.enrollmentStatus)||'Not reported';
+        const seen=safe(match.lastSeen),seenTime=Date.parse(seen);
+        const note=(seen?'Last reported '+(Number.isFinite(seenTime)?stamp(seenTime):seen)+' · ':'')+'Snapshot '+stamp(result.time);
+        state(chip,enrollment+(result.stale?' · stale':''),result.stale?'attention':/^enrolled$/i.test(enrollment)?'positive':'neutral',note);
+      });
+    }
+    if(apple){
+      const chip=row('apple','Apple Business Manager',unique?'Checking…':'Serial needs review');
+      if(unique)void readAppleEvidence().then(result=>{
+        if(!current())return;
+        if(!result){state(chip,'Unavailable');return;}
+        const match=Object.hasOwn(result.data.devices,serial)?result.data.devices[serial]:null;
+        if(!match||match.serialNumber!==serial){state(chip,'No exact registry match','neutral','Snapshot '+stamp(result.time));return;}
+        const imeis=Array.isArray(match.imeis)?match.imeis.filter(x=>typeof x==='string'&&/^[0-9]{14,16}$/.test(x)):[];
+        if(imeis.length&&/^[0-9]{14,16}$/.test(localImei)&&!imeis.includes(localImei)){state(chip,'IMEI mismatch','attention');return;}
+        const status=safe(match.status)||'Not reported';
+        state(chip,status+(result.stale?' · stale':''),result.stale?'attention':/^assigned$/i.test(status)?'positive':'neutral','Registry snapshot '+stamp(result.time));
+      });
+    }
+    parent.append(strip);
+  }
+
   async function showDetails(record,startTab='Equipment') {
     const currentSection=section,request=++navGeneration;
     if(!loading&&ready){
