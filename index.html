@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TRITON Management Portal</title>
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261218">
 <meta name="apple-mobile-web-app-title" content="Triton">
-<meta name="portal-release" content="personal-dashboard-launcher-270101e"><link rel="stylesheet" href="/tritonstone/dashboard/personal-dashboard.css?v=270101e"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=asset-audit261222"><link rel="stylesheet" href="/tritonstone/portal-audit.css?v=audit261222c"><style>
+<meta name="portal-release" content="personal-dashboard-preview-270101f"><link rel="stylesheet" href="/tritonstone/dashboard/personal-dashboard.css?v=270101e"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=asset-audit261222"><link rel="stylesheet" href="/tritonstone/portal-audit.css?v=audit261222c"><style>
 :root{color-scheme:dark;--ink:#f4f8ff;--muted:#c6d9f6;--line:#466589;--surface:#1c365c;--canvas:#132747;--charcoal:#162d50;--accent:#2856bd;--rail:232px}
 *{box-sizing:border-box}
 body{margin:0;background:var(--canvas);color:var(--ink);font:1rem/1.5 system-ui,-apple-system,sans-serif}
@@ -2084,7 +2084,7 @@ async function renderDashboard(view){
   if(owner)link('HR: Overview','Triton HR','work');
   else for(const route of assigned.filter(r=>r.startsWith('HR: ')))link(route,route.slice(4),'work');
   try{
-    const {mountPersonalDashboard,getDashboardToken}=await import(new URL('dashboard/personal-dashboard.mjs?v=270101e',portalRoot));
+    const {mountPersonalDashboard,getDashboardToken,readLayout}=await import(new URL('dashboard/personal-dashboard.mjs?v=270101f',portalRoot));
     if(!active())return;
     const loadAssigned=links.some(l=>l.route==='Task Tracker')?async()=>{
       if(!active()||preview)throw Error('A personal session is required.');
@@ -2095,7 +2095,7 @@ async function renderDashboard(view){
       const rows=result.records.filter(r=>names.has(String(r.values?.['Assigned to']||'').trim().toLowerCase())&&!/^(completed|closed|cancelled|canceled)$/i.test(String(r.values?.Status||'').trim())).sort(compareTaskDueDates);
       return {total:rows.length,overdue:rows.filter(r=>/^\d{4}-\d{2}-\d{2}$/.test(String(r.values?.['Due date']||''))&&r.values['Due date']<day).length,items:rows.slice(0,4).map(r=>({title:String(r.values?.Task||'Untitled task').slice(0,180),due:String(r.values?.['Due date']||'').slice(0,10)}))};
     }:null;
-    mountPersonalDashboard(view,{identity:preview?preview.person:account,owner,preview:!!preview,links,recent:preview?[]:dashboardRecent,sessionStart:dashboardSessionStart,getToken:write=>getDashboardToken(microsoft,account,write,()=>active()&&!preview),signal,loadAssigned,
+    mountPersonalDashboard(view,{identity:preview?preview.person:account,owner,preview:!!preview,links,recent:preview?[]:dashboardRecent,sessionStart:dashboardSessionStart,getToken:write=>getDashboardToken(microsoft,account,write,()=>active()&&!preview),signal,loadAssigned,readPreview:preview?async()=>{if(!active())throw Error('Preview session changed');const token=await operationsToken(false,false);if(!active())throw Error('Preview session changed');return readLayout(token,signal,fetch,preview.person.id);}:null,
       openOperations:()=>{if(!active()||!owner)return;resourceRequest.abort();resourceRequest=new AbortController();view.replaceChildren();const back=node('button','Back to my dashboard','records-hub-back');back.onclick=()=>render();view.append(back);renderOperationsDashboard(view);}
     });
   }catch(error){if(active())view.replaceChildren(node('p','Your dashboard could not load. Refresh the portal to try again.'));}
@@ -2507,7 +2507,7 @@ function renderImpersonatorBanner(){
   const header=document.querySelector('body > .app-header');let banner=el('impersonator-banner');
   if(!impersonator){banner?.remove();return;}
   if(!banner){banner=node('div','','impersonator-banner');banner.id='impersonator-banner';banner.setAttribute('role','status');header.append(banner);}
-  banner.replaceChildren();const text=node('div');text.append(node('strong','Impersonator · '+(impersonator.person.name||impersonator.person.email)),node('small','Read-only employee view. Microsoft data is read using your own account; the employee’s actual data access can differ.'));
+  banner.replaceChildren();const text=node('div');text.append(node('strong','Impersonator · '+(impersonator.person.name||impersonator.person.email)),node('small','Read-only employee view. Saved dashboard preferences are loaded when Microsoft permits access; employee session activity and data permissions may differ.'));
   const exit=node('button','Exit Impersonator');exit.type='button';exit.onclick=endImpersonator;banner.append(text,exit);
 }
 const operatorFallback=()=>operatorRoutes()[0]||'Asset Management';
