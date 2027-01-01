@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TRITON Management Portal</title>
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261218">
 <meta name="apple-mobile-web-app-title" content="Triton">
-<meta name="portal-release" content="personal-dashboard-weather-270101g"><link rel="stylesheet" href="/tritonstone/dashboard/personal-dashboard.css?v=270101g"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=asset-audit261222"><link rel="stylesheet" href="/tritonstone/portal-audit.css?v=audit261222c"><style>
+<meta name="portal-release" content="speedship-proof-270101a"><link rel="stylesheet" href="/tritonstone/dashboard/personal-dashboard.css?v=270101g"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=asset-audit261222"><link rel="stylesheet" href="/tritonstone/portal-audit.css?v=audit261222c"><style>
 :root{color-scheme:dark;--ink:#f4f8ff;--muted:#c6d9f6;--line:#466589;--surface:#1c365c;--canvas:#132747;--charcoal:#162d50;--accent:#2856bd;--rail:232px}
 *{box-sizing:border-box}
 body{margin:0;background:var(--canvas);color:var(--ink);font:1rem/1.5 system-ui,-apple-system,sans-serif}
@@ -1601,6 +1601,19 @@ function renderSpeedShip(panel, signal) {
   clearTracking.onclick=()=>{requestedTracking='';draw();};
   let feedAvailable = false;
   let lastRefresh = '';
+  const proofAccount=microsoftAccount;
+  const proofOwner=()=>!signal.aborted&&proofAccount===microsoftAccount&&portalAccessMode==='owner'&&!employeeMode()&&foldAccessOwner(proofAccount)&&!!sessionExpires&&Date.now()<sessionExpires&&!portalSessionClosing;
+  let proofTool=null;
+  const proofReady=proofOwner()?import(new URL('shipments/drop-off-proof.mjs?v=270101a',portalRoot)).then(module=>{
+    if(!proofOwner())return null;
+    const endpoint=operationsEndpoint('Shipment Tracker',speedShipFile);
+    proofTool=module.mountDropOffProofs({panel,controls,signal,isOwner:proofOwner,graphFolder:endpoint.slice(0,endpoint.lastIndexOf('/')),
+      getToken:write=>operationsToken(write,write),getRecords:()=>records,
+      getLatest:async token=>(await readOperations('Shipment Tracker',token,signal,speedShipFile)).records,
+      write:(url,init)=>portalWriteFetch(url,init,'Shipment Tracker — proof of drop-off'),
+      onChange:draw});
+    return proofTool;
+  }).catch(()=>{if(proofOwner())controls.after(node('p','Proof of drop-off unavailable. Refresh the page to retry.','operations-status'));return null;}):Promise.resolve(null);
   const directions = [[incoming, 'Incoming'], [outgoing, 'Outgoing'], [review, 'Needs direction']];
   const fields = ['Carrier','Reference','Origin','Destination','ETA','Carrier status','Carrier update','Last update'];
   function draw() {
@@ -1642,6 +1655,7 @@ function renderSpeedShip(panel, signal) {
       const tracking=String(values['Tracking / PRO']||'').trim().toUpperCase();
       if(/^1Z[A-Z0-9]{16}$/.test(tracking)){const ups=node('a','Check live UPS tracking');ups.href='https://www.ups.com/track?tracknum='+encodeURIComponent(tracking);ups.target='_blank';ups.rel='noopener noreferrer';card.append(ups);}
       if(wwexEvents?.length){const history=node('details');history.append(node('summary','Carrier event history'));const list=node('ul');for(const event of [...wwexEvents].reverse())list.append(node('li',event.status+' · '+new Date(event.at).toLocaleString()));history.append(list);card.append(history);}
+      proofTool?.render(card,tracking);
       results.append(card);
     }
   }
@@ -1655,6 +1669,7 @@ function renderSpeedShip(panel, signal) {
       feedAvailable = result.etag !== null;
       lastRefresh = new Date().toLocaleString();
       draw();
+      void proofReady.then(tool=>tool?.refresh());
     } catch (error) {
       if (!signal.aborted) status.textContent = 'Unable to load shipments. Please try again.';
     } finally {
