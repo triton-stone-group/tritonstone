@@ -12,6 +12,7 @@ import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
 import {extractRows} from '../knowbe4/report.mjs?v=4';
 import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=verifieddocs261231';
 import {showProductPhoto} from './product-photo-render.mjs?v=applepairs1';
+import {carrierQuickLook} from './quick-look.mjs?v=270101a';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {renderDeviceConfiguration,verifiedModelDocumentation} from './device-configuration.mjs?v=verifieddocs261231';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
@@ -2115,18 +2116,45 @@ export async function mountRoster(view, signal, {
 .mdl-roster .mdl-identity .asset-reference-photo{width:clamp(40px,6vw,62px)}
 .mdl-roster .asset-model-lookup{display:inline-block;margin-block-start:6px}
 .mdl-roster .mdl-result>span{min-width:0;overflow-wrap:anywhere}
-.mdl-roster .mdl-result:has(>.asset-quick-evidence){box-sizing:border-box;min-width:0}.mdl-roster .stock-device-row>div:has(>.asset-quick-evidence){min-width:0;flex:1}.mdl-roster .asset-quick-evidence{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-width:0}.mdl-roster .mdl-result>.asset-quick-evidence{grid-column:1/-1;width:100%;margin-top:0}.mdl-roster .asset-quick-chip{box-sizing:border-box;flex-shrink:1}
-.mdl-roster .asset-quick-chip{display:flex;align-items:flex-start;gap:7px;min-width:0;max-width:100%;padding:7px 9px;border-radius:8px;background:#f0f5fb;border:1px solid #d2dfeb;color:#294969;overflow-wrap:anywhere}
-.mdl-roster .asset-quick-chip svg{width:18px;height:18px;flex:0 0 18px;margin-top:2px}
-.mdl-roster .asset-quick-chip div{min-width:0;line-height:1.3}
-.mdl-roster .asset-quick-chip .asset-quick-label,.mdl-roster .asset-quick-chip b,.mdl-roster .asset-quick-chip small{display:block;font-size:11px;line-height:1.3;color:inherit}
-.mdl-roster .asset-quick-chip b{font-size:12px;font-weight:700}.mdl-roster .asset-quick-chip .asset-quick-note{opacity:.85;margin-top:2px}
-.mdl-roster .asset-quick-chip.positive{color:#17643d;background:#e7f6ed;border-color:#b9dfc9}
-.mdl-roster .asset-quick-chip.attention{color:#824700;background:#fff2d8;border-color:#eaca8e}
-.mdl-roster.night .asset-quick-chip{color:#d1e3fc;background:#173358;border-color:#395b82}
-.mdl-roster.night .asset-quick-chip.positive{color:#9ce9bc;background:#173f35;border-color:#397957}
-.mdl-roster.night .asset-quick-chip.attention{color:#ffde9d;background:#493619;border-color:#906b35}
-@media(max-width:560px){.mdl-roster .asset-quick-chip{flex:1 1 145px}.mdl-roster .stock-device-row{align-items:flex-start}.mdl-roster .stock-device-row>div{min-width:0;flex:1}.mdl-roster .stock-device-row>button{flex-shrink:0}}
+/* Equipment quick-look: branded integrations, separately encoded evidence states. */
+.mdl-roster .mdl-result:has(>.asset-quick-evidence){box-sizing:border-box;min-width:0}
+.mdl-roster .mdl-result:not(.employee-device-row){grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) minmax(95px,7rem);align-items:start}
+.mdl-roster .mdl-identity{align-items:center;gap:11px}
+.mdl-roster .asset-quick-photo{display:grid;place-items:center;position:relative;isolation:isolate;flex:0 0 69px;width:69px;height:63px;border:1px solid #41668b;border-radius:9px;overflow:hidden;background:radial-gradient(ellipse at center,#2d4e70,#142a43);box-shadow:inset 0 0 14px #0b172b88}
+.mdl-roster .asset-quick-photo img{position:absolute;inset:5px;width:calc(100% - 10px);height:calc(100% - 10px);object-fit:contain}
+.mdl-roster .asset-quick-photo img:not([src]){display:none}
+.mdl-roster .asset-quick-photo:has(img[src]) .asset-quick-photo-placeholder{visibility:hidden}
+.mdl-roster .asset-quick-photo-placeholder{display:block;width:32px;height:24px;border:2px solid #8baecb;border-radius:4px;box-sizing:border-box;opacity:.8;position:relative}
+.mdl-roster .asset-quick-photo-placeholder.phone{width:17px;height:32px;border-radius:5px}
+.mdl-roster .asset-quick-photo-placeholder.tablet{width:24px;height:34px;border-radius:4px}
+.mdl-roster .asset-quick-photo-placeholder.phone::after,.mdl-roster .asset-quick-photo-placeholder.tablet::after{content:'';position:absolute;bottom:3px;left:35%;width:30%;height:2px;background:#8baecb;border-radius:2px}
+.mdl-roster .asset-quick-photo-placeholder.laptop::after{content:'';position:absolute;bottom:-5px;left:-5px;right:-5px;border-bottom:3px solid #8baecb;border-radius:2px}
+.mdl-roster .stock-quick-identity{display:flex;align-items:center;gap:10px;min-width:0}
+.mdl-roster .stock-quick-identity>div,.mdl-roster .stock-device-row>div:has(>.asset-quick-evidence){min-width:0;flex:1}
+.mdl-roster .asset-quick-evidence{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px;min-width:0}
+.mdl-roster .mdl-result>.asset-quick-evidence{grid-column:1/-1;width:100%;margin-top:0}
+.mdl-roster .asset-quick-chip{--brand:#87d9ef;--surface:#112b3e;--border:#245d75;--state:#d1dce9;box-sizing:border-box;flex:1 1 176px;max-width:390px;min-width:0;display:flex;align-items:flex-start;gap:10px;padding:9px 11px;border-radius:9px;color:#f4f8ff;background:linear-gradient(115deg,var(--surface),#101d32);border:1px solid var(--border);border-left:3px solid var(--brand);box-shadow:inset 0 0 15px #0b122322;overflow-wrap:anywhere}
+.mdl-roster .asset-quick-chip[data-integration="cell"]{--brand:#55d6ff;--surface:#102d42;--border:#27708c}
+.mdl-roster .asset-quick-chip[data-integration="mdm"]{--brand:#c2a2ff;--surface:#2a2049;--border:#6c4d9f}
+.mdl-roster .asset-quick-chip[data-integration="apple"]{--brand:#d7e1ee;--surface:#29374b;--border:#60758d}
+.mdl-roster .asset-quick-chip.positive{--state:#8ff0bc}
+.mdl-roster .asset-quick-chip.attention{--state:#ffd88a}
+.mdl-roster .asset-quick-chip.negative{--state:#ff9ca8}
+.mdl-roster .asset-quick-chip svg{width:26px;height:26px;flex:0 0 26px;margin-top:2px;color:var(--brand)}
+.mdl-roster .asset-quick-chip[data-integration="cell"] svg{width:30px;height:26px;flex-basis:30px;color:var(--state)}
+.mdl-roster .asset-cell-bar{fill:none;stroke:currentColor;stroke-width:1.1;opacity:.6}
+.mdl-roster .asset-quick-chip[data-bars="active"] .asset-cell-bar{fill:currentColor;stroke:none;opacity:1}
+.mdl-roster .asset-cell-slash{stroke:currentColor;stroke-width:2.5;paint-order:stroke;filter:drop-shadow(0 0 1px #081526)}
+.mdl-roster .asset-cell-question{font-weight:800;font-size:13px;fill:currentColor;stroke:#101d32;stroke-width:2;paint-order:stroke}
+.mdl-roster .asset-quick-chip div{min-width:0;line-height:1.35}
+.mdl-roster .asset-quick-chip .asset-quick-label,.mdl-roster .asset-quick-chip b,.mdl-roster .asset-quick-chip .asset-quick-note{display:block;line-height:1.35}
+.mdl-roster .asset-quick-chip .asset-quick-label{font-size:11px;letter-spacing:.035em;font-weight:750;color:var(--brand)}
+.mdl-roster .asset-quick-chip b{font-size:13px;font-weight:750;color:var(--state);margin-top:3px}
+.mdl-roster .asset-quick-chip b::before{content:'';display:inline-block;width:6px;height:6px;background:var(--state);border-radius:50%;margin:0 5px 2px 0}
+.mdl-roster .asset-quick-chip .asset-quick-note{font-size:11px;color:#cfdaea!important;margin-top:3px;font-weight:450}
+@media(max-width:850px){.mdl-roster .mdl-result:not(.employee-device-row){grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.mdl-roster .mdl-result:not(.employee-device-row)>.mdl-identity,.mdl-roster .mdl-result:not(.employee-device-row)>.mdl-device-actions{grid-column:1/-1}.mdl-roster .mdl-result:not(.employee-device-row)>.mdl-device-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.mdl-roster .asset-quick-photo{width:58px;height:58px;flex-basis:58px}.mdl-roster .asset-quick-chip{flex-basis:145px;max-width:none;padding:8px;gap:7px}.mdl-roster .asset-quick-chip svg{width:23px;height:23px;flex-basis:23px}.mdl-roster .asset-quick-chip[data-integration="cell"] svg{width:26px;height:24px;flex-basis:26px}.mdl-roster .stock-device-row{align-items:flex-start;flex-wrap:wrap}.mdl-roster .stock-device-row>div{min-width:0;flex:1 1 100%}}
+
 
 .mdl-roster .mdl-result small,.mdl-roster .mdl-result strong{display:block}
 .mdl-roster .mdl-detail summary{cursor:pointer;margin-top:16px}
@@ -3122,7 +3150,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       if(!permittedDetails)return;
       for(const asset of stock){
         const row=add(parent,'div','','stock-device-row');
-        const info=add(row,'div');add(info,'strong',modelOf(asset));add(info,'small',[categoryOf(asset),valid(asset.tag)?'Asset '+asset.tag:'',asset.status||'Available'].filter(Boolean).join(' · '));
+        const info=add(row,'div');const identity=add(info,'div','','stock-quick-identity');identity.append(quickPhoto(asset));const copy=add(identity,'div');add(copy,'strong',modelOf(asset));add(copy,'small',[categoryOf(asset),valid(asset.tag)?'Asset '+asset.tag:'',asset.status||'Available'].filter(Boolean).join(' · '));
+        if(valid(asset.serial))add(copy,'small','Serial · '+asset.serial);
         attachQuickEvidence(info,asset);
         const details=add(row,'button','Details');details.type='button';details.onclick=()=>{dialog.close();showDetails(asset)};
       }
@@ -3946,6 +3975,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(!overview.hidden)dashboard();
     rosterStatus.textContent = sourceNotes.join(' · ')+(employeeDirectoryState==='unavailable'?' · Employee directory unavailable; only conservative name matches applied.':'');
     list.replaceChildren();
+    for(const element of quickPhotoPending.keys())if(!element.isConnected){quickPhotoObserver?.unobserve(element);quickPhotoPending.delete(element);}
     const groupByEmployee=!scoped&&!!(scope?.personKey&&!searching||searching&&employeeSearchMatcher(records,search.value));
     const grouped=new Map();
     const deviceGroups=new Map(),scopedDeviceGroups=new Map(),locationCache=new Map();
@@ -3960,9 +3990,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       asset.append(node('strong',record.model||record.device||record.type),node('small',record.manufacturer+' · '+record.type));
       const number=displayPhone(record.phone);
       if(number)asset.append(node('small','Phone · '+number));
+      if(valid(record.os))asset.append(node('small','OS · '+record.os));
       if(scoped||mode==='assets'){const end=coverage(record)?.end;asset.append(node('small',end?(end<today?'Out of warranty':'In warranty')+' · '+end:'Warranty unknown'));}
-      const photo=photoLink(record);
-      if(photo)identity.append(photo);
+      identity.append(quickPhoto(record));
       identity.append(asset);
       const assignment=node('span');
       if(!groupedRow){
@@ -3978,10 +4008,10 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         }else assignment.append(node('strong','Unassigned'));
         const location=directoryMatch(record.location);assignment.append(node('small',location.branch&&!location.possible?(location.branch.branchName||record.location):record.location||'Location missing'));
         if(record.status)assignment.append(node('small',record.status,'mdl-device-status'));
-        row.append(assignment);
       }else if(record.status)asset.append(node('small',record.status,'mdl-device-status'));
       const ids=node('span');
       ids.append(node('strong','Asset '+(valid(record.tag)?record.tag:'—')),node('small',(record.manufacturer==='Dell'?'Service tag ':'Serial ')+(valid(record.serial)?record.serial:'—')));
+      if(admin&&/^\d{14,16}$/.test(String(record.imei||'')))ids.append(node('small','IMEI · '+record.imei));
       if(groupedRow&&record.location){
         const code=directoryMatch(record.location).branch?.code||record.location;
         const key=personKey(record);
@@ -3996,7 +4026,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       historyButton.type='button';historyButton.setAttribute('aria-label','Audit history for '+record.title);
       historyButton.onclick=()=>showDetails(record,'Audit history');
       const rowActions=node('span','','mdl-device-actions');rowActions.append(details,historyButton);
-      row.append(identity,ids,rowActions);
+      row.append(identity,...(groupedRow?[]:[assignment]),ids,rowActions);
       attachQuickEvidence(row,record);
       return row;
     }
@@ -4060,6 +4090,39 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 
   const detailProduct = record => equipmentProduct(record)||equipmentPhotoReference(record);
   const hasDeviceViewer = record => Boolean(detailProduct(record));
+
+  // Reuse the curated model imagery, not an image of the assigned physical unit.
+  // Load only when near the viewport; large fleet searches must stay responsive.
+  let quickPhotoObserver;
+  const quickPhotoPending=new Map();
+  function quickPhoto(record){
+    const product=detailProduct(record),box=node('span','','asset-quick-photo');
+    const type=/phone/i.test(record.type)?'phone':/tablet/i.test(record.type)?'tablet':/laptop/i.test(record.type)?'laptop':'equipment';
+    const placeholder=node('span','','asset-quick-photo-placeholder '+type);
+    placeholder.setAttribute('aria-hidden','true');box.append(placeholder);
+    box.title='Model photo unavailable';
+    if(!product||equipmentModelConflict(record))return box;
+    const img=node('img','','asset-quick-photo-image');
+    img.alt=product.name+' model reference';img.loading='lazy';img.decoding='async';
+    box.title=product.name+' · reference image, not the assigned unit';
+    box.append(img);
+    const load=()=>showProductPhoto(img,product,()=>{img.remove();box.title='Model photo unavailable';});
+    if(typeof IntersectionObserver==='undefined'){queueMicrotask(load);return box;}
+    if(!quickPhotoObserver){
+      quickPhotoObserver=new IntersectionObserver(entries=>{
+        for(const entry of entries){
+          if(!entry.target.isConnected||entry.isIntersecting){
+            const callback=quickPhotoPending.get(entry.target);
+            quickPhotoObserver.unobserve(entry.target);quickPhotoPending.delete(entry.target);
+            if(entry.target.isConnected&&entry.isIntersecting&&!signal.aborted)callback?.();
+          }
+        }
+      },{rootMargin:'180px'});
+      signal.addEventListener('abort',()=>{quickPhotoObserver.disconnect();quickPhotoPending.clear();},{once:true});
+    }
+    quickPhotoPending.set(box,load);quickPhotoObserver.observe(box);
+    return box;
+  }
 
   function photoLink(record) {
     if (hasDeviceViewer(record)) return null;
@@ -4195,19 +4258,31 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   function attachQuickEvidence(parent,record){
     if(!admin||demo||!ready||preview||signal.aborted)return;
     const mobile=workspaceMobile(record),apple=appleAsset(record);
-    const carrierRows=(record.sources||[]).filter(r=>fold(r.sheet)==='at&t list');
-    const number=displayPhone(record.phone),cellular=mobile||carrierRows.length||/^[0-9]{14,16}$/.test(String(record.imei||''));
-    if(!cellular&&!apple)return;
+    const number=displayPhone(record.phone);
     const strip=node('div','','asset-quick-evidence');
-    const row=(kind,label,value,tone='neutral',note='')=>{
+    const row=(kind,label,value,tone='neutral',note='',bars='unknown')=>{
       const chip=node('div','','asset-quick-chip '+tone);
+      chip.dataset.integration=kind;chip.dataset.bars=bars;
       const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
       icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
       icon.setAttribute('fill','none');icon.setAttribute('stroke','currentColor');icon.setAttribute('stroke-width','2');
       icon.setAttribute('stroke-linecap','round');icon.setAttribute('stroke-linejoin','round');
       const path=document.createElementNS('http://www.w3.org/2000/svg','path');
-      path.setAttribute('d',kind==='cell'?'M3 20v-3m6 3v-7m6 7V9m6 11V4':kind==='mdm'?'M12 3 3 7v5c0 5 4 8 9 10 5-2 9-5 9-10V7L12 3z':kind==='apple'?'M12 5v-2m0 2c3-3 8-1 8 5 0 7-4 11-8 8-4 3-8-1-8-8 0-6 5-8 8-5z':'M5 12l4 4L19 6');
-      icon.append(path);
+      if(kind==='cell'){
+        icon.setAttribute('viewBox','0 0 32 26');
+        for(const [i,h] of [5,10,16,22].entries()){
+          const bar=document.createElementNS('http://www.w3.org/2000/svg','rect');
+          bar.setAttribute('x',String(2+i*7));bar.setAttribute('y',String(24-h));
+          bar.setAttribute('width','5');bar.setAttribute('height',String(h));bar.setAttribute('rx','1');
+          bar.setAttribute('class','asset-cell-bar');icon.append(bar);
+        }
+        if(bars==='off'){path.setAttribute('d','M2 3L30 24');path.setAttribute('class','asset-cell-slash');icon.append(path);}
+        if(bars==='unknown'){const mark=document.createElementNS('http://www.w3.org/2000/svg','text');mark.setAttribute('x','22');mark.setAttribute('y','11');mark.setAttribute('class','asset-cell-question');mark.textContent='?';icon.append(mark);}
+        icon.setAttribute('aria-label','Recorded service availability, not radio signal strength');chip.title='Recorded cellular availability, not live signal strength';
+      }else{
+        path.setAttribute('d',kind==='mdm'?'M12 3 3 7v5c0 5 4 8 9 10 5-2 9-5 9-10V7L12 3zM8 12l3 3 5-6':kind==='apple'?'M12 5c0-3 2-4 4-4m-4 6c-7-5-12 1-9 9 2 6 5 7 9 4 4 3 7 2 9-4 1-3 0-6-2-8-2 2-7 1-7-1z':'M5 12l4 4L19 6');
+        icon.append(path);
+      }
       const copy=node('div');copy.append(node('span',label,'asset-quick-label'),node('b',value));
       if(note)copy.append(node('small',note,'asset-quick-note'));
       chip.append(icon,copy);strip.append(chip);return chip;
@@ -4223,38 +4298,21 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const serial=workspaceSerial(record.serial),localImei=String(record.imei||'').trim();
     const generation=loadGeneration;
     const current=()=>strip.isConnected&&!signal.aborted&&generation===loadGeneration&&admin&&!preview;
-    if(cellular){
-      // A phone number is not proof of active cellular service. Only a
-      // dedicated carrier-status field from an unambiguous source is evidence.
-      const exact=carrierRows.filter(source=>{
-        const c=normalize(source);
-        const cs=workspaceSerial(c.serial),ci=String(c.imei||'').trim();
-        return ((serial&&cs===serial)||(localImei&&ci===localImei))&&!(serial&&cs&&cs!==serial)&&!(localImei&&ci&&ci!==localImei);
-      });
-      let carrierState='';
-      if(exact.length===1){
-        for(const key of ['line status','service status','subscriber status','cellular status','wireless status']){
-          const v=safe(exact[0].values.get(key));
-          if(v){carrierState=v;break;}
-        }
-      }
-      const active=/^active$/i.test(carrierState),inactive=/^(?:inactive|cancelled|canceled|disconnected|suspended)$/i.test(carrierState);
-      const line=number||'No phone number recorded';
-      row('cell','AT&T cellular',active?'Active in carrier record':inactive?carrierState+' in carrier record':number||exact.length?'Line recorded · status unverified':'No line recorded',active?'positive':inactive?'attention':'neutral',line);
-    }
-    const unique=serial&&records.filter(r=>workspaceSerial(r.serial)===serial).length===1;
+    const cell=carrierQuickLook(record,number);
+    row('cell','AT&T cellular',cell.value,cell.tone,cell.note,cell.bars);
+    const unique=/^[A-Z0-9-]{4,64}$/.test(serial)&&records.filter(r=>workspaceSerial(r.serial)===serial).length===1;
     if(mobile){
       const chip=row('mdm','Workspace ONE',unique?'Checking…':'Serial needs review');
       if(unique)void readWorkspaceEvidence().then(result=>{
         if(!current())return;
-        if(!result){state(chip,'Unavailable');return;}
+        if(!result){state(chip,'Snapshot unavailable','attention');return;}
         const match=Object.hasOwn(result.data.devices,serial)?result.data.devices[serial]:null;
         if(!match||match.serialNumber!==serial){state(chip,'No exact match','neutral','Snapshot '+stamp(result.time));return;}
         const imei=safe(match.imei);
         if(/^[0-9]{14,16}$/.test(imei)&&/^[0-9]{14,16}$/.test(localImei)&&imei!==localImei){state(chip,'IMEI mismatch','attention');return;}
         const enrollment=safe(match.enrollmentStatus)||'Not reported';
         const seen=safe(match.lastSeen),seenTime=Date.parse(seen);
-        const note=(seen?'Last reported '+(Number.isFinite(seenTime)?stamp(seenTime):seen)+' · ':'')+'Snapshot '+stamp(result.time);
+        const note=(seen?'Last reported '+(Number.isFinite(seenTime)?stamp(seenTime):seen)+' · ':'')+(safe(match.ownership)?safe(match.ownership)+' · ':'')+'Snapshot '+stamp(result.time);
         state(chip,enrollment+(result.stale?' · stale':''),result.stale?'attention':/^enrolled$/i.test(enrollment)?'positive':'neutral',note);
       });
     }
@@ -4262,7 +4320,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const chip=row('apple','Apple Business Manager',unique?'Checking…':'Serial needs review');
       if(unique)void readAppleEvidence().then(result=>{
         if(!current())return;
-        if(!result){state(chip,'Unavailable');return;}
+        if(!result){state(chip,'Snapshot unavailable','attention');return;}
         const match=Object.hasOwn(result.data.devices,serial)?result.data.devices[serial]:null;
         if(!match||match.serialNumber!==serial){state(chip,'No exact registry match','neutral','Snapshot '+stamp(result.time));return;}
         const imeis=Array.isArray(match.imeis)?match.imeis.filter(x=>typeof x==='string'&&/^[0-9]{14,16}$/.test(x)):[];
