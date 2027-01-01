@@ -91,7 +91,13 @@ if(typeof DedicatedWorkerGlobalScope!=='undefined' && self instanceof DedicatedW
  self.onmessage=async({data:{kind,input}})=>{
   try{
    const library=await import(parserUrl);
-   const value=kind==='training'?await readWorkbook(input,library):readRoster(library.read(input,{type:'array',cellHTML:false}),library.utils);
+   let value;
+   if(kind==='employee-directory'){
+     const {extractRows}=await import('./knowbe4/report.mjs?v=4');
+     const book=library.read(input,{type:'array',raw:true,cellHTML:false});
+     const sheets=book.SheetNames.filter(name=>/^active[ _-]+list/i.test(name)).map(name=>[name,library.utils.sheet_to_json(book.Sheets[name],{header:1,raw:true,blankrows:true})]);
+     value=extractRows(sheets,'active').filter(row=>row.name&&String(row.status||'').toLowerCase()!=='terminated').map(({name,email,location})=>({name,email,location}));
+   }else value=kind==='training'?await readWorkbook(input,library):readRoster(library.read(input,{type:'array',cellHTML:false}),library.utils);
    self.postMessage({value});
   }catch(e){self.postMessage({error:true})}
  }
@@ -107,6 +113,6 @@ export function parseOffThread(kind,input,signal){
   signal.addEventListener('abort',abort,{once:true});
   worker.onerror=worker.onmessageerror=fail;
   worker.onmessage=({data})=>{if(data.error)return fail();stop();resolve(data.value)};
-  try{worker.postMessage({kind,input})}catch{fail()}
+  try{worker.postMessage({kind,input},kind==='employee-directory'&&input instanceof ArrayBuffer?[input]:[])}catch{fail()}
  })
 }

@@ -9,7 +9,6 @@ import {makeWirelessState,mountWirelessReview,makeInventoryReviewState,mountInve
 import {financials,portfolioMetrics} from './financials.mjs?v=universal261231a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
-import {extractRows} from '../knowbe4/report.mjs?v=4';
 import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=verifieddocs261231';
 import {showProductPhoto} from './product-photo-render.mjs?v=applepairs1';
 import {carrierQuickLook,quickMetadata,snapshotQuickLook,consoleShortcut} from './quick-look.mjs?v=270101x';
@@ -26,7 +25,8 @@ import {
   valid
 } from './inventory-model.mjs?v=approved-names261231';
 
-const recentDay = at => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at));
+const easternDayFormatter=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+const recentDay = at => easternDayFormatter.format(new Date(at));
 const recentTime = at => new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}).format(new Date(at));
 const recentDate = at => new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'long',month:'short',day:'numeric',year:'numeric'}).format(new Date(at));
 const recentStamp = value => typeof value==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : '';
@@ -162,13 +162,27 @@ export function readPreferredNames(rows=[]){
   return names;
 }
 export function groupEmployeeAssets(records,directory=[],preferredNames=new Map()){
-  const entries=[],known=new Map();
+  const entries=[],known=new Map(),byName=new Map(),byWorkEmail=new Map(),byLast=new Map(),byFormerName=new Map();
+  const index=(map,key,item)=>{if(!key)return;const items=map.get(key)||[];items.push(item);map.set(key,items);};
   for(const d of directory){
     if(!d?.name)continue;
     const name=displayEmployee(d.name),email=workEmail(d.email),key=email?'directory:'+email+':'+employeeNameKey(name):'directory:'+employeeNameKey(name);
     if(known.has(key))continue;
     const item={key,name,email,location:String(d.location||'').trim(),forms:employeeAliasForms(name)};
     known.set(key,item);entries.push(item);
+    const shape=employeeShape(name);
+    index(byName,employeeNameKey(name),item);index(byWorkEmail,email,item);
+    if(shape.parts.length>=2){
+      index(byLast,shape.last,item);
+      if(email){
+        const local=email.split('@')[0].replace(/[^a-z0-9]/g,''),firsts=firstNames(shape.first);
+        const lastNames=new Set();
+        for(const first of firsts)for(const prefix of [first[0],first]){
+          if(prefix&&local.startsWith(prefix)&&local.length>prefix.length)lastNames.add(local.slice(prefix.length));
+        }
+        for(const first of firsts)for(const last of lastNames)index(byFormerName,first+'|'+last,item);
+      }
+    }
   }
   // Only unambiguous directory aliases are exposed as search aliases.
   const aliasOwners=new Map();
@@ -185,20 +199,30 @@ export function groupEmployeeAssets(records,directory=[],preferredNames=new Map(
     if(!isPersonAssignment(row.person))continue;
     const raw=row.person,key=employeeNameKey(raw),shape=employeeShape(raw),emails=employeeRecordEmails(row);
     if(emails.length>1){assign(row,distinctKey(row,n),displayEmployee(raw),'','Conflicting employee email addresses; verify assignment.');continue}
-    const byEmail=emails.length===1?entries.filter(d=>d.email===emails[0]):[];
-    const exact=entries.filter(d=>employeeNameKey(d.name)===key);
-    const candidates=entries.filter(d=>compatibleName(d.name,raw)||emailNameCompatible(d,raw));
+    const byEmail=emails.length===1?(byWorkEmail.get(emails[0])||[]):[];
+    const exact=byName.get(key)||[];
+    // Exact identities are decisive before fuzzy matching. Only same-last-name
+    // or plausible first-name/email candidates can satisfy the legacy predicates.
+    // The indexes exist only within this reconciliation, not across signed-in users.
+    const candidates=()=>{
+      if(shape.parts.length<2)return exact;
+      const possible=new Set([...(byLast.get(shape.last)||[]),...(shape.parts.length===2?(byFormerName.get(shape.first+'|'+shape.last)||[]):[])]);
+      return [...possible].filter(d=>compatibleName(d.name,raw)||emailNameCompatible(d,raw));
+    };
     let selected=null;
     if(byEmail.length>1){assign(row,distinctKey(row,n),displayEmployee(raw),'','More than one directory employee uses this email; verify assignment.');continue}
     if(byEmail.length===1){
       if(!emailCorroboratedName(byEmail[0],raw)){assign(row,distinctKey(row,n),displayEmployee(raw),'','Name and employee email disagree; verify assignment.');continue}
       selected=byEmail[0];
     }else if(exact.length===1)selected=exact[0];
-    else if(!exact.length&&candidates.length===1)selected=candidates[0];
-    else if(exact.length>1||candidates.length>1){assign(row,distinctKey(row,n),displayEmployee(raw),'','More than one employee matches this name; verify assignment.');continue}
+    else {
+      const possible=exact.length?exact:candidates();
+      if(possible.length===1)selected=possible[0];
+      else if(possible.length>1){assign(row,distinctKey(row,n),displayEmployee(raw),'','More than one employee matches this name; verify assignment.');continue}
+    }
     if(selected){
       if(emails.length&&selected.email&&selected.email!==emails[0]){assign(row,distinctKey(row,n),displayEmployee(raw),'','Employee email differs from directory; verify assignment.');continue}
-      const email=selected.email&&entries.filter(d=>d.email===selected.email).length===1?selected.email:'';
+      const email=selected.email&&byWorkEmail.get(selected.email)?.length===1?selected.email:'';
       const preferred=email&&preferredNames.get(email);
       if(email){row.employeeDirectoryEmail=email;row.employeeDirectoryName=selected.name;}
       assign(row,selected.key,preferred||selected.name,selected.location,'',selected.forms.filter(alias=>aliasOwners.get(employeeNameKey(alias))?.size===1));continue
@@ -226,8 +250,11 @@ export function groupEmployeeAssets(records,directory=[],preferredNames=new Map(
   return records;
 }
 function employeeSearchMatcher(records,query){
-  const words=employeeWords(query);
-  if(!words.length||!/^[\p{L}\p{M}\s.,’'-]+$/u.test(String(query).trim()))return null;
+  const raw=String(query).trim(),words=employeeWords(raw);
+  if(!words.length)return null;
+  const compactName=raw.length>=3&&/^[\p{L}][\p{L}\p{M}\p{N}]+$/u.test(raw)?compact(raw):'';
+  const runTogether=row=>!!compactName&&isPersonAssignment(row.person)&&[row.person,row.employeeName,...(row.employeeAliases||[])].some(alias=>alias&&compact(alias).startsWith(compactName));
+  if(!/^[\p{L}\p{M}\s.,’'-]+$/u.test(raw))return records.some(runTogether)?runTogether:null;
   const match=row=>isPersonAssignment(row.person)&&(row.employeeAliases||[row.person]).some(alias=>{
     const parts=employeeWords(alias);return words.every(word=>parts.includes(word));
   });
@@ -235,7 +262,7 @@ function employeeSearchMatcher(records,query){
   const partial=row=>isPersonAssignment(row.person)&&[...new Set([row.person,row.employeeName,...(row.employeeAliases||[])].filter(Boolean))].some(alias=>{
     const parts=employeeWords(alias);return words.every(word=>parts.some(part=>part.startsWith(word)));
   });
-  return records.some(partial)?partial:null;
+  return records.some(partial)?partial:records.some(runTogether)?runTogether:null;
 }
 function assetMatcher(records,query){
   if(!String(query||'').trim())return ()=>true;
@@ -259,10 +286,13 @@ async function readEmployeeDirectory(settings,signal){
   const archive=sharePointArchive(signal,settings.userId||settings.account),token=await settings.getToken(false);
   const month=monthlyExports(await archive.list(token))[0];
   if(!month?.file)throw Error('No employee directory workbook was found.');
-  const [blob,parser]=await Promise.all([archive.download(month.file,token),import(parserUrl)]);
-  const workbook=parser.read(await blob.arrayBuffer(),{type:'array',raw:true});
-  const sheets=workbook.SheetNames.filter(name=>/^active[ _-]+list/i.test(name)).map(name=>[name,parser.utils.sheet_to_json(workbook.Sheets[name],{header:1,raw:true,blankrows:true})]);
-  const rows=extractRows(sheets,'active').filter(row=>row.name&&String(row.status||'').toLowerCase()!=='terminated').map(row=>({name:displayEmployee(row.name),email:row.email,location:row.location}));
+  const [blob,{parseOffThread}]=await Promise.all([archive.download(month.file,token),import('../workbook-worker.mjs?v=directory-search-270101')]);
+  signal.throwIfAborted();
+  // Parsing Excel and extracting the active employee list can take seconds.
+  // Keep it off the UI thread; if the worker fails, retain conservative raw
+  // assignment search rather than freezing the dashboard with a sync fallback.
+  const extracted=await parseOffThread('employee-directory',await blob.arrayBuffer(),signal);
+  const rows=extracted.map(row=>({name:displayEmployee(row.name),email:row.email,location:row.location}));
   if(!rows.length)throw Error('No employee directory names were found.');
   signal.throwIfAborted();employeeDirectoryCache={owner,time:Date.now(),rows};return rows;
 }
@@ -3015,15 +3045,18 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     'CORP - ACCTG':'CORP','CORP- MARKETING':'CORP',
     'TOE - JSH':'TOE','TOE - CORP':'TOE'
   }).map(([label,code])=>[compact(label),code]));
+  let locationMatchBranches=null;const locationMatchCache=new Map();
   function directoryMatch(label){
     if(!label||label==='Unclassified')return {};
+    if(locationMatchBranches!==branches){locationMatchBranches=branches;locationMatchCache.clear();}
+    if(locationMatchCache.has(label))return locationMatchCache.get(label);
     const match=code=>branches.filter(b=>compact(canonicalLocationCode(b.code))===compact(canonicalLocationCode(code)));
     const normalized=compact(label);
     let results=match(label);
     if(!results.length&&aliases.has(normalized))results=match(aliases.get(normalized));
     if(!results.length)results=branches.filter(b=>[b.branchName,b.values?.Branch,...(b.matchCodes||[])].some(v=>valid(v)&&compact(v)===normalized));
-    if(results.length!==1)return {};
-    return {branch:results[0],possible:fold(results[0].values?.Status)==='closed'};
+    const result=results.length===1?{branch:results[0],possible:fold(results[0].values?.Status)==='closed'}:{};
+    locationMatchCache.set(label,result);return result;
   }
   function locationGroups(assets){
     const groups=new Map();
@@ -3765,7 +3798,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         if(manufacturer)button(path,manufacturer,()=>setEquipmentPath({...(category?{category}:{}),manufacturer}));
         if(selected)add(path,'span',selected.name);
         add(panel,'h2',title||'Equipment');
-        const summary=equipmentWarranty(all,coverage,new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
+        const summary=equipmentWarranty(all,coverage,easternDayFormatter.format(new Date()));
         const counters=add(panel,'div','','equipment-summary');
         for(const [label,value,cls] of [['Total devices',all.length,'total'],['In warranty',summary.active,'active'],['Out of warranty',summary.expired,'expired'],['Warranty unknown',summary.unknown,'unknown']]){
           const metric=add(counters,'div','','equipment-metric '+cls);
@@ -3806,7 +3839,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
             else if(group.product?.family)add(text,'small','Family example · exact model not recorded','equipment-photo-note');
             else if(group.product?.reference)add(text,'small','Model reference · configuration may vary','equipment-photo-note');
             const count=add(text,'div','','equipment-model-total');add(count,'strong',group.items.length.toLocaleString());add(count,'span','devices');
-            const w=equipmentWarranty(group.items,coverage,new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
+            const w=equipmentWarranty(group.items,coverage,easternDayFormatter.format(new Date()));
             const coverageRow=add(text,'div','','equipment-model-warranty');
             for(const [label,n,cls] of [['In warranty',w.active,'active'],['Out of warranty',w.expired,'expired'],['Unknown',w.unknown,'unknown']]){
               const stat=add(coverageRow,'span','','equipment-warranty-stat '+cls);add(stat,'b',hardwarePending&&group.manufacturer==='Dell'?'…':String(n));add(stat,'small',label);
@@ -4161,7 +4194,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   }
   // Shared card: all individual equipment views retain the same five regions.
   // Permission checks and source readers belong to the mounted roster.
-  function renderUniversalEquipmentCard(record,{people,beforeOpen=()=>{},personLink=true}={}){
+  function renderUniversalEquipmentCard(record,{people,serialCounts,beforeOpen=()=>{},personLink=true}={}){
     const row=node('div','','mdl-result equipment-intel-row'),
       identity=node('span','','mdl-identity equipment-intel-device'),
       asset=node('span','','equipment-intel-specs'),
@@ -4169,7 +4202,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       ids=node('span','','equipment-intel-identifiers');
     row.dataset.category=record.category||'';
     const meta=quickMetadata(record);
-    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const today=easternDayFormatter.format(new Date());
     if(hasAssignee(record)){
       const name=record.employeeName||record.person;
       if(personLink){
@@ -4202,7 +4235,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     details.onclick=()=>{beforeOpen();void showDetails(record);};
     historyButton.onclick=()=>{beforeOpen();void showDetails(record,'Audit history');};
     const actions=node('span','','mdl-device-actions');actions.append(details,historyButton);
-    row.append(assignment,identity);attachQuickEvidence(row,record);row.append(ids,actions);
+    row.append(assignment,identity);attachQuickEvidence(row,record,serialCounts);row.append(ids,actions);
     return row;
   }
   function draw(){
@@ -4251,7 +4284,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(!overview.hidden&&section==='Dashboard'){status.textContent='';dashboard();return;}
     requestViewData();
     const match=filters();
-    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const today=easternDayFormatter.format(new Date());
     const warrantyMatches=r=>{if(!match.warranty)return true;const end=coverage(r)?.end;return match.warranty===(end?(end<today?'expired':'active'):'unknown');};
     // Resolve lifecycle at draw time so refreshed and edited records move between views.
     const candidates=scope?.historical?records.filter(r=>!inActiveInventory(r))
@@ -4261,7 +4294,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const currentQuick=quickView?match:{...match,assignmentStatus:'',carrier:'',mdm:'',abm:''};
     const filterProblem=admin&&quickView?quickFilterSnapshots(currentQuick):{pending:false,unavailable:false};
     const uniqueSerials=new Map();
-    if(admin&&quickView&&(currentQuick.mdm||currentQuick.abm))for(const r of records){const key=workspaceSerial(r.serial);uniqueSerials.set(key,(uniqueSerials.get(key)||0)+1);}
+    if(admin&&results)for(const r of records){const key=workspaceSerial(r.serial);uniqueSerials.set(key,(uniqueSerials.get(key)||0)+1);}
     const matchesQuick=r=>{
       const status=currentQuick.assignmentStatus,carrier=currentQuick.carrier;
       if(status&&recordQuickStatus(r)!==status)return false;
@@ -4307,8 +4340,10 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(results){
       if(groupByEmployee){
         const groups=[...grouped.values()].sort((a,b)=>(a[0].employeeName||a[0].person).localeCompare(b[0].employeeName||b[0].person));
-        for(const group of groups)tasks.push(()=>{
+        for(const group of groups){
+          let devices;
           const record=group[0],all=devicesInDraw(record);
+          tasks.push(fragment=>{
           const card=node('article','','employee-result-card');
           const identity=node('div','','employee-card-identity');
           const person=node('button',record.employeeName||record.person,'mdl-person-link');
@@ -4320,12 +4355,15 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           identity.append(node('b',all.length+' '+(all.length===1?'device':'devices'),'employee-device-count'));
           if(group.length!==all.length)identity.append(node('small',group.length+' matching current filters'));
           if(record.employeeReview)identity.append(node('small',record.employeeReview,'employee-review-note'));
-          const devices=node('div','','employee-card-devices equipment-quick-list equipment-dialog-list');
-          for(const item of group)devices.append(renderUniversalEquipmentCard(item,{people:all}));
+          devices=node('div','','employee-card-devices equipment-quick-list equipment-dialog-list');
           card.append(identity,devices);
-          return card;
+          fragment.append(card);
         });
-      }else for(const record of page.rows)tasks.push(()=>renderUniversalEquipmentCard(record,{people:devicesInDraw(record,scoped)}));
+          // Even one employee may own dozens of devices. Batch each card,
+          // rather than constructing an entire employee's cards in one task.
+          for(const item of group)tasks.push(()=>devices.append(renderUniversalEquipmentCard(item,{people:all,serialCounts:uniqueSerials})));
+        }
+      }else for(const record of page.rows)tasks.push(fragment=>fragment.append(renderUniversalEquipmentCard(record,{people:devicesInDraw(record,scoped),serialCounts:uniqueSerials})));
     }
     // Keep all results (including employee groups) but progressively attach
     // them. Limit each batch by both elapsed time and item count so typing,
@@ -4337,9 +4375,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         if(signal.aborted||generation!==drawGeneration)return;
         const start=performance.now(),fragment=document.createDocumentFragment();
         let batch=0;
-        do{fragment.append(tasks[cursor++]());batch++;}while(cursor<tasks.length&&batch<12&&performance.now()-start<7);
+        do{tasks[cursor++](fragment);batch++;}while(cursor<tasks.length&&batch<4&&performance.now()-start<5);
         list.append(fragment);
-        if(cursor<tasks.length)setTimeout(renderBatch,0);else list.removeAttribute('aria-busy');
+        if(cursor<tasks.length)setTimeout(renderBatch,16);else list.removeAttribute('aria-busy');
       };
       renderBatch();
     }
@@ -4529,7 +4567,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   }
   // Compact read-only evidence for search and stock rows. Cached snapshot readers
   // keep the existing admin-only access boundary and avoid per-device requests.
-  function attachQuickEvidence(parent,record){
+  function attachQuickEvidence(parent,record,serialCounts){
     const allowed=admin&&!demo&&ready&&!preview&&!signal.aborted;
     const apple=appleAsset(record);
     const number=displayPhone(record.phone);
@@ -4588,7 +4626,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     }
     const cell=carrierQuickLook(record,number);
     row('cell','AT&T cellular',cell.value,cell.tone==='neutral'?'muted':cell.tone,cell.note,cell.bars);
-    const unique=/^[A-Z0-9-]{4,64}$/.test(serial)&&records.filter(r=>workspaceSerial(r.serial)===serial).length===1;
+    const unique=/^[A-Z0-9-]{4,64}$/.test(serial)&&(serialCounts?serialCounts.get(serial):records.filter(r=>workspaceSerial(r.serial)===serial).length)===1;
     for(const [kind,label,applicable] of [['mdm','Workspace ONE',true],['intune','Microsoft Intune',false],['apple','Apple Business Manager',apple]]){
       if(kind==='intune'){row(kind,label,'Not assessed','muted','No verified portal snapshot');continue;}
       const filterKey=kind==='apple'?'abm':'mdm';
@@ -5395,7 +5433,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     searchRedrawTimer=setTimeout(()=>{
       searchRedrawTimer=null;if(signal.aborted)return;
       draw();saveNavigation(false);
-    },220);
+    },120);
   };
   search.onkeydown = event => {
     if(event.key==='Escape'){cancelSearchRedraw();search.value='';limit=8;draw();saveNavigation(false);return}
