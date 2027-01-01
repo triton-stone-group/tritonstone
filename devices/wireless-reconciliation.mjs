@@ -293,8 +293,8 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
   const mayReplace=()=>!state.result||!state.dirty||confirm('Replace this unsaved comparison? Download or save the current review first.');
   resumeInput.onchange=async()=>{const f=resumeInput.files?.[0];if(!f)return;try{if(!mayReplace())return;if(f.size>10*1024*1024)throw Error('Review file is too large.');restoreReviewCheckpoint(state,JSON.parse(await f.text()));state.sharedVersion=null;refresh();}catch(e){saveStatus.textContent=e.message||'Could not open review.';}finally{resumeInput.value='';}};
   if(resumeShared)resumeShared.onclick=async()=>{if(!mayReplace())return;state.busy=true;refresh();try{const saved=await reviewStore.read();if(!saved){state.sharedVersion=null;state.error='No shared review saved yet. Upload both source reports to start.';return;}restoreReviewCheckpoint(state,saved.data);state.sharedVersion=saved.etag; }catch(e){state.error=e.message||'Could not open saved review.';}finally{state.busy=false;refresh();}};
-  async function persistShared(){if(!saveShared||!state.result||state.busy)return;state.busy=true;refresh();try{const data=makeReviewCheckpoint(state,actor);state.sharedVersion=await reviewStore.write(data,state.sharedVersion);state.savedAt=data.savedAt;state.savedBy=data.savedBy;state.dirty=false;state.error='';}catch(e){state.error=e.message||'Shared save failed. Download a checkpoint to preserve your notes.';}finally{state.busy=false;refresh();}}
-  if(saveShared)saveShared.onclick=persistShared;
+  async function persistShared(advance=false){if(!saveShared||!state.result||state.busy)return;const oldIndex=state.caseIndex;if(advance)state.caseIndex++;state.busy=true;refresh();try{const data=makeReviewCheckpoint(state,actor);state.sharedVersion=await reviewStore.write(data,state.sharedVersion);state.savedAt=data.savedAt;state.savedBy=data.savedBy;state.dirty=false;state.error='';}catch(e){state.caseIndex=oldIndex;state.error=e.message||'Shared save failed. Download a checkpoint to preserve your notes.';}finally{state.busy=false;refresh();}}
+  if(saveShared)saveShared.onclick=()=>persistShared();
 
   state.compareNow=()=>compareLoadedReports(state,assets);
   run.onclick=()=>{if(state.decisions.size&&!confirm('Re-running compares the latest inventory and clears current draft decisions. Continue?'))return;state.error='';state.decisions.clear();state.assistedMinutes='';state.compareNow();refresh();};
@@ -340,13 +340,13 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
       filter.replaceChildren(new Option('All subcategories','All'),...selected.subcategories.map(x=>new Option(x.type+' ('+x.count+')',x.type)));filter.value=state.subcategory;
     }
     const ql=el(filterRow,'label','Find line, person or model'),query=el(ql,'input');query.type='search';query.value=state.query;
-    const progress=el(output,'p'),nav=el(output,'div','','wr-actions'),prev=el(nav,'button','Previous finding'),next=el(nav,'button','Next finding'),toggle=el(nav,'button','Show all findings'),list=el(output,'div','','wr-case-list');
-    for(const b of [prev,next,toggle])b.type='button';
+    const progress=el(output,'p'),nav=el(output,'div','','wr-actions'),prev=el(nav,'button','Previous finding'),next=el(nav,'button','Next finding'),toggle=el(nav,'button','Show all findings'),nextCategory=el(nav,'button','Next category'),list=el(output,'div','','wr-case-list');
+    for(const b of [prev,next,toggle,nextCategory])b.type='button';
     function renderCases(){list.replaceChildren();const all=state.result.cases,reviewed=all.filter(c=>reviewStatus(state.decisions.get(c.id)?.status)!==neutralStatus).length;
       const shown=all.filter(c=>findingCategory(c)===state.filter&&(state.subcategory==='All'||c.type===state.subcategory)&&(disposition.value==='All'||disposition.value==='Still open'&&reviewStatus(state.decisions.get(c.id)?.status)!=='No action needed'||reviewStatus(state.decisions.get(c.id)?.status)===disposition.value)&&(!state.query||fold([c.number,c.ours,c.theirs,c.type,assets.find(a=>c.number&&phone(a.phone)===c.number)?.person].join(' ')).includes(fold(state.query))));
       const window=reviewWindow(shown,state.caseIndex,state.showAll);state.caseIndex=window.current;
       const position=()=>state.showAll?shown.length+' shown':shown.length?'Finding '+(state.caseIndex+1)+' of '+shown.length:'No findings match';
-      progress.textContent=reviewed+' of '+all.length+' findings reviewed · '+position();prev.disabled=state.showAll||state.caseIndex===0;next.disabled=state.showAll||state.caseIndex>=shown.length-1;toggle.textContent=state.showAll?'Review one at a time':'Show all findings';
+      progress.textContent=reviewed+' of '+all.length+' findings reviewed · '+position();prev.disabled=state.showAll||state.caseIndex===0;next.disabled=state.showAll||state.caseIndex>=shown.length-1;nextCategory.disabled=state.filter===wirelessReviewCategories.at(-1).id;toggle.textContent=state.showAll?'Review one at a time':'Show all findings';
       for(const c of window.visible){const card=el(list,'article','','wr-case'),head=el(card,'div','','wr-case-title');el(head,'strong',c.type+(c.number?' · '+c.number:''));el(head,'span',c.priority,'wr-priority');el(card,'small',wirelessReviewCategories.find(g=>g.id===findingCategory(c)).label+' / '+findingDetail(c),'wr-note');
         const linked=assets.filter(a=>c.number&&phone(a.phone)===c.number);if(linked.length===1)el(card,'p',assetLabel(linked[0]),'wr-note');
         const side=el(card,'div','','wr-side');for(const [name,value] of [['Our records',c.ours],['AT&T records',c.theirs]]){const b=el(side,'div','','wr-value');el(b,'small',name);el(b,'strong',value);}
@@ -367,12 +367,54 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
           };
         }
         note.oninput=save;
-        if(saveShared){const b=el(card,'button','Save decision');b.type='button';b.disabled=state.busy;b.onclick=persistShared;}
+        if(saveShared){const b=el(card,'button','Save decision');b.type='button';b.disabled=state.busy;b.onclick=()=>persistShared();const advance=el(card,'button','Save & next');advance.type='button';advance.disabled=state.busy||state.showAll||state.caseIndex>=shown.length-1;advance.onclick=()=>persistShared(true);}
         else {const b=el(card,'button','Download review checkpoint');b.type='button';b.disabled=state.busy;b.onclick=()=>checkpoint.click();}
 
       }
     }
+    nextCategory.onclick=()=>{const index=wirelessReviewCategories.findIndex(g=>g.id===state.filter);if(index<wirelessReviewCategories.length-1){state.filter=wirelessReviewCategories[index+1].id;state.subcategory='All';state.caseIndex=0;renderCategories();renderCases();}};
     prev.onclick=()=>{state.caseIndex--;renderCases()};next.onclick=()=>{state.caseIndex++;renderCases()};toggle.onclick=()=>{state.showAll=!state.showAll;renderCases()};filter.onchange=()=>{state.subcategory=filter.value;state.caseIndex=0;renderCategories();renderCases()};disposition.onchange=()=>{state.caseIndex=0;renderCases()};query.oninput=()=>{state.query=query.value;state.caseIndex=0;renderCases()};renderCategories();renderCases();
   }
   state.refresh=refresh;refresh();
+}
+
+// Source reconciliation is one asset at a time, independently saved from the carrier review.
+export function makeInventoryReviewState(){return {decisions:new Map(),index:0,etag:null,loaded:false,busy:false,error:'',dirty:false,savedAt:''};}
+export function inventoryCheckpoint(state,cases,actor='',now=new Date().toISOString()){
+  return {schema:'triton-inventory-quality-v1',savedAt:now,savedBy:actor,index:state.index,decisions:[...state.decisions].filter(([id])=>cases.some(c=>c.id===id))};
+}
+export function restoreInventoryCheckpoint(state,data,cases){
+  if(data?.schema!=='triton-inventory-quality-v1'||!Array.isArray(data.decisions)||data.decisions.length>10000)throw Error('Not an inventory quality review checkpoint.');
+  const decisions=new Map(),current=new Set(cases.map(c=>c.id));
+  for(const e of data.decisions){if(!Array.isArray(e)||e.length!==2||typeof e[0]!=='string'||!reviewStates.includes(e[1]?.status)||typeof e[1]?.note!=='string')throw Error('Invalid review decision.');if(current.has(e[0]))decisions.set(e[0],e[1]);}
+  Object.assign(state,{decisions,index:Math.max(0,Math.min(Number.isInteger(data.index)?data.index:0,cases.length-1)),savedAt:txt(data.savedAt),dirty:false,loaded:true,error:''});
+}
+export function mountInventoryQuality(parent,{state,cases,store,actor='',onContinue}){
+  const el=(p,t,v='',cls='')=>{const e=document.createElement(t);e.textContent=v;if(cls)e.className=cls;p.append(e);return e;};
+  const root=el(parent,'section','','wireless-review');el(root,'style',css);
+  const heading=el(root,'h3','1. Inventory source review (MDL / AT&T)');
+  el(root,'p','Compare the spreadsheet records for one asset. Choose a decision and save. Nothing changes in inventory until separately approved.','wr-note');
+  const controls=el(root,'div','','wr-actions'),open=el(controls,'button','Open saved inventory review'),backup=el(controls,'button','Download review backup'),resumeLabel=el(controls,'label','Resume backup'),resume=el(resumeLabel,'input');resume.type='file';resume.accept='.json';
+  const status=el(root,'p','','wr-note');status.setAttribute('role','status');const body=el(root,'div');
+  const download=()=>{const blob=new Blob([JSON.stringify(inventoryCheckpoint(state,cases,actor),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Triton-inventory-quality-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  backup.onclick=download;
+  async function load(){if(state.busy||state.dirty&&!confirm('Replace unsaved decisions? Download a backup first.'))return;state.busy=true;render();try{const result=await store.read();if(result){restoreInventoryCheckpoint(state,result.data,cases);state.etag=result.etag;}else{state.etag=null;state.loaded=true;state.error='';}}catch(e){state.error=e.message||'Could not load saved review.';state.loaded=true;}finally{state.busy=false;render();}}
+  open.onclick=load;resume.onchange=async()=>{const file=resume.files?.[0];if(!file)return;try{if(state.dirty&&!confirm('Replace unsaved decisions?'))return;if(file.size>10*1024*1024)throw Error('Backup too large.');restoreInventoryCheckpoint(state,JSON.parse(await file.text()),cases);state.etag=null;}catch(e){state.error=e.message;}finally{resume.value='';render();}};
+  async function save(next=false){if(state.busy)return;if(!store?.write){download();if(next)state.index=Math.min(state.index+1,cases.length-1);render();return;}const old=state.index;if(next)state.index=Math.min(state.index+1,cases.length-1);state.busy=true;render();try{const data=inventoryCheckpoint(state,cases,actor);state.etag=await store.write(data,state.etag);state.savedAt=data.savedAt;state.dirty=false;state.error='';}catch(e){state.index=old;state.error=e.message||'Could not save. Download a backup.';}finally{state.busy=false;render();}}
+  function render(){body.replaceChildren();open.disabled=state.busy||!store;backup.disabled=state.busy;resume.disabled=state.busy;
+    status.textContent=state.error|| (state.busy?'Working…':state.dirty?'Unsaved decisions — save or download a backup.':state.savedAt?'Saved '+new Date(state.savedAt).toLocaleString():'No saved decisions yet.');
+    const count=cases.filter(c=>state.decisions.has(c.id)).length;el(body,'p',count+' of '+cases.length+' assets reviewed');
+    if(!cases.length){el(body,'p','No inventory source differences found.');const go=el(body,'button','Continue to stewardship review');go.onclick=onContinue;return;}
+    state.index=Math.max(0,Math.min(state.index,cases.length-1));const c=cases[state.index],card=el(body,'article','','wr-case');
+    el(card,'span','Asset '+(state.index+1)+' of '+cases.length,'wr-note');el(card,'h3',c.title);el(card,'p',c.subtitle);
+    for(const f of c.fields){const row=el(card,'div','','wr-box');el(row,'b',f.label);const side=el(row,'div','','wr-side');const ours=el(side,'div','','wr-value');el(ours,'small','Portal today');el(ours,'strong',f.current);const theirs=el(side,'div','','wr-value');el(theirs,'small','Spreadsheet records');for(const value of f.sources){el(theirs,'b',value.value);el(theirs,'small',value.source);}}
+    const details=el(card,'details');el(details,'summary','Why was this flagged?');for(const msg of c.conflicts)el(details,'p',msg);
+    el(card,'h4','What needs to happen?');const opts=el(card,'div','','wr-options'),buttons=[];const d=state.decisions.get(c.id);let choice=d?.status||'';const noteLabel=el(card,'label','Notes (optional)'),note=el(noteLabel,'textarea');note.rows=2;note.value=d?.note||'';note.disabled=state.busy;note.placeholder='What did we confirm or what should we correct?';
+    const nav=el(card,'div','','wr-actions'),prev=el(nav,'button','Previous'),saveButton=el(nav,'button',store?.write?'Save decision':'Download backup'),next=el(nav,'button',store?.write?'Save & next':'Download & next'),skip=el(nav,'button','Next without saving'),go=el(nav,'button','Continue to stewardship review');
+    const record=()=>{if(!choice)return;state.decisions.set(c.id,{status:choice,note:note.value,reviewedBy:actor,updatedAt:new Date().toISOString()});state.dirty=true;status.textContent='Unsaved decision — save or download a backup.';for(const b of buttons)b.setAttribute('aria-pressed',String(b.textContent===choice));saveButton.disabled=next.disabled=state.busy;};
+    for(const name of reviewStates){const b=el(opts,'button',name,'wr-decision');b.type='button';b.disabled=state.busy;b.setAttribute('aria-pressed',String(choice===name));b.onclick=()=>{choice=name;record();};buttons.push(b);}
+    note.oninput=record;prev.disabled=state.busy||state.index===0;skip.disabled=state.busy||state.index===cases.length-1;saveButton.disabled=next.disabled=state.busy||!choice;go.disabled=state.busy;
+    prev.onclick=()=>{state.index--;render();};skip.onclick=()=>{state.index++;render();};saveButton.onclick=()=>save();next.onclick=()=>save(true);go.onclick=()=>{if(!state.dirty||confirm('There are unsaved inventory review decisions. Continue anyway?'))onContinue();};
+  }
+  render();if(!state.loaded&&store)void load();
 }
