@@ -42,7 +42,7 @@ import {makeReviewCheckpoint,restoreReviewCheckpoint} from '../devices/wireless-
 test('checkpoint restores review and evidence, excludes raw report rows, rejects invalid findings',()=>{
   const s=makeWirelessState();s.stewardship=readStewardship(steward);s.billing=readBilling(billing);
   compareLoadedReports(s,[asset('2025550101','iPhone 13 Pro (A2483)')],'2026-12-31T12:00:00Z');
-  const finding=s.result.cases[0];s.decisions.set(finding.id,{status:'Explained difference',note:'Verified from source',reviewedBy:'Reviewer'});
+  const finding=s.result.cases[0];s.decisions.set(finding.id,{status:'No action needed',note:'Verified from source',reviewedBy:'Reviewer'});
   s.filter='accuracy';s.subcategory='Identifier incomplete';s.caseIndex=2;
   const checkpoint=JSON.parse(JSON.stringify(makeReviewCheckpoint(s,'Reviewer','2026-12-31T13:00:00Z')));
   assert.equal(checkpoint.billing.lines,undefined);assert.equal(checkpoint.stewardship.periods,undefined);
@@ -51,4 +51,16 @@ test('checkpoint restores review and evidence, excludes raw report rows, rejects
   assert.equal(restored.filter,'accuracy');assert.equal(restored.caseIndex,2);assert.equal(restored.restored,true);assert.equal(restored.dirty,false);
   assert.equal(summarizeFindingCategories(restored.result.cases,restored.decisions).reduce((n,x)=>n+x.closed,0),1);
   checkpoint.decisions.push(['unrecognized',{status:'Resolved',note:'x'}]);assert.throws(()=>restoreReviewCheckpoint(makeWirelessState(),checkpoint),/invalid decisions/);
+});
+import {reviewStates,reviewStatus,reviewQuestion,applyLocationRules} from '../devices/wireless-reconciliation.mjs';
+test('four decisions, legacy status migration, and remembered exact location pairs',()=>{
+ assert.deepEqual(reviewStates,['No action needed','Update our records','Ask AT&T','Review later']);
+ assert.equal(reviewStatus('Explained difference'),'No action needed');assert.equal(reviewStatus('Confirmed discrepancy'),'Review later');
+ const cases=[{id:'a',type:'Location label',priority:'Review',ours:'IN',theirs:'INDY'},{id:'b',type:'Location label',priority:'Review',ours:'IN',theirs:'INDY'},{id:'c',type:'Location label',priority:'Review',ours:'IN',theirs:'CLT'},{id:'d',type:'Model difference',priority:'Priority',ours:'IN',theirs:'INDY'}];
+ const decisions=new Map([['b',{status:'Ask AT&T',note:'Check transfer'}]]);
+ const rules=[{id:JSON.stringify(['in','indy']),ours:'IN',theirs:'INDY',approvedBy:'Reviewer',approvedAt:'2026-12-31'}];
+ applyLocationRules(cases,decisions,rules);
+ assert.equal(decisions.get('a').status,'No action needed');assert.equal(decisions.get('a').ruleId,rules[0].id);
+ assert.equal(decisions.get('b').status,'Ask AT&T');assert.equal(decisions.has('c'),false);assert.equal(decisions.has('d'),false);
+ assert.equal(reviewQuestion(cases[0]),'Are these the same location?');
 });
