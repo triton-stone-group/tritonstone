@@ -5,7 +5,7 @@ import {equipmentCapabilities} from '../admin/permissions.mjs?v=equipment-unifie
 import {isUnassignedStock,availableInventory} from './stock-classification.mjs?v=stock261231b';
 import {mountStockReturn,canReturnToStock,verifyStockReturnRows} from './return-to-stock.mjs?v=stock261229a';
 import {mountBranchMap} from './branch-map.mjs?v=card-jump261229';
-import {makeWirelessState,mountWirelessReview,makeInventoryReviewState,mountInventoryQuality,validateReportManifest} from './wireless-reconciliation.mjs?v=quality-review-ui-270101';
+import {makeWirelessState,mountWirelessReview,makeInventoryReviewState,mountInventoryQuality,validateReportManifest} from './wireless-reconciliation.mjs?v=quality-review-ui-270101b';
 import {financials,portfolioMetrics} from './financials.mjs?v=universal261231a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
@@ -3256,7 +3256,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const add=(p,t,v='',c='')=>{const el=node(t,v,c);p.append(el);return el};
     const text=v=>String(v??'').trim(),canon=v=>text(v).toLowerCase().replace(/[^a-z0-9]/g,''),display=v=>text(v)||'Not recorded / unassigned';
     const fields={person:'Assigned to',location:'Location',tag:'Asset tag',serial:'Serial / service tag',imei:'IMEI',eid:'EID',model:'Model'};
-    const container=add(root,'section','','delta-panel');add(container,'h2','Data Reconciliation');
+    const container=add(root,'section','','delta-panel');container.setAttribute('aria-label','Data Reconciliation');
     add(container,'p','Review only · No inventory or carrier records are changed.','delta-current'); 
     if(!coreComplete||loading||preview){add(container,'p','Waiting for the complete current inventory…','delta-loading');return;}
     const cases=records.filter(r=>r.conflicts?.length).map(r=>{

@@ -330,8 +330,8 @@ const css=`
 .fleet .delta-panel .wireless-review .wr-value.wr-different{border-color:#c38a48;background:#fff6e9!important}
 .fleet .delta-panel .wireless-review .wr-value.wr-different strong{color:#80400c!important}
 .fleet .delta-panel .wireless-review .wr-value.wr-current{background:#edf4fb!important;border-color:#9cbad7}
-.wireless-review .wr-source-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px}
-.wireless-review .wr-field{display:grid;gap:7px;min-width:0}
+.wireless-review .wr-source-grid{align-items:stretch;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px}
+.wireless-review .wr-source-grid .wr-value{align-content:start}.wireless-review .wr-field{display:grid;gap:7px;min-width:0}
 .wireless-review .wr-case-head{display:flex;justify-content:space-between;align-items:start;gap:10px;flex-wrap:wrap}
 .wireless-review .wr-case-head>div{min-width:0;display:grid;gap:3px}
 .wireless-review .wr-count{font-weight:700;font-size:13px}
@@ -355,10 +355,10 @@ const css=`
 .wireless-review .wr-actions>button{flex:0 1 auto}
 .wireless-review .wr-footer{border-top:1px solid #d8e3ed;padding-top:10px;justify-content:space-between}
 .wireless-review .wr-footer>div{display:flex;flex-wrap:wrap;gap:7px}
-.wireless-review .wr-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+.wireless-review .wr-options{grid-template-columns:repeat(4,minmax(0,1fr))}
 .wireless-review .wr-note{font-size:13px}
 .wireless-review :is(input,select,textarea){font-size:16px;max-width:100%}
-@media(max-width:640px){.fleet .delta-panel .wireless-review,.wireless-review{padding:8px}.fleet .delta-panel .wireless-review .wr-case,.wireless-review .wr-case{padding:12px}.wireless-review .wr-side{grid-template-columns:1fr 1fr}.wireless-review .wr-source-grid{grid-template-columns:1fr}.wireless-review .wr-value{padding:8px}.wireless-review .wr-footer>div{width:100%}.wireless-review .wr-footer>div>button{flex:1 1 125px}.wireless-review .wr-actions>button{min-height:44px}.wireless-review .wr-options button{min-height:44px}}
+@media(max-width:640px){.fleet .delta-panel .wireless-review,.wireless-review{padding:8px}.fleet .delta-panel .wireless-review .wr-case,.wireless-review .wr-case{padding:12px}.wireless-review .wr-side{grid-template-columns:1fr 1fr}.wireless-review .wr-source-grid{grid-template-columns:1fr}.wireless-review .wr-source-grid.wr-short{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.wireless-review .wr-short .wr-value{padding:7px 5px}.wireless-review .wr-short .wr-value strong{font-size:16px}.wireless-review .wr-short .wr-value small{font-size:12px}.wireless-review .wr-identifiers{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.wireless-review .wr-options{grid-template-columns:repeat(2,minmax(0,1fr))}.wireless-review .wr-value{padding:8px}.wireless-review .wr-footer>div{width:100%}.wireless-review .wr-footer>div>button{flex:1 1 125px}.wireless-review .wr-actions>button{min-height:44px}.wireless-review .wr-options button{min-height:44px}}
 
 `;
 export function mountWirelessReview(parent,{state,assets,signal,readSheets,inventoryNote='',reviewStore=null,actor='',reportStore=null,onArchiveReady=()=>{}}){
@@ -561,7 +561,7 @@ export function mountInventoryQuality(parent,{state,cases,store,actor='',onConti
     if(!cases.length){el(body,'p','No inventory source differences found.');const go=el(body,'button','Continue to stewardship review');go.onclick=onContinue;return;}
     state.index=Math.max(0,Math.min(state.index,cases.length-1));const c=cases[state.index],card=el(body,'article','','wr-case');
     const head=el(card,'div','','wr-case-head'),identity=el(head,'div');el(identity,'h3',c.title);el(identity,'p',c.subtitle);el(head,'span','Asset '+(state.index+1)+' of '+cases.length,'wr-count');
-    for(const f of c.fields){const row=el(card,'div','','wr-field');el(row,'h4',f.label+' comparison');const side=el(row,'div','','wr-source-grid');const ours=el(side,'div','','wr-value wr-current');el(ours,'small','Current portal');el(ours,'strong',f.current);
+    for(const f of c.fields){const row=el(card,'div','','wr-field');el(row,'h4',f.label+' comparison');const side=el(row,'div','','wr-source-grid'+(f.sources.length===2&&[f.current,...f.sources.map(s=>s.value)].every(v=>String(v).length<=18)?' wr-short':''));const ours=el(side,'div','','wr-value wr-current');el(ours,'small','Current portal');el(ours,'strong',f.current);
       for(const value of f.sources){const box=el(side,'div','','wr-value'+(key(value.value)!==key(f.current)?' wr-different':''));const [source,...rowRef]=value.source.split(' · ');el(box,'small',source);el(box,'strong',value.value);if(rowRef.length)el(box,'small',rowRef.join(' · '));}}
     const research=inventoryResearch(c);
     if(research.identifiers){const ids=el(card,'div','','wr-identifiers');ids.setAttribute('aria-label','Device identifiers');for(const item of research.identifiers.split(' · ')){const field=el(ids,'div'),match=item.match(/^(Asset|Serial|IMEI|Phone) (.+)$/);if(match){el(field,'small',match[1]);el(field,'b',match[2]);}else el(field,'b',item);}}
