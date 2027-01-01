@@ -1,0 +1,235 @@
+// Read-only comparison of carrier reports and the current authenticated asset inventory.
+// Never persist raw carrier files or modify assets/lines from this module.
+const txt=v=>String(v??'').trim();
+const fold=v=>txt(v).toLowerCase();
+const key=v=>fold(v).replace(/[^a-z0-9]/g,'');
+const known=v=>!!txt(v)&&! /^(?:—|-|n\/?a|none|unknown|null|not recorded)$/i.test(txt(v));
+export const phone=v=>{const s=txt(v).replace(/[^0-9]/g,'');return s.length===10?s:s.length===11&&s[0]==='1'?s.slice(1):''};
+const num=v=>v==null||txt(v)===''?null:typeof v==='number'&&Number.isFinite(v)?v:/^-?\d+(?:\.\d+)?$/.test(txt(v).replace(/[$,]/g,''))?Number(txt(v).replace(/[$,]/g,'')):null;
+const date=v=>{if(v instanceof Date&&Number.isFinite(+v))return v.toISOString().slice(0,10);if(typeof v==='number'&&v>30000&&v<80000)return new Date(Date.UTC(1899,11,30)+Math.round(v)*864e5).toISOString().slice(0,10);if(/^\d{4}-\d{2}-\d{2}/.test(txt(v)))return txt(v).slice(0,10);return ''};
+const money=v=>v==null?'Not available':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(v);
+const label=v=>known(v)?txt(v):'Not recorded';
+const findHeader=(rows,required)=>rows.findIndex(r=>required.every(h=>r.map(fold).includes(h)));
+const index=r=>new Map(r.map((v,i)=>[fold(v),i]).filter(([v])=>v));
+const requireHeaders=(h,fields)=>{if(fields.some(f=>!h.has(f)))throw Error('Report format not recognized: required columns are missing. Request the standard export.');};
+const sumKnown=(values)=>values.every(v=>v!=null)?values.reduce((a,b)=>a+b,0):null;
+const rounded=n=>Math.round(n*100)/100;
+const idMatch=(a,b)=>known(a)&&known(b)&&key(a)===key(b);
+const bucket=(items,fn)=>{const m=new Map();for(const x of items){const k=fn(x);if(k)m.set(k,[...(m.get(k)||[]),x]);}return m;};
+
+export function readStewardship(sheets){
+  const data=sheets.find(([name])=>fold(name)==='data')?.[1];
+  if(!data)throw Error('Stewardship workbook needs its Data sheet.');
+  const hi=findHeader(data,['_month','_subs_actv','_rev_voice','_rev_data']);
+  if(hi<0)throw Error('Stewardship Data sheet has no recognized monthly header.');
+  const h=index(data[hi]); requireHeaders(h,['_month','_subs_actv','_rev_voice','_rev_data','_rev_other','_mou','_kb_total','_msg_total']);
+  const field=(r,k)=>r[h.get(k)];
+  const monthly=new Map(),seen=new Set(),warnings=[];
+  for(const r of data.slice(hi+1)){
+    const period=date(field(r,'_month')).slice(0,7);if(!period){if(r.some(known))warnings.push('A stewardship row has no recognized reporting period.');continue;}
+    const account=[field(r,'_fan_id'),field(r,'_l2_id'),field(r,'l3_id'),field(r,'_type')].map(txt).join('|');
+    const identity=period+'|'+account;if(seen.has(identity))throw Error('Stewardship has duplicate account/month rows. Ask for a corrected report before using totals.');seen.add(identity);
+    const record={active:num(field(r,'_subs_actv')),start:num(field(r,'_bop_subs')),suspended:num(field(r,'_subs_susp')),spend:sumKnown(['_rev_voice','_rev_data','_rev_other'].map(k=>num(field(r,k)))),minutes:num(field(r,'_mou')),data:num(field(r,'_kb_total')),texts:num(field(r,'_msg_total'))};
+    if(!monthly.has(period))monthly.set(period,[]);monthly.get(period).push(record);
+  }
+  const periods=[...monthly].sort(([a],[b])=>a.localeCompare(b)).map(([period,rows])=>{
+    const aggregate={period};for(const k of Object.keys(rows[0]))aggregate[k]=sumKnown(rows.map(r=>r[k]));
+    aggregate.complete=aggregate.spend!==null&&aggregate.minutes!==null&&aggregate.data!==null&&aggregate.texts!==null&&!(aggregate.active>0&&aggregate.spend===0&&aggregate.minutes===0&&aggregate.data===0&&aggregate.texts===0);
+    return aggregate;
+  });
+  if(!periods.length||periods.at(-1).active==null)throw Error('Stewardship has no usable monthly subscriber totals.');
+  return {periods,latest:periods.at(-1),lastComplete:periods.filter(p=>p.complete).at(-1)||null,warnings:[...new Set(warnings)]};
+}
+
+export function readBilling(sheets){
+  const found=sheets.map(([name,rows])=>({name,rows,hi:findHeader(rows,['cell number','device in use model','last bill total'])})).filter(x=>x.hi>=0);
+  if(found.length!==1)throw Error('Choose the standard Billing and Usage workbook with one recognized line-detail sheet.');
+  const {rows,hi}=found[0], h=index(rows[hi]);requireHeaders(h,['cell number','user def1','user def2','device in use model','device in use sn','device in use imei 1','last bill total','last bill service price','last bill cycle date','3mo avg data gbs','3mo avg voice mins','3mo avg sms counts']);
+  const samples=rows.slice(hi+1).filter(r=>phone(r[h.get('cell number')]));
+  if(!samples.length)throw Error('Billing report has no valid wireless numbers.');
+  const cycle=h.get('last bill cycle date'), type=h.get('device ordered make');
+  const shifted=type!=null&&samples.every(r=>/^(smartphone|tablet|laptop|aircard\/mifi|other data only|feature phone)$/i.test(txt(r[type]))&&!!date(r[cycle+1])&&!date(r[cycle]));
+  const aligned=samples.every(r=>!!date(r[cycle]));
+  if(!shifted&&!aligned)throw Error('Billing column alignment or bill dates are ambiguous; request a corrected export.');
+  const at=(r,k)=>h.has(k)?r[h.get(k)+(shifted&&h.get(k)>=type?1:0)]:undefined;
+  const lines=[],bad=[];
+  for(const [i,r] of rows.slice(hi+1).entries()){
+    if(!r.some(known))continue;
+    const number=phone(at(r,'cell number')); if(!number){bad.push(hi+i+2);continue;}
+    const model=txt(at(r,'device in use model')), imeis=['device in use imei 1','device in use imei 2'].map(k=>txt(at(r,k))).filter(v=>/^\d{15}$/.test(v));
+    if(!model||!imeis.length)throw Error('Billing hardware columns are not reliably aligned at row '+(hi+i+2)+'.');
+    const usage=['3mo avg data gbs','3mo avg voice mins','3mo avg sms counts'].map(k=>num(at(r,k)));
+    const service=num(at(r,'last bill service price')), bill=num(at(r,'last bill total'));
+    if(service==null||bill==null)throw Error('Billing charge columns are missing or invalid at row '+(hi+i+2)+'.');
+    lines.push({number,person:txt(at(r,'user def1')),location:txt(at(r,'user def2')),model,serial:txt(at(r,'device in use sn')),imeis,usage,service,bill,other:num(at(r,'last bill other charges')),installment:num(at(r,'last bill installment')),balance:num(at(r,'inslm blnce amt')),cycle:date(at(r,'last bill cycle date')),row:hi+i+2});
+  }
+  if(bad.length)throw Error('Billing detail has '+bad.length+' nonempty rows without a valid line number. Check rows '+bad.slice(0,10).join(', ')+'.');
+  const dates=[...new Set(lines.map(x=>x.cycle))].sort();
+  return {lines,shifted,dates,warnings:shifted?['The carrier export has shifted hardware/billing headings. Recognized the one-column-shift layout from device types and bill dates; review column mapping with the carrier. Three-month metric labels remain provisional.']:[]};
+}
+
+// Normalize known equivalent product labels; never conflate actual generation changes.
+export function modelKey(value){
+  const raw=fold(value); const code=raw.match(/\b(a\d{4}|sm-x\d+[a-z0-9]*)\b/)?.[1];
+  const aliases={'a2153':'ipadair3rdgeneration','a2428':'ipad8thgeneration'};
+  if(code&&aliases[code])return aliases[code];
+  if(/ipad air.*3rd generation/.test(raw))return 'ipadair3rdgeneration';
+  if(/ipad.*8th generation/.test(raw))return 'ipad8thgeneration';
+  if(/iphone\s+18\s+pro(?!\s+max)/.test(raw))return 'iphone18pro';
+  return code||key(raw);
+}
+function nameSimilar(a,b){const words=v=>fold(v).match(/[a-z0-9]+/g)||[];const x=words(a),y=words(b);if(key(a)===key(b))return true;if(!x.length||!y.length)return false;return x[0]===y[0]&&x.at(-1)===y.at(-1);}
+const isCarrierAsset=r=>r.sources?.some(s=>fold(s.sheet)==='at&t list');
+const reserved=r=>/inventory|unassigned|open device|lost|retir|needs to be wiped|stock/i.test([r?.person,r?.status].join(' '));
+const assetLabel=r=>[r.person,r.model,r.location,r.tag&&'Asset '+r.tag].filter(known).join(' · ');
+export function compareWireless({assets,stewardship,billing}){
+  // Include all assets carrying a wireless number, even if the source is not AT&T List;
+  // isolate carrier-linked no-number stock from ordinary Wi-Fi/noncellular assets.
+  const linked=assets.filter(r=>isCarrierAsset(r)||phone(r.phone)),p=bucket(linked,r=>phone(r.phone));
+  const cases=[], add=(id,type,priority,ours,theirs,why,action,extras={})=>cases.push({id,type,priority,ours:label(ours),theirs:label(theirs),why,action,...extras});
+  const latest=stewardship?.latest;
+  if(latest&&!latest.complete)add('stewardship-incomplete','Report completeness','Review','Current portal inventory',latest.period+' · missing or incomplete spend/usage','The latest reporting period contains incomplete spend or usage.','Request the completed period; do not interpret missing data as zero.');
+  if(latest&&p.size!==latest.active)add('stewardship-portal-count','Subscriber count','Review',p.size+' unique populated wireless numbers',latest.active+' active subscribers · '+latest.period,'Different snapshot dates and subscriber definitions may explain this.','Confirm period, account scope and live subscriber status.');
+  for(const [i,w] of (stewardship?.warnings||[]).entries())add('stewardship-warning-'+i,'Report completeness','Review','Not applicable',w,'A source row could not be read.','Confirm the report.');
+  const summary={assets:linked.length,portalNumbers:p.size,carrierNumbers:null,matched:null,carrierOnly:null,portalOnly:null,noNumber:linked.filter(r=>!phone(r.phone)).length,lowUsage:0,lowService:0,modelCounts:[]};
+  if(!billing)return {summary,cases};
+  const c=bucket(billing.lines,x=>x.number), matched=[...c.keys()].filter(k=>p.has(k));
+  Object.assign(summary,{carrierNumbers:c.size,matched:matched.length,carrierOnly:[...c.keys()].filter(k=>!p.has(k)).length,portalOnly:[...p.keys()].filter(k=>!c.has(k)).length});
+  if(latest&&latest.active!==c.size)add('report-count','Report scope','Review',c.size+' distinct Billing and Usage numbers',latest.active+' Stewardship active subscribers','Reports disagree in count, but their scope and snapshot timing may differ.','Ask the carrier to confirm which lines and dates each report covers.');
+  if(latest&&billing.dates.some(d=>d.slice(0,7)!==latest.period))add('report-date','Report timing','Review',latest.period,billing.dates.join(', '),'Billing and stewardship periods differ.','Confirm comparable reporting periods.');
+  for(const [i,w] of billing.warnings.entries())add('billing-warning-'+i,'Report layout','Review','Standard export expected',w,'The report contains an identified layout issue.','Confirm mapping before relying on usage-unit interpretation.');
+  for(const [k,rows] of p)if(rows.length>1)add('portal-duplicate-'+k,'Duplicate number','Priority',rows.map(assetLabel).join(' / '),c.has(k)?c.get(k).length+' report row(s)':'Not in report','Multiple inventory records share a number.','Verify physical assets and line mapping.',{number:k});
+  for(const [k,rows] of c)if(rows.length>1)add('carrier-duplicate-'+k,'Duplicate number','Priority',p.has(k)?p.get(k).map(assetLabel).join(' / '):'Not in inventory',rows.map(r=>r.person+' · '+r.model).join(' / '),'Multiple carrier rows share a number.','Confirm duplicates before totaling charges.',{number:k});
+  for(const [k,rows] of c)if(!p.has(k))add('carrier-only-'+k,'Carrier only','Priority','No number match',rows.map(r=>r.person+' · '+r.model).join(' / '),'A billed number is not recorded in the current inventory. This does not prove equipment is missing.','Check live line, hardware identity, scope and assignments.',{number:k,bill:rows.length===1?rows[0].bill:null});
+  for(const [k,rows] of p)if(!c.has(k))add('portal-only-'+k,'Triton only','Review',rows.map(assetLabel).join(' / '),'No number match in billing report','May be reassigned, disconnected, on another account or added after the report.','Confirm live service status and reporting dates.',{number:k});
+  for(const [i,r] of linked.filter(r=>!phone(r.phone)).entries())add('no-number-'+(r.key||r.serial||r.imei||i),'No number','Review',assetLabel(r),'No number to compare','Carrier-linked equipment without a recorded number may be stock or disconnected.','Check whether a line is needed; preserve intentional stock.',{asset:r.tag});
+  for(const k of matched){
+    const ps=p.get(k),cs=c.get(k);if(ps.length!==1||cs.length!==1)continue;const a=ps[0],b=cs[0],ref={number:k,asset:a.tag,bill:b.bill,service:b.service,balance:b.balance};
+    const bothSerial=known(a.serial)&&known(b.serial),identicalSerial=bothSerial&&idMatch(a.serial,b.serial);
+    const pi=txt(a.imei),hasImei=/^\d{15}$/.test(pi)&&b.imeis.length>0;
+    if(known(a.model)&&known(b.model)&&modelKey(a.model)!==modelKey(b.model)){
+      const modem=/^(exm-g1a|em9190)$/i.test(b.model);
+      add('model-'+k,modem?'Modem vs device label':'Model difference',modem?'Review':'Priority',a.model,b.model,identicalSerial?'Serial agrees; model labels differ.':modem?'Carrier may identify a modem rather than the entire device.':'Model labels differ; equipment identity needs verification.','Verify device model/serial or confirm equivalent carrier modem label.',ref);
+    }
+    if(bothSerial&&!identicalSerial)add('serial-'+k,'Serial difference','Priority',a.serial,b.serial,'Both reports contain different serials.','Check physical device and assignment; do not overwrite automatically.',ref);
+    if(!bothSerial)add('serial-missing-'+k,'Identifier incomplete','Review',label(a.serial),label(b.serial),'One or both sources have no serial available.','Check IMEI or device serial if needed.',ref);
+    if(hasImei&&!b.imeis.includes(pi))add('imei-'+k,'IMEI difference','Priority',pi,b.imeis.join(' / '),'Portal IMEI differs from both reported carrier IMEIs.','Confirm device identity and recent SIM/eSIM swaps.',ref);
+    if(known(a.person)&&known(b.person)&&!nameSimilar(a.person,b.person))add('owner-'+k,'Assignment label','Review',assetLabel(a),b.person+' · '+b.location,'Names or assignments differ; abbreviations, shared devices and recent employee changes are possible.','Confirm owner or document shared/reserved device.',ref);
+    if(known(a.location)&&known(b.location)&&key(a.location)!==key(b.location))add('location-'+k,'Location label','Review',a.location,b.location,'Location labels differ; branch aliases may explain this.','Confirm branch or document alias.',ref);
+    if(reserved(a)||/lost|open device|inventory|warehouse|unassigned/i.test(b.person)){
+      if(b.bill>0)add('reserved-'+k,'Retained or lost device','Review',assetLabel(a),b.person+' · '+money(b.bill)+' last bill','A retained, shared, stock or lost device has reported charges.','Confirm intentional retention, recovery, loss, or installment obligations.',ref);
+    }
+  }
+  for(const [k,rows] of c){
+    if(rows.length!==1)continue;const b=rows[0],a=p.get(k)?.[0],ref={number:k,asset:a?.tag,bill:b.bill,service:b.service,balance:b.balance};
+    const u=b.usage, zero=u.every(v=>v===0),low=u.every(v=>v!=null)&& (billing.shifted?u[0]<=1&&u[1]<=.1&&u[2]<=1:u[0]<=.1&&u[1]<=1&&u[2]<=1);
+    if(low){summary.lowUsage++;summary.lowService+=Math.max(0,b.service);add('usage-'+k,zero?'No reported usage':'Very low reported usage',zero?'Priority':'Review',a?assetLabel(a):'No line match',b.person+' · '+u.join(' / ')+' · '+money(b.bill)+' last bill',zero?'All three reported three-month averages are zero.':billing.shifted?'Provisional low-use screen across raw metrics; units need carrier confirmation.':'Three-month usage is below the review thresholds (0.1 GB, 1 min, 1 SMS).','Check business need and current activity; retain if justified.',ref);}
+    if(u.some(v=>v==null))add('usage-missing-'+k,'Usage unavailable','Review',a?assetLabel(a):'No line match',b.person,'Usage was not fully reported. Missing values are not zero.','Request complete usage.',ref);
+    if(b.other!=null&&Math.abs(b.other)>=25)add('charge-'+k,'Additional charges','Priority',a?assetLabel(a):'No line match',money(b.other)+' other charges · '+money(b.bill)+' last bill','Reported additional charge meets the $25 review threshold; it may be legitimate.','Request itemization and verify business reason.',ref);
+  }
+  summary.lowService=rounded(summary.lowService);
+  const modelGroup=v=>{const raw=txt(v).replace(/\s*\(A\d{4}\)\s*$/i,'').trim();return /^iphone\b/i.test(raw)?raw:'';};
+  const counts=new Map(); const count=(group,side)=>{if(!group)return;const k=key(group),row=counts.get(k)||{model:group,portal:0,carrier:0};row[side]++;counts.set(k,row);};
+  linked.forEach(a=>count(modelGroup(a.model),'portal'));for(const rows of c.values())if(rows.length===1)count(modelGroup(rows[0].model),'carrier');
+  summary.modelCounts=[...counts.values()].sort((a,b)=>a.model.localeCompare(b.model,undefined,{numeric:true})).map(r=>({...r,delta:r.portal-r.carrier}));
+  cases.sort((a,b)=>(a.priority==='Priority'?0:1)-(b.priority==='Priority'?0:1));
+  return {summary,cases};
+}
+
+export const reviewStates=['Needs review','Explained difference','Internal verification needed','Carrier clarification needed','Confirmed discrepancy','Resolved'];
+const neutralStatus='Needs review';
+const safeCsv=v=>{let s=txt(v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+export function reviewCsv(result,decisions,meta={}){
+  const rows=[['Report period',meta.period||'','Bill cycle',meta.cycle||'','Inventory checked',meta.checked||''],['Triton linked records',result.summary.assets,'Portal numbers',result.summary.portalNumbers,'Carrier numbers',result.summary.carrierNumbers??'Not provided'],['Case','Priority','Line','Asset','Triton record','Carrier report','Observation','Suggested next step','Last billed total','Service charge','Installment balance','Disposition','Reviewer notes']];
+  if(result.summary.carrierNumbers!=null){const n=result.summary.carrierNumbers,lo=n+15,hi=Math.ceil(n*1.5)+25,actual=num(meta.assistedMinutes);rows.splice(2,0,['Manual estimate (minutes)',lo+'–'+hi,'Reviewer/assisted time (minutes)',actual??'Not recorded','Estimated net reclaimed (minutes)',actual==null?'Not calculated':Math.max(0,lo-actual)+'–'+Math.max(0,hi-actual)]);}
+  for(const c of result.cases){const d=decisions.get(c.id)||{};rows.push([c.type,c.priority,c.number||'',c.asset||'',c.ours,c.theirs,c.why,c.action,c.bill??'',c.service??'',c.balance??'',d.status||neutralStatus,d.note||'']);}
+  return rows.map(r=>r.map(safeCsv).join(',')).join('\r\n');
+}
+export function clarificationDraft(result,decisions,meta={}){
+  const selected=result.cases.filter(c=>decisions.get(c.id)?.status==='Carrier clarification needed');
+  const lines=['Hi [Name],','','Thank you for sending the reports and for your help. We are reconciling our internal inventory with the carrier reporting so both records stay accurate. Could we review the following items together? They are questions, not conclusions about which source is correct. Snapshot dates, device naming and recent changes may explain the differences.','','Reporting period: '+(meta.period||'Not recorded')+'; billing cycle: '+(meta.cycle||'Not recorded'),''];
+  for(const c of selected){lines.push(c.type+(c.number?' — line ending '+c.number.slice(-4):''),'Our record: '+c.ours,'Carrier report: '+c.theirs,'Question: '+c.action,'');}
+  lines.push('We appreciate your help confirming the details. Once we understand the differences, we can make any updates needed on our side. Thank you!');
+  return lines.join('\n');
+}
+export function makeWirelessState(){return {assistedMinutes:'',stewardship:null,billing:null,stewardName:'',billName:'',result:null,decisions:new Map(),meta:null,busy:false,error:'',filter:'All',query:''};}
+const css=`
+.wireless-review{border:1px solid #b7cee5;border-radius:12px;background:#f7fbff!important;padding:16px;display:grid;gap:12px;min-width:0}
+.wireless-review .wr-controls,.wireless-review .wr-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px}
+.wireless-review .wr-box{background:white;border:1px solid #cbd9e7;border-radius:9px;padding:12px;display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
+.wireless-review .wr-box strong{font-size:24px;color:#163f6c!important}
+.wireless-review label{font-weight:700;display:grid;gap:5px;min-width:0}
+.wireless-review input,.wireless-review select,.wireless-review textarea{font:inherit;box-sizing:border-box;width:100%;min-width:0;color:#172e49!important;background:white!important;border:1px solid #b5c9dd!important;border-radius:6px;padding:8px}
+.wireless-review .wr-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wireless-review .wr-case{display:grid;gap:8px;border:1px solid #cad9e7;border-radius:10px;padding:12px;background:white;overflow-wrap:anywhere}
+.wireless-review .wr-case-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.wireless-review .wr-priority{padding:4px 8px;border-radius:6px;background:#fff0d6;color:#755019!important;font-weight:700}
+.wireless-review .wr-side{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.wireless-review .wr-value{padding:8px;background:#eff5fb;border-radius:7px;display:grid;gap:4px;min-width:0}
+.wireless-review .wr-case-list{display:grid;gap:10px;max-height:72vh;overflow:auto;padding:3px}
+.wireless-review .wr-table{width:100%;border-collapse:collapse;font-size:14px}.wireless-review .wr-table th,.wireless-review .wr-table td{padding:7px;border-bottom:1px solid #d5e1ee;text-align:right;color:#172e49!important}.wireless-review .wr-table th:first-child,.wireless-review .wr-table td:first-child{text-align:left}.wireless-review .wr-note{color:#516a80!important;font-size:13px}
+@media(max-width:640px){.wireless-review{padding:10px}.wireless-review .wr-side{grid-template-columns:1fr}.wireless-review .wr-case-list{max-height:none}}
+`;
+export function mountWirelessReview(parent,{state,assets,signal,readSheets,inventoryNote=''}){
+  const el=(p,t,v='',cls='')=>{const e=document.createElement(t);e.textContent=v;if(cls)e.className=cls;p.append(e);return e;};
+  const section=el(parent,'section','','wireless-review');section.setAttribute('aria-label','Wireless stewardship reconciliation');el(section,'style',css);
+  el(section,'h3','Wireless stewardship and billing');
+  el(section,'p','Compare our inventory with the carrier reports. Identify differences without assigning fault; confirm the facts before contacting anyone or changing records.');
+  el(section,'p','Select the original Stewardship workbook and, for line-level comparisons, its companion Billing and Usage workbook. Files are read in this browser session; no raw report is saved to GitHub, sent, or uploaded to a server. Download the review draft before leaving.','wr-note');
+  if(inventoryNote)el(section,'small',inventoryNote,'wr-note');
+  const fileControls=el(section,'div','','wr-controls'), actions=el(section,'div','','wr-actions'), status=el(section,'p');status.setAttribute('role','status');
+  const output=el(section,'div');output.style.display='grid';output.style.gap='12px';
+  function fileInput(kind,titleText){const label=el(fileControls,'label',titleText),input=el(label,'input');input.type='file';input.accept='.xlsx';input.disabled=state.busy;
+    const info=el(label,'small',state[kind==='stewardship'?'stewardName':'billName']||'No report selected');
+    input.onchange=async()=>{const file=input.files?.[0];if(!file)return;if(state.decisions.size&&!confirm('Selecting a new report clears the current draft decisions. Download the review first if needed. Continue?')){input.value='';return;}const name=kind==='stewardship'?'stewardName':'billName';state[kind]=null;state[name]='';state.result=null;state.assistedMinutes='';state.decisions.clear();state.error='';state.busy=true;state.refresh?.();try{if(!/\.xlsx$/i.test(file.name)||file.size>25*1024*1024)throw Error('Choose an .xlsx report up to 25 MB.');const sheets=await readSheets(file,signal);signal.throwIfAborted();state[kind]=kind==='stewardship'?readStewardship(sheets):readBilling(sheets);state[name]=file.name;info.textContent=file.name;}catch(e){if(!signal.aborted)state.error=e.message||'Could not read report.';}finally{state.busy=false;if(!signal.aborted)state.refresh?.();}};
+    return input;
+  }
+  const ste=fileInput('stewardship','1. AT&T Stewardship Report (.xlsx)'),bil=fileInput('billing','2. Billing and Usage Report (.xlsx, optional)');
+  const run=el(actions,'button','Compare with current inventory');run.type='button';
+  const clear=el(actions,'button','Clear report session');clear.type='button';
+  const download=el(actions,'button','Download review draft (.csv)');download.type='button';
+  const clarification=el(actions,'button','Download carrier clarification draft (.txt)');clarification.type='button';
+  run.onclick=()=>{if(state.decisions.size&&!confirm('Re-running compares the latest inventory and clears current draft decisions. Continue?'))return;state.error='';state.decisions.clear();state.assistedMinutes='';state.meta={period:state.stewardship?.latest.period||'',cycle:state.billing?.dates.join(', ')||'',checked:new Date().toISOString()};state.result=compareWireless({assets,stewardship:state.stewardship,billing:state.billing});state.filter='All';state.query='';refresh();};
+  clear.onclick=()=>{if(state.result&&state.decisions.size&&!confirm('Clear this session and all draft review notes? Download them first if needed.'))return;Object.assign(state,makeWirelessState());ste.value=bil.value='';refresh();};
+  const saveFile=(content,type,name)=>{const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  download.onclick=()=>{if(!state.result)return;saveFile('\uFEFF'+reviewCsv(state.result,state.decisions,{...state.meta,assistedMinutes:state.assistedMinutes}),'text/csv;charset=utf-8','Triton-wireless-delta-'+(state.meta.period||'review')+'.csv');};
+  const updateClarification=()=>{clarification.disabled=!state.result||!state.result.cases.some(c=>state.decisions.get(c.id)?.status==='Carrier clarification needed');};
+  clarification.onclick=()=>{if(!state.result)return;saveFile(clarificationDraft(state.result,state.decisions,state.meta),'text/plain;charset=utf-8','Triton-carrier-clarification-draft.txt');};
+  function refresh(){
+    ste.disabled=bil.disabled=clear.disabled=state.busy;run.disabled=state.busy||!state.stewardship;download.disabled=!state.result||state.busy;updateClarification();
+    fileControls.querySelectorAll('small')[0].textContent=state.stewardName||'No report selected';
+    fileControls.querySelectorAll('small')[1].textContent=state.billName||'No report selected';
+    status.textContent=state.busy?'Reading workbook…':state.error?state.error:state.result?'Comparison ready. Review differences; no changes made.':state.stewardship?'Report loaded. Compare when ready.':'Select the Stewardship report to begin.';
+    output.replaceChildren();if(!state.result)return;
+    el(output,'p','Inventory compared: '+new Date(state.meta.checked).toLocaleString()+' · Review draft remains in this session only.','wr-note');
+    const s=state.result.summary, st=state.stewardship, grid=el(output,'div','','wr-summary');
+    const metric=(name,value,detail='')=>{const b=el(grid,'div','','wr-box');el(b,'span',name);el(b,'strong',String(value));if(detail)el(b,'small',detail)};
+    metric('Triton carrier-linked assets',s.assets,'Includes assets with a number and carrier-linked stock');metric('Triton populated numbers',s.portalNumbers);metric('Stewardship active subscribers',st.latest.active,st.latest.period);
+    metric('Billing report distinct lines',s.carrierNumbers??'Not uploaded',state.billing?.dates.join(', ')||'Required for line deltas');
+    metric('Matched numbers',s.matched??'Not available');metric('Review findings',state.result.cases.length,'Multiple findings may relate to a single line');
+    if(state.billing){metric('Carrier-only numbers',s.carrierOnly);metric('Triton-only numbers',s.portalOnly);metric('Carrier-linked assets without number',s.noNumber);metric('Low-use line candidates',s.lowUsage);metric('Low-use service charges to review',money(s.lowService),'Not confirmed savings');}
+    if(st.lastComplete)el(output,'p','Last complete stewardship period: '+st.lastComplete.period+' · '+money(st.lastComplete.spend)+' service spend (excludes equipment and taxes).');
+    if(!st.latest.complete)el(output,'p','Latest period is incomplete. Missing spend/usage is not zero.','wr-priority');
+    if(!state.billing)el(output,'p','Stewardship is account-level only. Upload the Billing and Usage report to compare individual numbers, devices, assignments, usage and charges.','wr-note');
+    if(s.modelCounts.length){const table=el(output,'table','','wr-table');table.setAttribute('aria-label','iPhone model count comparison');const header=el(table,'tr');for(const label of ['iPhone model','Triton','Carrier','Delta'])el(header,'th',label);for(const r of s.modelCounts){const tr=el(table,'tr');for(const value of [r.model,r.portal,r.carrier,r.delta>0?'+'+r.delta:r.delta])el(tr,'td',String(value));}}
+    if(state.billing){const box=el(output,'div','','wr-box'),n=s.carrierNumbers,lo=n+15,hi=Math.ceil(n*1.5)+25;el(box,'strong','Automation time estimate');el(box,'p','Manual line-by-line comparison: '+lo+'–'+hi+' minutes (1–1.5 minutes per line plus 15–25 minutes for exceptions).','wr-note');const l=el(box,'label','Actual assisted review time in minutes (optional)'),t=el(l,'input');t.type='number';t.min='0';t.step='1';t.value=state.assistedMinutes;const result=el(box,'small');const update=()=>{const v=num(t.value);state.assistedMinutes=v!=null&&v>=0?t.value:'';result.textContent=state.assistedMinutes===''?'Enter your total assisted review time to estimate the net time reclaimed.':Math.max(0,lo-v)+'–'+Math.max(0,hi-v)+' estimated minutes reclaimed. Not a measured manual baseline.';};t.oninput=update;update();}
+    const filterRow=el(output,'div','','wr-controls');const fl=el(filterRow,'label','Filter findings'),filter=el(fl,'select');
+    for(const name of ['All','Priority','Needs review',...new Set(state.result.cases.map(c=>c.type))])filter.append(new Option(name,name));filter.value=state.filter;
+    const ql=el(filterRow,'label','Find line, person or model'),query=el(ql,'input');query.type='search';query.value=state.query;
+    const progress=el(output,'p'),list=el(output,'div','','wr-case-list');
+    function renderCases(){list.replaceChildren();const all=state.result.cases,reviewed=all.filter(c=>(state.decisions.get(c.id)?.status||neutralStatus)!==neutralStatus).length;
+      const shown=all.filter(c=>(state.filter==='All'||state.filter==='Priority'&&c.priority==='Priority'||state.filter==='Needs review'&&(state.decisions.get(c.id)?.status||neutralStatus)===neutralStatus||state.filter===c.type)&&(!state.query||fold([c.number,c.ours,c.theirs,c.type].join(' ')).includes(fold(state.query))));
+      progress.textContent=reviewed+' of '+all.length+' findings have a disposition · '+shown.length+' shown';
+      for(const c of shown){const card=el(list,'article','','wr-case'),head=el(card,'div','','wr-case-title');el(head,'strong',c.type+(c.number?' · '+c.number:''));el(head,'span',c.priority,'wr-priority');
+        const side=el(card,'div','','wr-side');for(const [name,value] of [['Triton inventory',c.ours],['Carrier report',c.theirs]]){const b=el(side,'div','','wr-value');el(b,'small',name);el(b,'strong',value);}
+        el(card,'p',c.why);el(card,'p','Next step: '+c.action,'wr-note');
+        if(c.bill!=null)el(card,'small','Last bill '+money(c.bill)+(c.service!=null?' · Service '+money(c.service):'')+(c.balance!=null?' · Installment balance '+money(c.balance):''));
+        const d=state.decisions.get(c.id)||{status:neutralStatus,note:''};const label=el(card,'label','Review disposition'),sel=el(label,'select');for(const name of reviewStates)sel.append(new Option(name,name));sel.value=d.status;
+        const nl=el(card,'label','Evidence / explanation / next step'), note=el(nl,'textarea');note.rows=2;note.value=d.note;note.placeholder='What did we verify? Is clarification needed?';
+        const save=()=>{if(['Confirmed discrepancy','Resolved'].includes(sel.value)&&!note.value.trim()){sel.setCustomValidity('Record your evidence or explanation before confirming or resolving.');sel.reportValidity();sel.value=state.decisions.get(c.id)?.status||neutralStatus;sel.setCustomValidity('');return;}state.decisions.set(c.id,{status:sel.value,note:note.value});updateClarification();const n=all.filter(c=>(state.decisions.get(c.id)?.status||neutralStatus)!==neutralStatus).length;progress.textContent=n+' of '+all.length+' findings have a disposition · '+shown.length+' shown';};sel.onchange=save;note.oninput=save;
+      }
+    }
+    filter.onchange=()=>{state.filter=filter.value;renderCases()};query.oninput=()=>{state.query=query.value;renderCases()};renderCases();
+  }
+  state.refresh=refresh;refresh();
+}
