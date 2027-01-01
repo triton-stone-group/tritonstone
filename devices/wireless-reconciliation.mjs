@@ -317,7 +317,49 @@ const css=`
 .wireless-review .wr-value{padding:8px;background:#eff5fb;border-radius:7px;display:grid;gap:4px;min-width:0}
 .wireless-review .wr-case-list{display:grid;gap:10px;max-height:72vh;overflow:auto;padding:3px}
 .wireless-review .wr-table{width:100%;border-collapse:collapse;font-size:14px}.wireless-review .wr-table th,.wireless-review .wr-table td{padding:7px;border-bottom:1px solid #d5e1ee;text-align:right;color:#172e49!important}.wireless-review .wr-table th:first-child,.wireless-review .wr-table td:first-child{text-align:left}.wireless-review .wr-note{color:#516a80!important;font-size:13px}
-@media(max-width:640px){.wireless-review{padding:10px}.wireless-review .wr-side{grid-template-columns:1fr}.wireless-review .wr-case-list{max-height:none}}
+
+/* Standalone light work surface, independent of the dark asset dashboard. */
+.fleet .delta-panel .wireless-review,.wireless-review{color:#172e49!important; background:#f7f9fc!important; color-scheme:light; padding:12px;gap:10px;min-width:0}
+.fleet .delta-panel .wireless-review :is(h3,h4,b,strong,label,summary),.wireless-review :is(h3,h4,b,strong,label,summary){color:#172e49!important;line-height:1.35}
+.fleet .delta-panel .wireless-review :is(p,small,span,li),.wireless-review :is(p,small,span,li){color:#405970!important;margin:0;opacity:1}
+.fleet .delta-panel .wireless-review h3,.wireless-review h3{font-size:19px;margin:0}
+.fleet .delta-panel .wireless-review h4,.wireless-review h4{font-size:15px;margin:0}
+.fleet .delta-panel .wireless-review .wr-case,.wireless-review .wr-case{background:#fff!important;border:1px solid #cbd9e7!important;color:#172e49!important;box-shadow:none;padding:16px;gap:12px;min-width:0}
+.fleet .delta-panel .wireless-review .wr-value,.wireless-review .wr-value{background:#f0f5fa!important;border:1px solid #d8e3ed;padding:10px;gap:5px}
+.fleet .delta-panel .wireless-review .wr-value strong,.wireless-review .wr-value strong{font-size:clamp(17px,2vw,23px);letter-spacing:0;line-height:1.25;overflow-wrap:anywhere;display:block}
+.fleet .delta-panel .wireless-review .wr-value.wr-different{border-color:#c38a48;background:#fff6e9!important}
+.fleet .delta-panel .wireless-review .wr-value.wr-different strong{color:#80400c!important}
+.fleet .delta-panel .wireless-review .wr-value.wr-current{background:#edf4fb!important;border-color:#9cbad7}
+.wireless-review .wr-source-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px}
+.wireless-review .wr-field{display:grid;gap:7px;min-width:0}
+.wireless-review .wr-case-head{display:flex;justify-content:space-between;align-items:start;gap:10px;flex-wrap:wrap}
+.wireless-review .wr-case-head>div{min-width:0;display:grid;gap:3px}
+.wireless-review .wr-count{font-weight:700;font-size:13px}
+.wireless-review .wr-case-body{display:grid;gap:10px;min-width:0}
+.wireless-review .wr-identifiers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:6px 12px;padding:10px;border:1px solid #d8e3ed;border-radius:8px}
+.wireless-review .wr-identifiers>div{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.wireless-review .wr-identifiers b{font-size:14px;font-variant-numeric:tabular-nums}
+.wireless-review .wr-tools{background:#fff!important;border:1px solid #d8e3ed;border-radius:8px;padding:8px 10px;min-width:0}
+.wireless-review .wr-tools>summary,.wireless-review .wr-research>summary{cursor:pointer;padding:3px 0;font-size:14px;font-weight:700}
+.wireless-review .wr-tools[open]>summary,.wireless-review .wr-research[open]>summary{margin-bottom:10px}
+.wireless-review .wr-tools-inner{display:grid;gap:10px;min-width:0}
+.fleet .delta-panel .wireless-review button,.wireless-review button{font:650 14px/1.35 system-ui;background:#fff!important;color:#17436c!important;border:1px solid #a9bfd4!important;box-shadow:none;min-height:40px;padding:9px 12px;white-space:normal;transform:none}
+.fleet .delta-panel .wireless-review button[aria-pressed=true],.wireless-review button[aria-pressed=true]{background:#dcecff!important;color:#113b66!important;border:2px solid #2867a1!important;outline:none}
+.fleet .delta-panel .wireless-review button.wr-primary,.wireless-review button.wr-primary{background:#174e82!important;color:#fff!important;border-color:#174e82!important}
+.fleet .delta-panel .wireless-review button:focus-visible,.wireless-review button:focus-visible{outline:3px solid #2874ba!important;outline-offset:2px;transform:none}
+.fleet .delta-panel .wireless-review button:disabled,.wireless-review button:disabled{opacity:.56!important;cursor:not-allowed}
+.fleet .delta-panel .wireless-review .wr-priority,.wireless-review .wr-priority{background:#fff0d6!important;color:#755019!important}
+.wireless-review .wr-case-list{max-height:none;overflow:visible;padding:0}
+.wireless-review .wr-actions{gap:7px;min-width:0}
+.wireless-review .wr-actions>label{flex:1 1 180px}
+.wireless-review .wr-actions>button{flex:0 1 auto}
+.wireless-review .wr-footer{border-top:1px solid #d8e3ed;padding-top:10px;justify-content:space-between}
+.wireless-review .wr-footer>div{display:flex;flex-wrap:wrap;gap:7px}
+.wireless-review .wr-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+.wireless-review .wr-note{font-size:13px}
+.wireless-review :is(input,select,textarea){font-size:16px;max-width:100%}
+@media(max-width:640px){.fleet .delta-panel .wireless-review,.wireless-review{padding:8px}.fleet .delta-panel .wireless-review .wr-case,.wireless-review .wr-case{padding:12px}.wireless-review .wr-side{grid-template-columns:1fr 1fr}.wireless-review .wr-source-grid{grid-template-columns:1fr}.wireless-review .wr-value{padding:8px}.wireless-review .wr-footer>div{width:100%}.wireless-review .wr-footer>div>button{flex:1 1 125px}.wireless-review .wr-actions>button{min-height:44px}.wireless-review .wr-options button{min-height:44px}}
+
 `;
 export function mountWirelessReview(parent,{state,assets,signal,readSheets,inventoryNote='',reviewStore=null,actor='',reportStore=null,onArchiveReady=()=>{}}){
   const el=(p,t,v='',cls='')=>{const e=document.createElement(t);e.textContent=v;if(cls)e.className=cls;p.append(e);return e;};
@@ -326,7 +368,8 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
   el(section,'p','Compare our inventory with the carrier reports. Identify differences without assigning fault; confirm the facts before contacting anyone or changing records.');
   el(section,'p','Saved reports open automatically from the private shared Asset Management folder. Upload a new validated workbook only when a new report arrives; it is archived automatically. Select a category, choose a decision and save your progress.','wr-note');
   if(inventoryNote)el(section,'small',inventoryNote,'wr-note');
-  const fileControls=el(section,'div','','wr-controls'), actions=el(section,'div','','wr-actions'), status=el(section,'p');status.setAttribute('role','status');
+  const tools=el(section,'details','','wr-tools');el(tools,'summary','Reports, downloads & review files');tools.open=!reportStore&&!state.result;
+  const toolsInner=el(tools,'div','','wr-tools-inner'),fileControls=el(toolsInner,'div','','wr-controls'), actions=el(toolsInner,'div','','wr-actions'), status=el(section,'p','','wr-note');status.setAttribute('role','status');
   const output=el(section,'div');output.style.display='grid';output.style.gap='12px';
   function fileInput(kind,titleText){const label=el(fileControls,'label',titleText),input=el(label,'input');input.type='file';input.accept='.xlsx';input.disabled=state.busy;
     const info=el(label,'small',state[kind==='stewardship'?'stewardName':'billName']||'No report selected');
@@ -395,9 +438,9 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
     fileControls.querySelectorAll('small')[1].textContent=state.billName||'No report selected';
     status.textContent=state.busy?'Opening or saving shared reports and comparing inventory…':state.error?state.error:state.result?(state.billing?'Saved reports loaded. Start reviewing the findings below; no inventory changes made.':'Stewardship comparison complete. Add the Billing and Usage report for individual line deltas.'):'Select the Stewardship report to begin the automatic comparison.';
     output.replaceChildren();if(!state.result)return;
-    el(output,'p','Inventory compared: '+new Date(state.meta.checked).toLocaleString()+(state.restored?' · Saved comparison snapshot; re-upload both original reports to start a fresh comparison.':' · Active report comparison, not a confirmed inventory discrepancy.'),'wr-note');
-    const s=state.result.summary, st=state.stewardship, grid=el(output,'div','','wr-summary');
-    const jump=el(output,'button','Go to delta review');jump.type='button';
+    const overview=el(output,'details','','wr-tools');el(overview,'summary','Report totals & analysis');const overviewBody=el(overview,'div','','wr-tools-inner');
+    el(overviewBody,'p','Inventory compared: '+new Date(state.meta.checked).toLocaleString()+(state.restored?' · Saved comparison snapshot; re-upload both original reports to start a fresh comparison.':' · Active report comparison, not a confirmed inventory discrepancy.'),'wr-note');
+    const s=state.result.summary, st=state.stewardship, grid=el(overviewBody,'div','','wr-summary');
     const metric=(name,value,detail='')=>{const b=el(grid,'div','','wr-box');el(b,'span',name);el(b,'strong',String(value));if(detail)el(b,'small',detail)};
     metric('Triton carrier-linked assets',s.assets,'Includes assets with a number and carrier-linked stock');metric('Triton populated numbers',s.portalNumbers);metric('Stewardship active subscribers',st.latest.active,st.latest.period);
     metric('Billing report distinct lines',s.carrierNumbers??'Not uploaded',state.billing?.dates.join(', ')||'Required for line deltas');
@@ -405,12 +448,12 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
     if(state.billing){metric('Carrier-only numbers',s.carrierOnly);metric('Triton-only numbers',s.portalOnly);metric('Carrier-linked assets without number',s.noNumber);metric('Low-use line candidates',s.lowUsage);metric('Low-use service charges to review',money(s.lowService),'Not confirmed savings');}
     if(s.recognizedModemLabels>0)metric('Recognized modem labels',s.recognizedModemLabels,'Compatible device/modem descriptions excluded from model deltas; other findings remain.');
     if(s.recognizedImeiMatches>0)metric('Verified IMEI matches',s.recognizedImeiMatches,'Carrier serial omitted; exact unique IMEI, Triton serial and compatible equipment verified. Review decisions are retained for audit.');
-    if(st.lastComplete)el(output,'p','Last complete stewardship period: '+st.lastComplete.period+' · '+money(st.lastComplete.spend)+' service spend (excludes equipment and taxes).');
-    if(!st.latest.complete)el(output,'p','Latest period is incomplete. Missing spend/usage is not zero.','wr-priority');
-    if(!state.billing)el(output,'p','Stewardship is account-level only. Upload the Billing and Usage report to compare individual numbers, devices, assignments, usage and charges.','wr-note');
-    if(s.modelCounts.length){const table=el(output,'table','','wr-table');table.setAttribute('aria-label','iPhone model count comparison');const header=el(table,'tr');for(const label of ['iPhone model','Triton','Carrier','Delta'])el(header,'th',label);for(const r of s.modelCounts){const tr=el(table,'tr');for(const value of [r.model,r.portal,r.carrier,r.delta>0?'+'+r.delta:r.delta])el(tr,'td',String(value));}}
-    if(state.billing){const box=el(output,'div','','wr-box'),n=s.carrierNumbers,lo=n+15,hi=Math.ceil(n*1.5)+25;el(box,'strong','Automation time estimate');el(box,'p','Manual line-by-line comparison: '+lo+'–'+hi+' minutes (1–1.5 minutes per line plus 15–25 minutes for exceptions).','wr-note');const l=el(box,'label','Actual assisted review time in minutes (optional)'),t=el(l,'input');t.type='number';t.min='0';t.step='1';t.value=state.assistedMinutes;const result=el(box,'small');const update=()=>{const v=num(t.value);state.assistedMinutes=v!=null&&v>=0?t.value:'';result.textContent=state.assistedMinutes===''?'Enter your total assisted review time to estimate the net time reclaimed.':Math.max(0,lo-v)+'–'+Math.max(0,hi-v)+' estimated minutes reclaimed. Not a measured manual baseline.';};t.oninput=()=>{update();markDirty();};update();}
-    const reviewHeading=el(output,'h3','Review the deltas');reviewHeading.tabIndex=-1;jump.onclick=()=>{reviewHeading.scrollIntoView({block:'start'});reviewHeading.focus({preventScroll:true});};
+    if(st.lastComplete)el(overviewBody,'p','Last complete stewardship period: '+st.lastComplete.period+' · '+money(st.lastComplete.spend)+' service spend (excludes equipment and taxes).');
+    if(!st.latest.complete)el(overviewBody,'p','Latest period is incomplete. Missing spend/usage is not zero.','wr-priority');
+    if(!state.billing)el(overviewBody,'p','Stewardship is account-level only. Upload the Billing and Usage report to compare individual numbers, devices, assignments, usage and charges.','wr-note');
+    if(s.modelCounts.length){const table=el(overviewBody,'table','','wr-table');table.setAttribute('aria-label','iPhone model count comparison');const header=el(table,'tr');for(const label of ['iPhone model','Triton','Carrier','Delta'])el(header,'th',label);for(const r of s.modelCounts){const tr=el(table,'tr');for(const value of [r.model,r.portal,r.carrier,r.delta>0?'+'+r.delta:r.delta])el(tr,'td',String(value));}}
+    if(state.billing){const box=el(overviewBody,'div','','wr-box'),n=s.carrierNumbers,lo=n+15,hi=Math.ceil(n*1.5)+25;el(box,'strong','Automation time estimate');el(box,'p','Manual line-by-line comparison: '+lo+'–'+hi+' minutes (1–1.5 minutes per line plus 15–25 minutes for exceptions).','wr-note');const l=el(box,'label','Actual assisted review time in minutes (optional)'),t=el(l,'input');t.type='number';t.min='0';t.step='1';t.value=state.assistedMinutes;const result=el(box,'small');const update=()=>{const v=num(t.value);state.assistedMinutes=v!=null&&v>=0?t.value:'';result.textContent=state.assistedMinutes===''?'Enter your total assisted review time to estimate the net time reclaimed.':Math.max(0,lo-v)+'–'+Math.max(0,hi-v)+' estimated minutes reclaimed. Not a measured manual baseline.';};t.oninput=()=>{update();markDirty();};update();}
+    const reviewHeading=el(output,'h3','Review findings');reviewHeading.tabIndex=-1;
     el(output,'p','Select a category and then a subcategory. Start with priority findings; every finding belongs to exactly one category. A flagged difference is not a confirmed error, and one device can have multiple findings.','wr-note');
     const categoryGrid=el(output,'div','','wr-summary'),subgroup=el(output,'div','','wr-box');
     const rulesBox=el(output,'details','','wr-box');const rulesTitle=el(rulesBox,'summary','Remembered location code pairs'),ruleList=el(rulesBox,'div');
@@ -437,7 +480,7 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
       for(const c of window.visible){const card=el(list,'article','','wr-case'),head=el(card,'div','','wr-case-title');el(head,'strong',c.type+(c.number?' · '+c.number:''));el(head,'span',c.priority,'wr-priority');el(card,'small',wirelessReviewCategories.find(g=>g.id===findingCategory(c)).label+' / '+findingDetail(c),'wr-note');
         const linked=assets.filter(a=>c.number&&phone(a.phone)===c.number);if(linked.length===1)el(card,'p',assetLabel(linked[0]),'wr-note');
         const side=el(card,'div','','wr-side');for(const [name,value] of [['Our records',c.ours],['AT&T records',c.theirs]]){const b=el(side,'div','','wr-value');el(b,'small',name);el(b,'strong',value);}
-        const detail=el(card,'section','','wr-research');el(detail,'h4','Why this is on the list');el(detail,'p',c.why);el(detail,'h4','Start your research here');el(detail,'p',c.action);
+        const detail=el(card,'details','','wr-research');el(detail,'summary','Research guidance');el(detail,'h4','Why this is on the list');el(detail,'p',c.why);el(detail,'h4','Start your research here');el(detail,'p',c.action);
         if(c.number)el(detail,'p','Search the portal and AT&T Billing and Usage report using wireless number '+c.number+(c.asset?' (asset '+c.asset+')':'')+'.');
         else if(c.asset)el(detail,'p','Search Equipment using asset '+c.asset+'.');
         else el(detail,'p','Check the reporting period, source reports and the values shown above before deciding.');
@@ -499,13 +542,14 @@ export function inventoryResearch(c){
   const collision=(c.conflicts||[]).some(x=>/identifier|ambiguous/i.test(x));
   return {intro:collision?'A shared or ambiguous device identifier links conflicting records. This is not proof that either record is wrong.':'The source spreadsheets contain different recorded values for this asset. This may be a real discrepancy or just a labeling difference.',items,identifiers:c.researchIdentifiers||''};
 }
-export function mountInventoryQuality(parent,{state,cases,store,actor='',onContinue}){
+export function mountInventoryQuality(parent,{state,cases,store,actor='',onContinue,onCompare}){
   const el=(p,t,v='',cls='')=>{const e=document.createElement(t);e.textContent=v;if(cls)e.className=cls;p.append(e);return e;};
   const root=el(parent,'section','','wireless-review');el(root,'style',css);
-  const heading=el(root,'h3','1. Inventory source review (MDL / AT&T)');
-  el(root,'p','Compare the spreadsheet records for one asset. Choose a decision and save. Nothing changes in inventory until separately approved.','wr-note');
-  const controls=el(root,'div','','wr-actions'),open=el(controls,'button','Open saved inventory review'),backup=el(controls,'button','Download review backup'),resumeLabel=el(controls,'label','Resume backup'),resume=el(resumeLabel,'input');resume.type='file';resume.accept='.json';
-  const status=el(root,'p','','wr-note');status.setAttribute('role','status');const body=el(root,'div');
+  const heading=el(root,'h3','Inventory source review');
+  const status=el(root,'p','','wr-note');status.setAttribute('role','status');
+  const body=el(root,'div','','wr-case-body');
+  const tools=el(root,'details','','wr-tools');el(tools,'summary','Review files & backups');
+  const controls=el(tools,'div','','wr-actions'),open=el(controls,'button','Open saved inventory review'),backup=el(controls,'button','Download review backup'),resumeLabel=el(controls,'label','Resume backup'),resume=el(resumeLabel,'input');resume.type='file';resume.accept='.json';
   const download=()=>{const blob=new Blob([JSON.stringify(inventoryCheckpoint(state,cases,actor),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Triton-inventory-quality-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   backup.onclick=download;
   async function load(){if(state.busy||state.dirty&&!confirm('Replace unsaved decisions? Download a backup first.'))return;state.busy=true;render();try{const result=await store.read();if(result){restoreInventoryCheckpoint(state,result.data,cases);state.etag=result.etag;}else{state.etag=null;state.loaded=true;state.error='';}}catch(e){state.error=e.message||'Could not load saved review.';state.loaded=true;}finally{state.busy=false;render();}}
@@ -513,18 +557,20 @@ export function mountInventoryQuality(parent,{state,cases,store,actor='',onConti
   async function save(next=false){if(state.busy)return;if(!store?.write){download();if(next)state.index=Math.min(state.index+1,cases.length-1);render();return;}const old=state.index;if(next)state.index=Math.min(state.index+1,cases.length-1);state.busy=true;render();try{const data=inventoryCheckpoint(state,cases,actor);state.etag=await store.write(data,state.etag);state.savedAt=data.savedAt;state.dirty=false;state.error='';}catch(e){state.index=old;state.error=e.message||'Could not save. Download a backup.';}finally{state.busy=false;render();}}
   function render(){body.replaceChildren();open.disabled=state.busy||!store;backup.disabled=state.busy;resume.disabled=state.busy;
     status.textContent=state.error|| (state.busy?'Working…':state.dirty?'Unsaved decisions — save or download a backup.':state.savedAt?'Saved '+new Date(state.savedAt).toLocaleString():'No saved decisions yet.');
-    const count=cases.filter(c=>state.decisions.has(c.id)).length;el(body,'p',count+' of '+cases.length+' assets reviewed');
+    const count=cases.filter(c=>state.decisions.has(c.id)).length;el(body,'p',count+' of '+cases.length+' assets reviewed','wr-count');
     if(!cases.length){el(body,'p','No inventory source differences found.');const go=el(body,'button','Continue to stewardship review');go.onclick=onContinue;return;}
     state.index=Math.max(0,Math.min(state.index,cases.length-1));const c=cases[state.index],card=el(body,'article','','wr-case');
-    el(card,'span','Asset '+(state.index+1)+' of '+cases.length,'wr-note');el(card,'h3',c.title);el(card,'p',c.subtitle);
-    for(const f of c.fields){const row=el(card,'div','','wr-box');el(row,'b',f.label);const side=el(row,'div','','wr-side');const ours=el(side,'div','','wr-value');el(ours,'small','Portal today');el(ours,'strong',f.current);const theirs=el(side,'div','','wr-value');el(theirs,'small','Spreadsheet records');for(const value of f.sources){el(theirs,'b',value.value);el(theirs,'small',value.source);}}
-    const research=inventoryResearch(c),details=el(card,'section','','wr-research');el(details,'h4','Why this is on the list');el(details,'p',research.intro);
-    const reasons=el(details,'ul');for(const item of research.items)el(reasons,'li',item.reason);
-    el(details,'h4','Start your research here');if(research.identifiers)el(details,'p',research.identifiers);
+    const head=el(card,'div','','wr-case-head'),identity=el(head,'div');el(identity,'h3',c.title);el(identity,'p',c.subtitle);el(head,'span','Asset '+(state.index+1)+' of '+cases.length,'wr-count');
+    for(const f of c.fields){const row=el(card,'div','','wr-field');el(row,'h4',f.label+' comparison');const side=el(row,'div','','wr-source-grid');const ours=el(side,'div','','wr-value wr-current');el(ours,'small','Current portal');el(ours,'strong',f.current);
+      for(const value of f.sources){const box=el(side,'div','','wr-value'+(key(value.value)!==key(f.current)?' wr-different':''));const [source,...rowRef]=value.source.split(' · ');el(box,'small',source);el(box,'strong',value.value);if(rowRef.length)el(box,'small',rowRef.join(' · '));}}
+    const research=inventoryResearch(c);
+    if(research.identifiers){const ids=el(card,'div','','wr-identifiers');ids.setAttribute('aria-label','Device identifiers');for(const item of research.identifiers.split(' · ')){const field=el(ids,'div'),match=item.match(/^(Asset|Serial|IMEI|Phone) (.+)$/);if(match){el(field,'small',match[1]);el(field,'b',match[2]);}else el(field,'b',item);}}
+    if(onCompare&&c.fields.some(f=>f.label==='Asset tag')){const b=el(card,'button','Compare asset tags in Equipment');b.type='button';b.onclick=()=>onCompare(c);}
+    const details=el(card,'details','','wr-research');el(details,'summary','Research guidance');el(details,'p',research.intro);
     const steps=el(details,'ul');for(const item of research.items)el(steps,'li',item.research);
-    el(details,'p','Use the spreadsheet names and row numbers above to find the original records. Confirm the correct value before choosing a decision.');
+    el(details,'p','Confirm the correct value before choosing a decision.');
     el(card,'h4','What needs to happen?');const opts=el(card,'div','','wr-options'),buttons=[];const d=state.decisions.get(c.id);let choice=d?.status||'';const noteLabel=el(card,'label','Notes (optional)'),note=el(noteLabel,'textarea');note.rows=2;note.value=d?.note||'';note.disabled=state.busy;note.placeholder='What did we confirm or what should we correct?';
-    const nav=el(card,'div','','wr-actions'),prev=el(nav,'button','Previous'),saveButton=el(nav,'button',store?.write?'Save decision':'Download backup'),next=el(nav,'button',store?.write?'Save & next':'Download & next'),skip=el(nav,'button','Next without saving'),go=el(nav,'button','Continue to stewardship review');
+    const nav=el(card,'div','','wr-actions wr-footer'),navigation=el(nav,'div'),saveActions=el(nav,'div'),prev=el(navigation,'button','Previous'),skip=el(navigation,'button','Next without saving'),saveButton=el(saveActions,'button',store?.write?'Save decision':'Download backup'),next=el(saveActions,'button',store?.write?'Save & next':'Download & next','wr-primary'),go=el(body,'button','Continue to stewardship review');
     const record=()=>{if(!choice)return;state.decisions.set(c.id,{status:choice,note:note.value,reviewedBy:actor,updatedAt:new Date().toISOString()});state.dirty=true;status.textContent='Unsaved decision — save or download a backup.';for(const b of buttons)b.setAttribute('aria-pressed',String(b.textContent===choice));saveButton.disabled=next.disabled=state.busy;};
     for(const name of reviewStates){const b=el(opts,'button',name,'wr-decision');b.type='button';b.disabled=state.busy;b.setAttribute('aria-pressed',String(choice===name));b.onclick=()=>{choice=name;record();};buttons.push(b);}
     note.oninput=record;prev.disabled=state.busy||state.index===0;skip.disabled=state.busy||state.index===cases.length-1;saveButton.disabled=next.disabled=state.busy||!choice;go.disabled=state.busy;

@@ -5,7 +5,7 @@ import {equipmentCapabilities} from '../admin/permissions.mjs?v=equipment-unifie
 import {isUnassignedStock,availableInventory} from './stock-classification.mjs?v=stock261231b';
 import {mountStockReturn,canReturnToStock,verifyStockReturnRows} from './return-to-stock.mjs?v=stock261229a';
 import {mountBranchMap} from './branch-map.mjs?v=card-jump261229';
-import {makeWirelessState,mountWirelessReview,makeInventoryReviewState,mountInventoryQuality,validateReportManifest} from './wireless-reconciliation.mjs?v=wirelessdelta10-imei';
+import {makeWirelessState,mountWirelessReview,makeInventoryReviewState,mountInventoryQuality,validateReportManifest} from './wireless-reconciliation.mjs?v=quality-review-ui-270101';
 import {financials,portfolioMetrics} from './financials.mjs?v=universal261231a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
@@ -1551,7 +1551,7 @@ export async function mountRoster(view, signal, {
     if(demo)setDemo(false);
     demoButton.hidden=sections[i]!=='Lifecycle';
     if(i!==2)locationQuery='';
-    section=sections[i];scope=subset;equipmentPath=i===1?selectedEquipment:null;limit=8;
+    section=sections[i];ui.classList.toggle('reconciliation-view',section==='Delta');scope=subset;equipmentPath=i===1?selectedEquipment:null;limit=8;
     search.hidden=false;
     if(save)startCategory=null;
     mode=i===4?'assets':i===5?'sources':'overview';
@@ -2348,6 +2348,14 @@ export async function mountRoster(view, signal, {
   .night .asset-sticky-controls .it-tabs button{flex:1 0 auto;white-space:nowrap}
   .night .asset-sticky-controls .it-subtabs{margin-top:-5px;width:fit-content;max-width:100%}
   .night .asset-sticky-controls .it-subtabs[hidden]{display:none!important}
+  .mdl-roster.night.reconciliation-view .asset-sticky-controls{position:static!important;top:auto;z-index:auto;box-shadow:none;gap:6px;padding:4px 0}
+  .mdl-roster.reconciliation-view .inventory-quick-access{display:none!important}
+  .mdl-roster.reconciliation-view .fleet .delta-panel{padding:12px;gap:10px}
+  .mdl-roster.reconciliation-view .delta-panel>.asset-dashboard-actions{margin:0;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mdl-roster.reconciliation-view .delta-panel>.asset-dashboard-actions button{font-size:14px;line-height:1.35;min-height:44px;padding:10px;box-shadow:none;transform:none}
+  .mdl-roster.reconciliation-view .delta-panel>.asset-dashboard-actions button[aria-pressed=true]{background:#174e82!important;color:#fff!important;border-color:#174e82!important}
+  .mdl-roster.reconciliation-view .delta-panel>[hidden]{display:none!important}
+  @media(max-width:640px){.mdl-roster.reconciliation-view .fleet .delta-panel{padding:8px;gap:8px}.mdl-roster.reconciliation-view .delta-panel>.asset-dashboard-actions button{font-size:13px;padding:8px}}
   .mdl-roster .asset-dashboard-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px;margin-bottom:16px}
   .mdl-roster .asset-dashboard-action{display:grid;justify-items:start;gap:7px;padding:15px;text-align:left;background:#1c365a;color:#edf5ff;border:1px solid #4e6f97;border-radius:11px;min-width:0}
   .mdl-roster .asset-dashboard-action strong{font-size:30px;color:#9fe5ff;line-height:1.15}
@@ -3248,8 +3256,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const add=(p,t,v='',c='')=>{const el=node(t,v,c);p.append(el);return el};
     const text=v=>String(v??'').trim(),canon=v=>text(v).toLowerCase().replace(/[^a-z0-9]/g,''),display=v=>text(v)||'Not recorded / unassigned';
     const fields={person:'Assigned to',location:'Location',tag:'Asset tag',serial:'Serial / service tag',imei:'IMEI',eid:'EID',model:'Model'};
-    const container=add(root,'section','','delta-panel');add(container,'h2','Quality Review');
-    add(container,'p','One asset or finding at a time. Choose an answer, save, and move to the next. Neither review automatically changes inventory.'); 
+    const container=add(root,'section','','delta-panel');add(container,'h2','Data Reconciliation');
+    add(container,'p','Review only · No inventory or carrier records are changed.','delta-current'); 
     if(!coreComplete||loading||preview){add(container,'p','Waiting for the complete current inventory…','delta-loading');return;}
     const cases=records.filter(r=>r.conflicts?.length).map(r=>{
       const asset=valid(r.tag)?'Asset '+r.tag:r.imei?'IMEI '+r.imei:r.serial?'Serial '+r.serial:r.title||'Asset record';
@@ -3268,7 +3276,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const inv=add(container,'div'),wire=add(container,'div');let mountedWireless=false;
     function select(step){qualityStep=step;inv.hidden=step!=='inventory';wire.hidden=step!=='wireless';first.setAttribute('aria-pressed',String(step==='inventory'));second.setAttribute('aria-pressed',String(step==='wireless'));if(step==='wireless'&&!mountedWireless){mountedWireless=true;mountWirelessReview(wire,{state:wirelessReviewState,assets:records.filter(inActiveInventory).map(r=>({...r,status:currentLifecycleStatus(r)})),signal,readSheets:readWirelessSheets,reviewStore:wirelessReviewStore,reportStore,actor:account,onArchiveReady:({loading,count})=>{second.textContent='2. AT&T stewardship review · '+(count!=null?count+' findings':loading?'Loading saved reports…':'Open saved reports');total.textContent=cases.length+' inventory findings · '+(count!=null?count+' stewardship findings · '+(cases.length+count)+' total':loading?'Loading stewardship findings…':'Stewardship findings not yet loaded');},inventoryNote:sourceNotes.some(x=>/snapshot used|unavailable|failed/i.test(x))?'Inventory source notes require attention; verify freshness before reaching conclusions.':''});}}
     first.onclick=()=>select('inventory');second.onclick=()=>{if(!inventoryQualityState.dirty||confirm('Inventory review has unsaved decisions. Continue anyway?'))select('wireless');};
-    mountInventoryQuality(inv,{state:inventoryQualityState,cases,store:inventoryReviewStore,actor:account,onContinue:()=>select('wireless')});const initialStep=qualityStep;select('wireless');select(initialStep);
+    mountInventoryQuality(inv,{state:inventoryQualityState,cases,store:inventoryReviewStore,actor:account,onContinue:()=>select('wireless'),onCompare:canReadEquipment?c=>{const f=c.fields.find(x=>x.label==='Asset tag');if(!f)return;const tags=[f.current,...f.sources.map(x=>x.value)].filter(valid).map(canon);const matches=records.filter(x=>valid(x.tag)&&tags.includes(canon(x.tag)));go(4,true,{title:'Compare asset tags: '+[...new Set([f.current,...f.sources.map(x=>x.value)])].join(' / '),items:new Set(matches.map(rowId))});}:null});const initialStep=qualityStep;select('wireless');select(initialStep);
   }
   function getReviewCount(){return records.filter(r=>r.conflicts?.length).length;}
   function dashboard(){
