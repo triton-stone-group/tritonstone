@@ -5,7 +5,7 @@ import {equipmentCapabilities} from '../admin/permissions.mjs?v=equipment-unifie
 import {isUnassignedStock,availableInventory} from './stock-classification.mjs?v=stock261231b';
 import {mountStockReturn,canReturnToStock,verifyStockReturnRows} from './return-to-stock.mjs?v=stock261229a';
 import {mountBranchMap} from './branch-map.mjs?v=card-jump261229';
-import {makeWirelessState,mountWirelessReview,makeInventoryReviewState,mountInventoryQuality} from './wireless-reconciliation.mjs?v=wirelessdelta6';
+import {makeWirelessState,mountWirelessReview,makeInventoryReviewState,mountInventoryQuality,validateReportManifest} from './wireless-reconciliation.mjs?v=wirelessdelta7';
 import {financials,portfolioMetrics} from './financials.mjs?v=universal261231a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
@@ -3190,6 +3190,40 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   });
   const wirelessReviewStore=qualityReviewStore('wireless-delta-review-current.json');
   const inventoryReviewStore=qualityReviewStore('inventory-quality-review-current.json');
+  const reportIndexStore=qualityReviewStore('wireless-report-current.json');
+  const reportStore={
+    read:async()=>{
+      const pointer=await reportIndexStore.read();if(!pointer)return null;
+      const manifest=validateReportManifest(pointer.data),token=await getToken(false),files={};
+      for(const kind of ['stewardship','billing']){
+        const ref=manifest[kind];if(!ref)continue;
+        const path=sharedPath(ref.name),response=await graph(path,token);
+        if(!response.ok)throw Error('Archived '+kind+' report unavailable ('+response.status+').');
+        const metadata=await response.json(),url=metadata['@microsoft.graph.downloadUrl'];
+        if(!metadata.eTag||!metadata.file||!url||new URL(url).protocol!=='https:'||metadata.size>25*1024*1024)throw Error('Invalid archived report metadata.');
+        const downloaded=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'});
+        if(!downloaded.ok)throw Error('Archived report could not be downloaded.');
+        const blob=await downloaded.blob();if(blob.size>25*1024*1024)throw Error('Archived report exceeds size limit.');
+        const verify=await graph(path,token);if(!verify.ok||(await verify.json()).eTag!==metadata.eTag)throw Error('Archived report changed during download; reload.');
+        files[kind]=new File([blob],ref.originalName||ref.name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+      }
+      const check=await reportIndexStore.read();if(!check||check.etag!==pointer.etag)throw Error('The current report pair changed. Reload saved reports.');
+      return {manifest,files};
+    },
+    ...(reportIndexStore.write?{write:async(kind,file)=>{
+      if(!['stewardship','billing'].includes(kind)||!file||!(/\.xlsx$/i.test(file.name))||file.size>25*1024*1024)throw Error('Invalid report upload.');
+      const existing=await reportIndexStore.read();
+      const manifest=existing?validateReportManifest(existing.data):{schema:'triton-wireless-report-pair-v1'};
+      const date=new Date().toISOString().slice(0,10),safe=file.name.replace(/[^a-zA-Z0-9 _().&-]/g,'_').replace(/\.xlsx$/i,'').replace(/\.{2,}/g,'_').slice(0,90);
+      const name='Wireless-'+kind+'-'+date+'-'+crypto.randomUUID()+'-'+safe+'.xlsx';
+      const token=await getWorkbookWriteToken(),path=sharedPath(name);
+      const response=await fetch(path+':/content?@microsoft.graph.conflictBehavior=fail',{method:'PUT',signal,headers:{Authorization:'Bearer '+token,'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','If-None-Match':'*'},body:file});
+      if(!response.ok)throw Error('Report archive failed ('+response.status+'). The current report pair was not changed.');
+      const item=await response.json();if(!item.id)throw Error('Report archive could not be verified.');
+      const next={...manifest,[kind]:{name,originalName:file.name,savedAt:new Date().toISOString()}};
+      try{await reportIndexStore.write(validateReportManifest(next),existing?.etag||null);}catch(e){throw Error('Workbook archived, but the current report index could not be updated. Reload and try again. '+e.message);}
+    }}:{})
+  };
   async function readWirelessSheets(file,abortSignal){
     try{const {parseOffThread}=await import('../workbook-worker.mjs?v=1');return await parseOffThread('training',file,abortSignal);}
     catch{abortSignal.throwIfAborted();const lib=await import(parserUrl);const book=lib.read(await file.arrayBuffer(),{type:'array',raw:true,cellHTML:false});abortSignal.throwIfAborted();return book.SheetNames.map(name=>[name,lib.utils.sheet_to_json(book.Sheets[name],{header:1,raw:true,blankrows:true})]);}
@@ -3214,10 +3248,11 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     });
     const steps=add(container,'div','','asset-dashboard-actions'),first=add(steps,'button','1. Inventory source review · '+cases.length+' assets','asset-dashboard-action'),second=add(steps,'button','2. AT&T stewardship review · five categories','asset-dashboard-action');
     first.type=second.type='button';
+    const total=add(container,'p',cases.length+' inventory findings · Loading stewardship findings…','delta-current');
     const inv=add(container,'div'),wire=add(container,'div');let mountedWireless=false;
-    function select(step){qualityStep=step;inv.hidden=step!=='inventory';wire.hidden=step!=='wireless';first.setAttribute('aria-pressed',String(step==='inventory'));second.setAttribute('aria-pressed',String(step==='wireless'));if(step==='wireless'&&!mountedWireless){mountedWireless=true;mountWirelessReview(wire,{state:wirelessReviewState,assets:records.filter(inActiveInventory).map(r=>({...r,status:currentLifecycleStatus(r)})),signal,readSheets:readWirelessSheets,reviewStore:wirelessReviewStore,actor:account,inventoryNote:sourceNotes.some(x=>/snapshot used|unavailable|failed/i.test(x))?'Inventory source notes require attention; verify freshness before reaching conclusions.':''});}}
+    function select(step){qualityStep=step;inv.hidden=step!=='inventory';wire.hidden=step!=='wireless';first.setAttribute('aria-pressed',String(step==='inventory'));second.setAttribute('aria-pressed',String(step==='wireless'));if(step==='wireless'&&!mountedWireless){mountedWireless=true;mountWirelessReview(wire,{state:wirelessReviewState,assets:records.filter(inActiveInventory).map(r=>({...r,status:currentLifecycleStatus(r)})),signal,readSheets:readWirelessSheets,reviewStore:wirelessReviewStore,reportStore,actor:account,onArchiveReady:({loading,count})=>{second.textContent='2. AT&T stewardship review · '+(count!=null?count+' findings':loading?'Loading saved reports…':'Open saved reports');total.textContent=cases.length+' inventory findings · '+(count!=null?count+' stewardship findings · '+(cases.length+count)+' total':loading?'Loading stewardship findings…':'Stewardship findings not yet loaded');},inventoryNote:sourceNotes.some(x=>/snapshot used|unavailable|failed/i.test(x))?'Inventory source notes require attention; verify freshness before reaching conclusions.':''});}}
     first.onclick=()=>select('inventory');second.onclick=()=>{if(!inventoryQualityState.dirty||confirm('Inventory review has unsaved decisions. Continue anyway?'))select('wireless');};
-    mountInventoryQuality(inv,{state:inventoryQualityState,cases,store:inventoryReviewStore,actor:account,onContinue:()=>select('wireless')});select(qualityStep);
+    mountInventoryQuality(inv,{state:inventoryQualityState,cases,store:inventoryReviewStore,actor:account,onContinue:()=>select('wireless')});const initialStep=qualityStep;select('wireless');select(initialStep);
   }
   function getReviewCount(){return records.filter(r=>r.conflicts?.length).length;}
   function dashboard(){
@@ -3542,7 +3577,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         b.disabled=!complete;
         add(b,'span',label);add(b,'strong',complete?String(count):'—');add(b,'small',complete?description:'Waiting for verified inventory');
       };
-      if(canReviewDelta&&allowedSection(routes.indexOf('delta')))action('Quality Review',complete?getReviewCount()+(wirelessReviewState.result?.cases.length||0):0,wirelessReviewState.result?'Review inventory and stewardship findings':'Inventory review · open to review stewardship reports',()=>go(routes.indexOf('delta')));
+      if(canReviewDelta&&allowedSection(routes.indexOf('delta')))action('Quality Review',wirelessReviewState.result?getReviewCount()+wirelessReviewState.result.cases.length:'Open review',wirelessReviewState.result?'Review inventory and stewardship findings':getReviewCount()+' inventory findings · stewardship automatically loads when opened',()=>go(routes.indexOf('delta')));
       if(allowedSection(3)){
         const warrantyLoaded=complete&&!!hardwareRead&&!hardwarePending&&!!dellData&&!dellData.stale;
         const b=button(actionRow,'',()=>{lifeMode='Warranty expirations';go(3);},'asset-dashboard-action');
