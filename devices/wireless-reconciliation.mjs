@@ -136,8 +136,20 @@ export function compareWireless({assets,stewardship,billing}){
   return {summary,cases};
 }
 
-export const reviewStates=['Needs review','Explained difference','Internal verification needed','Carrier clarification needed','Confirmed discrepancy','Resolved'];
-const neutralStatus='Needs review';
+export const reviewStates=['No action needed','Update our records','Ask AT&T','Review later'];
+const neutralStatus='Not reviewed';
+const legacyStatuses={'Needs review':neutralStatus,'Explained difference':'No action needed','Internal verification needed':'Review later','Carrier clarification needed':'Ask AT&T','Confirmed discrepancy':'Review later','Resolved':'No action needed'};
+export const reviewStatus=v=>reviewStates.includes(v)||v===neutralStatus?v:(Object.hasOwn(legacyStatuses,v)?legacyStatuses[v]:neutralStatus);
+const locationRuleId=(a,b)=>JSON.stringify([fold(a),fold(b)]);
+export function applyLocationRules(cases,decisions,rules){
+  for(const c of cases)if(c.type==='Location label'&&c.priority!=='Priority'){
+    const id=locationRuleId(c.ours,c.theirs),rule=rules.find(r=>r.id===id);
+    if(rule&&!decisions.has(c.id))decisions.set(c.id,{status:'No action needed',note:'Confirmed location code equivalence: '+rule.ours+' = '+rule.theirs,reviewedBy:rule.approvedBy,updatedAt:rule.approvedAt,ruleId:id});
+  }
+}
+export function reviewQuestion(c){
+  return ({'Location label':'Are these the same location?','Assignment label':'Is this the correct assignment?','Model difference':'Which model is actually assigned?','Identifier incomplete':'Do we need to complete this device record?','Modem vs device label':'Are these descriptions of the same equipment?','Additional charges':'Are these charges expected?','No reported usage':'Do we still need this service?','Very low reported usage':'Do we still need this service?','Retained or lost device':'Are we intentionally keeping this device or line?','No number':'Should this device have a wireless number?','Triton only':'Is this number still active or in scope?','Carrier only':'Does this number belong in our inventory?','Report completeness':'Is the report complete?','Report layout':'Do we need to clarify the report format?','Report scope':'Do both reports cover the same lines?','Subscriber count':'Do these totals cover the same period and scope?'})[c.type]||'Does this difference need action?';
+}
 // Exclusive review queues; severity wins over the subject area to avoid double counting.
 export const wirelessReviewCategories=[
   {id:'priority',label:'Priority findings',description:'Review first: possible equipment identity, charges or inactivity questions. Not confirmed errors.'},
@@ -177,19 +189,19 @@ export function findingDetail(c){
 export function summarizeFindingCategories(cases,decisions=new Map()){
   return wirelessReviewCategories.map(category=>{
     const items=cases.filter(c=>findingCategory(c)===category.id), groups=new Map();
-    for(const c of items){const g=groups.get(c.type)||{type:c.type,count:0,reviewed:0,description:findingDefinitions[c.type]?.[1]||'Review the reported difference and verify the source records.'};g.count++;if((decisions.get(c.id)?.status||neutralStatus)!==neutralStatus)g.reviewed++;groups.set(c.type,g);}
-    return {...category,count:items.length,closed:items.filter(c=>['Explained difference','Resolved'].includes(decisions.get(c.id)?.status)).length,reviewed:[...groups.values()].reduce((n,g)=>n+g.reviewed,0),subcategories:[...groups.values()]};
+    for(const c of items){const g=groups.get(c.type)||{type:c.type,count:0,reviewed:0,description:findingDefinitions[c.type]?.[1]||'Review the reported difference and verify the source records.'};g.count++;if(reviewStatus(decisions.get(c.id)?.status)!==neutralStatus)g.reviewed++;groups.set(c.type,g);}
+    return {...category,count:items.length,closed:items.filter(c=>reviewStatus(decisions.get(c.id)?.status)==='No action needed').length,reviewed:[...groups.values()].reduce((n,g)=>n+g.reviewed,0),subcategories:[...groups.values()]};
   });
 }
 const safeCsv=v=>{let s=txt(v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
 export function reviewCsv(result,decisions,meta={}){
   const rows=[['Report period',meta.period||'','Bill cycle',meta.cycle||'','Inventory checked',meta.checked||''],['Triton linked records',result.summary.assets,'Portal numbers',result.summary.portalNumbers,'Carrier numbers',result.summary.carrierNumbers??'Not provided'],['Category','Subcategory','Case detail','Priority','Line','Asset','Triton record','Carrier report','Observation','Suggested next step','Last billed total','Service charge','Installment balance','Disposition','Reviewer notes','Reviewed by','Reviewed at UTC']];
   if(result.summary.carrierNumbers!=null){const n=result.summary.carrierNumbers,lo=n+15,hi=Math.ceil(n*1.5)+25,actual=num(meta.assistedMinutes);rows.splice(2,0,['Manual estimate (minutes)',lo+'–'+hi,'Reviewer/assisted time (minutes)',actual??'Not recorded','Estimated net reclaimed (minutes)',actual==null?'Not calculated':Math.max(0,lo-actual)+'–'+Math.max(0,hi-actual)]);}
-  for(const c of result.cases){const d=decisions.get(c.id)||{};rows.push([wirelessReviewCategories.find(x=>x.id===findingCategory(c)).label,c.type,findingDetail(c),c.priority,c.number||'',c.asset||'',c.ours,c.theirs,c.why,c.action,c.bill??'',c.service??'',c.balance??'',d.status||neutralStatus,d.note||'',d.reviewedBy||'',d.updatedAt||'']);}
+  for(const c of result.cases){const d=decisions.get(c.id)||{};rows.push([wirelessReviewCategories.find(x=>x.id===findingCategory(c)).label,c.type,findingDetail(c),c.priority,c.number||'',c.asset||'',c.ours,c.theirs,c.why,c.action,c.bill??'',c.service??'',c.balance??'',reviewStatus(d.status),d.note||'',d.reviewedBy||'',d.updatedAt||'']);}
   return rows.map(r=>r.map(safeCsv).join(',')).join('\r\n');
 }
 export function clarificationDraft(result,decisions,meta={}){
-  const selected=result.cases.filter(c=>decisions.get(c.id)?.status==='Carrier clarification needed');
+  const selected=result.cases.filter(c=>reviewStatus(decisions.get(c.id)?.status)==='Ask AT&T');
   const lines=['Hi [Name],','','Thank you for sending the reports and for your help. We are reconciling our internal inventory with the carrier reporting so both records stay accurate. Could we review the following items together? They are questions, not conclusions about which source is correct. Snapshot dates, device naming and recent changes may explain the differences.','','Reporting period: '+(meta.period||'Not recorded')+'; billing cycle: '+(meta.cycle||'Not recorded'),''];
   for(const c of selected){lines.push(c.type+(c.number?' — line ending '+c.number.slice(-4):''),'Our record: '+c.ours,'Carrier report: '+c.theirs,'Question: '+c.action,'');}
   lines.push('We appreciate your help confirming the details. Once we understand the differences, we can make any updates needed on our side. Thank you!');
@@ -198,7 +210,7 @@ export function clarificationDraft(result,decisions,meta={}){
 // Checkpoints contain only the review snapshot, not the raw uploaded workbooks.
 export function makeReviewCheckpoint(state,actor='',now=new Date().toISOString()){
   if(!state.result||!state.stewardship||!state.meta)throw Error('Compare the reports first.');
-  return {schema:'triton-wireless-review-v1',savedAt:now,savedBy:txt(actor),meta:state.meta,stewardName:state.stewardName,billName:state.billName,stewardship:{latest:state.stewardship.latest,lastComplete:state.stewardship.lastComplete},billing:state.billing?{dates:state.billing.dates}:null,result:state.result,decisions:[...state.decisions],assistedMinutes:state.assistedMinutes,filter:state.filter,subcategory:state.subcategory,caseIndex:state.caseIndex};
+  return {schema:'triton-wireless-review-v1',savedAt:now,savedBy:txt(actor),meta:state.meta,stewardName:state.stewardName,billName:state.billName,stewardship:{latest:state.stewardship.latest,lastComplete:state.stewardship.lastComplete},billing:state.billing?{dates:state.billing.dates}:null,result:state.result,decisions:[...state.decisions],assistedMinutes:state.assistedMinutes,filter:state.filter,subcategory:state.subcategory,caseIndex:state.caseIndex,locationRules:state.locationRules||[]};
 }
 export function restoreReviewCheckpoint(state,d){
   const valid=d?.schema==='triton-wireless-review-v1'&&d.meta&&/^\d{4}-\d{2}$/.test(d.meta.period||'')&&Number.isFinite(Date.parse(d.meta.checked))&&d.stewardship?.latest&&Array.isArray(d.result?.cases)&&d.result.cases.length<=10000&&d.result?.summary&&Array.isArray(d.result.summary.modelCounts)&&Array.isArray(d.decisions)&&(!d.billing||Array.isArray(d.billing.dates));
@@ -206,16 +218,19 @@ export function restoreReviewCheckpoint(state,d){
   const ids=new Set();
   for(const c of d.result.cases){if(!c||typeof c.id!=='string'||ids.has(c.id)||!['Priority','Review'].includes(c.priority)||!['type','ours','theirs','why','action'].every(k=>typeof c[k]==='string'))throw Error('Checkpoint contains invalid or duplicate findings.');ids.add(c.id);}
   const decisions=new Map();
-  for(const entry of d.decisions){if(!Array.isArray(entry)||entry.length!==2||!ids.has(entry[0])||decisions.has(entry[0])||!reviewStates.includes(entry[1]?.status)||typeof entry[1]?.note!=='string')throw Error('Checkpoint contains invalid decisions.');decisions.set(entry[0],entry[1]);}
-  Object.assign(state,{stewardship:d.stewardship,billing:d.billing,stewardName:txt(d.stewardName),billName:txt(d.billName),result:d.result,meta:d.meta,decisions,assistedMinutes:txt(d.assistedMinutes),filter:wirelessReviewCategories.some(g=>g.id===d.filter)?d.filter:'priority',subcategory:txt(d.subcategory)||'All',caseIndex:Math.max(0,Number.isInteger(d.caseIndex)?d.caseIndex:0),query:'',showAll:false,restored:true,savedAt:txt(d.savedAt),savedBy:txt(d.savedBy),dirty:false,error:''});
+  for(const entry of d.decisions){if(!Array.isArray(entry)||entry.length!==2||!ids.has(entry[0])||decisions.has(entry[0])||!(reviewStates.includes(entry[1]?.status)||entry[1]?.status===neutralStatus||Object.hasOwn(legacyStatuses,entry[1]?.status))||typeof entry[1]?.note!=='string')throw Error('Checkpoint contains invalid decisions.');decisions.set(entry[0],{...entry[1],status:reviewStatus(entry[1].status),...(reviewStatus(entry[1].status)!==entry[1].status?{previousStatus:entry[1].status}:{})});}
+  const locationRules=d.locationRules??[];
+  if(!Array.isArray(locationRules)||locationRules.length>1000||locationRules.some(r=>!r||typeof r.ours!=='string'||typeof r.theirs!=='string'||!r.ours.trim()||!r.theirs.trim()||r.id!==locationRuleId(r.ours,r.theirs)||typeof r.approvedBy!=='string'||typeof r.approvedAt!=='string'))throw Error('Invalid saved location rules.');
+  Object.assign(state,{locationRules,stewardship:d.stewardship,billing:d.billing,stewardName:txt(d.stewardName),billName:txt(d.billName),result:d.result,meta:d.meta,decisions,assistedMinutes:txt(d.assistedMinutes),filter:wirelessReviewCategories.some(g=>g.id===d.filter)?d.filter:'priority',subcategory:txt(d.subcategory)||'All',caseIndex:Math.max(0,Number.isInteger(d.caseIndex)?d.caseIndex:0),query:'',showAll:false,restored:true,savedAt:txt(d.savedAt),savedBy:txt(d.savedBy),dirty:false,error:''});
   return state;
 }
-export function makeWirelessState(){return {assistedMinutes:'',stewardship:null,billing:null,stewardName:'',billName:'',result:null,decisions:new Map(),meta:null,busy:false,error:'',filter:'priority',subcategory:'All',query:'',caseIndex:0,showAll:false,restored:false,savedAt:'',savedBy:'',dirty:false,sharedVersion:null};}
+export function makeWirelessState(){return {assistedMinutes:'',stewardship:null,billing:null,stewardName:'',billName:'',result:null,decisions:new Map(),meta:null,busy:false,error:'',filter:'priority',subcategory:'All',query:'',caseIndex:0,showAll:false,restored:false,savedAt:'',savedBy:'',dirty:false,sharedVersion:null,locationRules:[]};}
 // Called after each successfully parsed report; stewardship is the required trigger.
 export function compareLoadedReports(state,assets,checked=new Date().toISOString()){
   if(!state.stewardship)return false;
   state.meta={period:state.stewardship.latest.period,cycle:state.billing?.dates.join(', ')||'',checked};
   state.result=compareWireless({assets,stewardship:state.stewardship,billing:state.billing});
+  applyLocationRules(state.result.cases,state.decisions,state.locationRules||[]);
   state.filter='priority';state.subcategory='All';state.query='';state.caseIndex=0;state.showAll=false;state.restored=false;state.dirty=true;
   return true;
 }
@@ -235,6 +250,9 @@ const css=`
 .wireless-review .wr-category[aria-pressed=true]{outline:2px solid #1765a8;background:#e7f2ff!important}
 .wireless-review .wr-category strong{font-size:22px;color:#163f6c!important}
 .wireless-review .wr-subcategory{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px;border-bottom:1px solid #d5e1ee}
+ .wireless-review .wr-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px}
+.wireless-review .wr-decision{background:white!important;color:#172e49!important;border:1px solid #b5c9dd!important;border-radius:8px;padding:10px;cursor:pointer}
+.wireless-review .wr-decision[aria-pressed=true]{outline:2px solid #1765a8;background:#e7f2ff!important;font-weight:700}
 .wireless-review .wr-case{display:grid;gap:8px;border:1px solid #cad9e7;border-radius:10px;padding:12px;background:white;overflow-wrap:anywhere}
 .wireless-review .wr-case-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .wireless-review .wr-priority{padding:4px 8px;border-radius:6px;background:#fff0d6;color:#755019!important;font-weight:700}
@@ -249,7 +267,7 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
   const section=el(parent,'section','','wireless-review');section.setAttribute('aria-label','Wireless stewardship reconciliation');el(section,'style',css);
   el(section,'h3','AT&T Stewardship Report · Delta review');
   el(section,'p','Compare our inventory with the carrier reports. Identify differences without assigning fault; confirm the facts before contacting anyone or changing records.');
-  el(section,'p','Step 1: Select the Stewardship report. The comparison starts automatically. Step 2: Select the companion Billing and Usage report for individual line, device and charge comparisons; the results update automatically. Step 3: Select a category and subcategory, then review the findings one at a time, choose a disposition and record your evidence. Save your progress to the private shared inventory folder (if permitted), or download a resumable checkpoint. A checkpoint includes the comparison and notes, not raw Excel workbooks.','wr-note');
+  el(section,'p','Step 1: Select the Stewardship report. The comparison starts automatically. Step 2: Select the companion Billing and Usage report for individual line, device and charge comparisons; the results update automatically. Step 3: Select a category and subcategory, then review the findings one at a time, choose one of four decisions and add a short note if helpful. Save your progress to the private shared inventory folder (if permitted), or download a resumable checkpoint. A checkpoint includes the comparison and notes, not raw Excel workbooks.','wr-note');
   if(inventoryNote)el(section,'small',inventoryNote,'wr-note');
   const fileControls=el(section,'div','','wr-controls'), actions=el(section,'div','','wr-actions'), status=el(section,'p');status.setAttribute('role','status');
   const output=el(section,'div');output.style.display='grid';output.style.gap='12px';
@@ -284,7 +302,7 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
   const saveFile=(content,type,name)=>{const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   checkpoint.onclick=()=>{if(!state.result)return;const data=makeReviewCheckpoint(state,actor);saveFile(JSON.stringify(data,null,2),'application/json','Triton-wireless-review-'+state.meta.period+'.json');saveStatus.textContent='Checkpoint download started. Keep this file in an approved company location; it contains review data.';};
   download.onclick=()=>{if(!state.result)return;saveFile('\uFEFF'+reviewCsv(state.result,state.decisions,{...state.meta,assistedMinutes:state.assistedMinutes}),'text/csv;charset=utf-8','Triton-wireless-delta-'+(state.meta.period||'review')+'.csv');};
-  const updateClarification=()=>{clarification.disabled=!state.result||!state.result.cases.some(c=>state.decisions.get(c.id)?.status==='Carrier clarification needed');};
+  const updateClarification=()=>{clarification.disabled=!state.result||!state.result.cases.some(c=>reviewStatus(state.decisions.get(c.id)?.status)==='Ask AT&T');};
   clarification.onclick=()=>{if(!state.result)return;saveFile(clarificationDraft(state.result,state.decisions,state.meta),'text/plain;charset=utf-8','Triton-carrier-clarification-draft.txt');};
   function refresh(){
     ste.disabled=bil.disabled=clear.disabled=state.busy;run.disabled=state.busy||!state.stewardship||state.restored;download.disabled=!state.result||state.busy;checkpoint.disabled=!state.result||state.busy;resumeInput.disabled=state.busy;if(resumeShared)resumeShared.disabled=state.busy;if(saveShared)saveShared.disabled=state.busy||!state.result;saveStatus.textContent=savedText();updateClarification();
@@ -298,7 +316,7 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
     const metric=(name,value,detail='')=>{const b=el(grid,'div','','wr-box');el(b,'span',name);el(b,'strong',String(value));if(detail)el(b,'small',detail)};
     metric('Triton carrier-linked assets',s.assets,'Includes assets with a number and carrier-linked stock');metric('Triton populated numbers',s.portalNumbers);metric('Stewardship active subscribers',st.latest.active,st.latest.period);
     metric('Billing report distinct lines',s.carrierNumbers??'Not uploaded',state.billing?.dates.join(', ')||'Required for line deltas');
-    metric('Matched numbers',s.matched??'Not available');metric('Review findings',state.result.cases.length,'Multiple findings may relate to a single line');
+    metric('Matched numbers',s.matched??'Not available');metric('Review findings',state.result.cases.length,'Includes explained differences; multiple findings may relate to a line');
     if(state.billing){metric('Carrier-only numbers',s.carrierOnly);metric('Triton-only numbers',s.portalOnly);metric('Carrier-linked assets without number',s.noNumber);metric('Low-use line candidates',s.lowUsage);metric('Low-use service charges to review',money(s.lowService),'Not confirmed savings');}
     if(st.lastComplete)el(output,'p','Last complete stewardship period: '+st.lastComplete.period+' · '+money(st.lastComplete.spend)+' service spend (excludes equipment and taxes).');
     if(!st.latest.complete)el(output,'p','Latest period is incomplete. Missing spend/usage is not zero.','wr-priority');
@@ -308,12 +326,14 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
     const reviewHeading=el(output,'h3','Review the deltas');reviewHeading.tabIndex=-1;jump.onclick=()=>{reviewHeading.scrollIntoView({block:'start'});reviewHeading.focus({preventScroll:true});};
     el(output,'p','Select a category and then a subcategory. Start with priority findings; every finding belongs to exactly one category. A flagged difference is not a confirmed error, and one device can have multiple findings.','wr-note');
     const categoryGrid=el(output,'div','','wr-summary'),subgroup=el(output,'div','','wr-box');
+    const rulesBox=el(output,'details','','wr-box');const rulesTitle=el(rulesBox,'summary','Remembered location code pairs'),ruleList=el(rulesBox,'div');
+    function renderRules(){ruleList.replaceChildren();rulesTitle.textContent='Remembered location code pairs ('+state.locationRules.length+')';el(ruleList,'p','Open the saved shared review before uploading next month’s reports to reuse these confirmed pairs. Other findings remain open.','wr-note');for(const r of state.locationRules){const line=el(ruleList,'div','','wr-actions');el(line,'span',r.ours+' = '+r.theirs);const remove=el(line,'button','Remove');remove.type='button';remove.disabled=state.busy;remove.onclick=()=>{if(!confirm('Stop using this location equivalence?'))return;state.locationRules=state.locationRules.filter(x=>x.id!==r.id);for(const [id,d] of state.decisions)if(d.ruleId===r.id)state.decisions.delete(id);markDirty();renderRules();renderCategories();renderCases();};}}renderRules();
     const filterRow=el(output,'div','','wr-controls');const fl=el(filterRow,'label','Subcategory'),filter=el(fl,'select');
-    const sl=el(filterRow,'label','Disposition filter'),disposition=el(sl,'select');for(const name of ['All','Needs review',...reviewStates.filter(x=>x!==neutralStatus)])disposition.append(new Option(name,name));
+    const sl=el(filterRow,'label','Decision filter'),disposition=el(sl,'select');for(const name of ['All','Still open',neutralStatus,...reviewStates])disposition.append(new Option(name,name));
     function renderCategories(){
       categoryGrid.replaceChildren();subgroup.replaceChildren();const groups=summarizeFindingCategories(state.result.cases,state.decisions);
       const selected=groups.find(g=>g.id===state.filter)||groups[0];
-      for(const g of groups){const b=el(categoryGrid,'button','','wr-category');b.type='button';b.setAttribute('aria-pressed',String(g.id===selected.id));el(b,'strong',String(g.count));el(b,'b',g.label);el(b,'small',g.reviewed+' reviewed · '+(g.count-g.closed)+' still open');b.onclick=()=>{state.filter=g.id;state.subcategory='All';state.caseIndex=0;renderCategories();renderCases();};}
+      for(const g of groups){const b=el(categoryGrid,'button','','wr-category');b.type='button';b.setAttribute('aria-pressed',String(g.id===selected.id));el(b,'strong',String(g.count));el(b,'b',g.label);el(b,'small',g.closed+' no action · '+(g.count-g.closed)+' still open');b.onclick=()=>{state.filter=g.id;state.subcategory='All';state.caseIndex=0;renderCategories();renderCases();};}
       el(subgroup,'h4',selected.label+' · '+selected.count+' findings');el(subgroup,'p',selected.description,'wr-note');
       if(!selected.subcategories.length)el(subgroup,'p','No findings in this category.');
       for(const sub of selected.subcategories){const line=el(subgroup,'div','','wr-subcategory'),copy=el(line,'div');el(copy,'b',sub.type+' · '+sub.count);el(copy,'p',sub.description,'wr-note');const b=el(line,'button','Review '+sub.type);b.type='button';b.setAttribute('aria-pressed',String(state.subcategory===sub.type));b.onclick=()=>{state.subcategory=sub.type;state.caseIndex=0;renderCategories();renderCases();};}
@@ -322,19 +342,34 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
     const ql=el(filterRow,'label','Find line, person or model'),query=el(ql,'input');query.type='search';query.value=state.query;
     const progress=el(output,'p'),nav=el(output,'div','','wr-actions'),prev=el(nav,'button','Previous finding'),next=el(nav,'button','Next finding'),toggle=el(nav,'button','Show all findings'),list=el(output,'div','','wr-case-list');
     for(const b of [prev,next,toggle])b.type='button';
-    function renderCases(){list.replaceChildren();const all=state.result.cases,reviewed=all.filter(c=>(state.decisions.get(c.id)?.status||neutralStatus)!==neutralStatus).length;
-      const shown=all.filter(c=>findingCategory(c)===state.filter&&(state.subcategory==='All'||c.type===state.subcategory)&&(disposition.value==='All'||(state.decisions.get(c.id)?.status||neutralStatus)===disposition.value)&&(!state.query||fold([c.number,c.ours,c.theirs,c.type,assets.find(a=>c.number&&phone(a.phone)===c.number)?.person].join(' ')).includes(fold(state.query))));
+    function renderCases(){list.replaceChildren();const all=state.result.cases,reviewed=all.filter(c=>reviewStatus(state.decisions.get(c.id)?.status)!==neutralStatus).length;
+      const shown=all.filter(c=>findingCategory(c)===state.filter&&(state.subcategory==='All'||c.type===state.subcategory)&&(disposition.value==='All'||disposition.value==='Still open'&&reviewStatus(state.decisions.get(c.id)?.status)!=='No action needed'||reviewStatus(state.decisions.get(c.id)?.status)===disposition.value)&&(!state.query||fold([c.number,c.ours,c.theirs,c.type,assets.find(a=>c.number&&phone(a.phone)===c.number)?.person].join(' ')).includes(fold(state.query))));
       const window=reviewWindow(shown,state.caseIndex,state.showAll);state.caseIndex=window.current;
       const position=()=>state.showAll?shown.length+' shown':shown.length?'Finding '+(state.caseIndex+1)+' of '+shown.length:'No findings match';
-      progress.textContent=reviewed+' of '+all.length+' findings have a disposition · '+position();prev.disabled=state.showAll||state.caseIndex===0;next.disabled=state.showAll||state.caseIndex>=shown.length-1;toggle.textContent=state.showAll?'Review one at a time':'Show all findings';
+      progress.textContent=reviewed+' of '+all.length+' findings reviewed · '+position();prev.disabled=state.showAll||state.caseIndex===0;next.disabled=state.showAll||state.caseIndex>=shown.length-1;toggle.textContent=state.showAll?'Review one at a time':'Show all findings';
       for(const c of window.visible){const card=el(list,'article','','wr-case'),head=el(card,'div','','wr-case-title');el(head,'strong',c.type+(c.number?' · '+c.number:''));el(head,'span',c.priority,'wr-priority');el(card,'small',wirelessReviewCategories.find(g=>g.id===findingCategory(c)).label+' / '+findingDetail(c),'wr-note');
         const linked=assets.filter(a=>c.number&&phone(a.phone)===c.number);if(linked.length===1)el(card,'p',assetLabel(linked[0]),'wr-note');
-        const side=el(card,'div','','wr-side');for(const [name,value] of [['Triton inventory',c.ours],['Carrier report',c.theirs]]){const b=el(side,'div','','wr-value');el(b,'small',name);el(b,'strong',value);}
-        el(card,'p',c.why);el(card,'p','Next step: '+c.action,'wr-note');
+        const side=el(card,'div','','wr-side');for(const [name,value] of [['Our records',c.ours],['AT&T records',c.theirs]]){const b=el(side,'div','','wr-value');el(b,'small',name);el(b,'strong',value);}
+        const detail=el(card,'details');el(detail,'summary','Why was this flagged?');el(detail,'p',c.why);el(detail,'p',c.action,'wr-note');
         if(c.bill!=null)el(card,'small','Last bill '+money(c.bill)+(c.service!=null?' · Service '+money(c.service):'')+(c.balance!=null?' · Installment balance '+money(c.balance):''));
-        const d=state.decisions.get(c.id)||{status:neutralStatus,note:''};const label=el(card,'label','Review disposition'),sel=el(label,'select');for(const name of reviewStates)sel.append(new Option(name,name));sel.value=d.status;sel.disabled=state.busy;
-        const nl=el(card,'label','Evidence / explanation / next step'), note=el(nl,'textarea');note.rows=2;note.value=d.note;note.disabled=state.busy;note.placeholder='What did we verify? Is clarification needed?';
-        const save=()=>{if(['Confirmed discrepancy','Resolved'].includes(sel.value)&&!note.value.trim()){sel.setCustomValidity('Record your evidence or explanation before confirming or resolving.');sel.reportValidity();sel.value=state.decisions.get(c.id)?.status||neutralStatus;sel.setCustomValidity('');return;}state.decisions.set(c.id,{status:sel.value,note:note.value,reviewedBy:actor,updatedAt:new Date().toISOString()});markDirty();updateClarification();renderCategories();const n=all.filter(c=>(state.decisions.get(c.id)?.status||neutralStatus)!==neutralStatus).length;progress.textContent=n+' of '+all.length+' findings have a disposition · '+position();};sel.onchange=save;note.oninput=save;if(saveShared){const b=el(card,'button','Save review progress');b.type='button';b.disabled=state.busy;b.onclick=persistShared;}
+        const d=state.decisions.get(c.id)||{status:neutralStatus,note:''};let chosen=reviewStatus(d.status);
+        el(card,'h4',reviewQuestion(c));const choices=el(card,'div','','wr-options');choices.setAttribute('role','group');choices.setAttribute('aria-label','Choose a decision');
+        const buttons=[];for(const name of reviewStates){const b=el(choices,'button',name,'wr-decision');b.type='button';b.disabled=state.busy;b.setAttribute('aria-pressed',String(chosen===name));b.onclick=()=>{chosen=name;save();};buttons.push(b);}
+        const nl=el(card,'label','Notes (optional)'), note=el(nl,'textarea');note.rows=2;note.value=d.note;note.disabled=state.busy;note.placeholder='What did we confirm, or what needs to happen?';
+        const selected=el(card,'small',chosen===neutralStatus?'Choose a decision':chosen,'wr-note');
+        const save=()=>{state.decisions.set(c.id,{status:chosen,note:note.value,reviewedBy:actor,updatedAt:new Date().toISOString()});for(const b of buttons)b.setAttribute('aria-pressed',String(chosen===b.textContent));selected.textContent=chosen===neutralStatus?'Choose a decision':chosen;markDirty();updateClarification();renderCategories();const n=all.filter(c=>reviewStatus(state.decisions.get(c.id)?.status)!==neutralStatus).length;progress.textContent=n+' of '+all.length+' findings reviewed · '+position();if(remember)remember.disabled=state.busy||chosen!=='No action needed';};
+        let remember=null;
+        if(c.type==='Location label'&&c.priority!=='Priority'){
+          remember=el(card,'button','Remember these location codes for future reports');remember.type='button';remember.disabled=state.busy||chosen!=='No action needed';
+          remember.onclick=()=>{const id=locationRuleId(c.ours,c.theirs);if(!confirm('Confirm ALL occurrences of '+c.ours+' and '+c.theirs+' refer to the same location? Only this exact location-code pair will be remembered; other discrepancies will still be reviewed.'))return;
+            if(!state.locationRules.some(r=>r.id===id))state.locationRules.push({id,ours:c.ours,theirs:c.theirs,approvedBy:txt(actor),approvedAt:new Date().toISOString()});
+            applyLocationRules(all,state.decisions,state.locationRules);markDirty();renderRules();renderCategories();renderCases();
+          };
+        }
+        note.oninput=save;
+        if(saveShared){const b=el(card,'button','Save decision');b.type='button';b.disabled=state.busy;b.onclick=persistShared;}
+        else {const b=el(card,'button','Download review checkpoint');b.type='button';b.disabled=state.busy;b.onclick=()=>checkpoint.click();}
+
       }
     }
     prev.onclick=()=>{state.caseIndex--;renderCases()};next.onclick=()=>{state.caseIndex++;renderCases()};toggle.onclick=()=>{state.showAll=!state.showAll;renderCases()};filter.onchange=()=>{state.subcategory=filter.value;state.caseIndex=0;renderCategories();renderCases()};disposition.onchange=()=>{state.caseIndex=0;renderCases()};query.oninput=()=>{state.query=query.value;state.caseIndex=0;renderCases()};renderCategories();renderCases();
