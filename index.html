@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TRITON Management Portal</title>
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261218">
 <meta name="apple-mobile-web-app-title" content="Triton">
-<meta name="portal-release" content="personal-dashboard-270101"><link rel="stylesheet" href="/tritonstone/dashboard/personal-dashboard.css?v=270101"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=asset-audit261222"><link rel="stylesheet" href="/tritonstone/portal-audit.css?v=audit261222c"><style>
+<meta name="portal-release" content="personal-dashboard-weather-270101b"><link rel="stylesheet" href="/tritonstone/dashboard/personal-dashboard.css?v=270101b"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=asset-audit261222"><link rel="stylesheet" href="/tritonstone/portal-audit.css?v=audit261222c"><style>
 :root{color-scheme:dark;--ink:#f4f8ff;--muted:#c6d9f6;--line:#466589;--surface:#1c365c;--canvas:#132747;--charcoal:#162d50;--accent:#2856bd;--rail:232px}
 *{box-sizing:border-box}
 body{margin:0;background:var(--canvas);color:var(--ink);font:1rem/1.5 system-ui,-apple-system,sans-serif}
@@ -2021,19 +2021,6 @@ async function renderDashboard(view){
   if(!account)return;
   const owner=!employeeMode();
   const active=()=>!signal.aborted&&account===microsoftAccount&&preview===impersonator&&!portalSessionClosing;
-  const getToken=async(write)=>{
-    if(!active()||preview)throw Error('A current personal portal session is required.');
-    const request={scopes:[write?'Files.ReadWrite':'Files.Read'],account};
-    let result;
-    try{result=await microsoft.acquireTokenSilent(request)}
-    catch(error){
-      if(!write||error.name!=='InteractionRequiredAuthError')throw error;
-      if(!active())throw Error('Your portal session changed.');
-      result=await microsoft.acquireTokenPopup(request);
-    }
-    if(!active()||result.account?.homeAccountId!==account.homeAccountId||!result.accessToken)throw Error('Choose the same Triton Microsoft account used to sign in.');
-    return result.accessToken;
-  };
   const assigned=operatorRoutes();
   const links=[];
   const link=(route,label,group,params,grant)=>{
@@ -2055,9 +2042,9 @@ async function renderDashboard(view){
   if(owner)link('HR: Overview','Triton HR','work');
   else for(const route of assigned.filter(r=>r.startsWith('HR: ')))link(route,route.slice(4),'work');
   try{
-    const {mountPersonalDashboard}=await import(new URL('dashboard/personal-dashboard.mjs?v=270101',portalRoot));
+    const {mountPersonalDashboard,getDashboardToken}=await import(new URL('dashboard/personal-dashboard.mjs?v=270101b',portalRoot));
     if(!active())return;
-    mountPersonalDashboard(view,{identity:preview?preview.person:account,owner,preview:!!preview,links,recent:preview?[]:dashboardRecent,sessionStart:dashboardSessionStart,getToken,signal,
+    mountPersonalDashboard(view,{identity:preview?preview.person:account,owner,preview:!!preview,links,recent:preview?[]:dashboardRecent,sessionStart:dashboardSessionStart,getToken:write=>getDashboardToken(microsoft,account,write,()=>active()&&!preview),signal,
       openOperations:()=>{if(!active()||!owner)return;resourceRequest.abort();resourceRequest=new AbortController();view.replaceChildren();const back=node('button','Back to my dashboard','records-hub-back');back.onclick=()=>render();view.append(back);renderOperationsDashboard(view);}
     });
   }catch(error){if(active())view.replaceChildren(node('p','Your dashboard could not load. Refresh the portal to try again.'));}
@@ -5348,7 +5335,8 @@ const redirectPendingKey = 'triton.microsoft.redirect.pending';
 const mobileSignIn = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-const portalSignInScopes=['Files.Read','Sites.Read.All','Files.Read.All'];
+// Files.ReadWrite is already admin-consented tenant-wide; use it in the ordinary login so dashboard saves never need another consent prompt.
+const portalSignInScopes=['Files.Read','Files.ReadWrite','Sites.Read.All','Files.Read.All'];
 async function verifyViewer(account,result,reportFailure=false){
   try{
     if(!account||account.tenantId?.toLowerCase()!==oneDriveConfig.tenantId.toLowerCase())return false;

@@ -31,3 +31,43 @@
 .pd-edit-actions{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
 .pd-edit-actions button{padding:8px 10px}
 @media(max-width:720px){.pd-grid{grid-template-columns:1fr}.pd-hero{padding:20px}.pd-widget{padding:18px}.pd-edit-row>div:first-child{flex-basis:100%}}
+
+/* Weather imagery is a single lightweight, six-scene photographic sprite. */
+.pd-hero{position:relative;isolation:isolate;overflow:hidden;min-height:220px;padding:clamp(24px,3vw,44px);align-items:flex-end;background:#132743}
+.pd-hero::before{content:"";position:absolute;z-index:-2;inset:0;background-image:url('./weather-scenes.webp');background-size:200% 300%;background-position:100% 0;background-repeat:no-repeat}
+.pd-hero::after{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(90deg,#081a32e6 0%,#0b1b31a6 52%,#0c1d3438 100%),linear-gradient(0deg,#081a324d,transparent 65%);pointer-events:none}
+.pd-hero[data-scene="sun"]::before{background-position:0 0}
+.pd-hero[data-scene="night"]::before{background-position:100% 0}
+.pd-hero[data-scene="cloud"]::before{background-position:0 50%}
+.pd-hero[data-scene="rain"]::before{background-position:100% 50%}
+.pd-hero[data-scene="snow"]::before{background-position:0 100%}
+.pd-hero[data-scene="storm"]::before{background-position:100% 100%}
+.pd-hero .pd-date{color:#deebff;text-shadow:0 1px 5px #0009}
+.pd-hero h1{font-size:clamp(28px,4vw,44px);text-shadow:0 2px 12px #081a32bd}
+.pd-hello{min-width:0;max-width:100%}
+.pd-hero-weather{margin:10px 0 0;color:#e0efff;font-weight:550;font-size:15px;text-shadow:0 1px 8px #000c;overflow-wrap:anywhere}
+.pd-tools{align-items:center}
+.pd-secondary{background:#253f66;border:1px solid #6885ac;color:#f2f7ff}
+.pd-hero .pd-secondary{background:#10243de8;border-color:#b3cbec}
+.pd-widget[data-widget="weather"]{background:linear-gradient(135deg,#213d64,#172f50);border-color:#5775a0}
+.pd-weather-main{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:20px}
+.pd-weather-place{margin:0;color:#c6def7;font-weight:600;font-size:14px;overflow-wrap:anywhere}
+.pd-temperature{display:block;font-size:clamp(42px,6vw,64px);line-height:1.13;letter-spacing:-.06em;margin:4px 0}
+.pd-weather-condition{margin:0;font-size:16px;color:#e8f3ff}
+.pd-weather-details{display:flex;gap:20px;flex-wrap:wrap}
+.pd-weather-details div{display:grid;gap:3px;min-width:76px}
+.pd-weather-details small{color:#c4d9ed;font-size:13px}
+.pd-weather-details strong{font-size:18px}
+.pd-forecast{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 12px}
+.pd-forecast>div{display:flex;flex-direction:column;gap:4px;border:1px solid #45668e;background:#152e4d;border-radius:10px;padding:12px;min-width:0;overflow-wrap:anywhere}
+.pd-forecast strong{font-size:24px}
+.pd-forecast span{font-size:13px;color:#cadcf3}
+.pd-weather-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#d0e1f4}
+.pd-weather-foot small{font-size:12px}
+.pd-zip-form{display:grid;gap:12px;margin:16px 0 0}
+.pd-zip-form label{font-weight:650}
+.pd-zip-form input{width:100%;font-size:16px;padding:12px;border:1px solid #7598c6;border-radius:9px;background:#102c4b;color:#fff}
+.pd-zip-form p{margin:0}
+.pd-zip-form .pd-dialog-foot{display:flex;justify-content:flex-end;flex-wrap:wrap;padding:0}
+@media(max-width:720px){.pd-hero{min-height:225px;padding:22px;align-items:flex-end}.pd-hero::after{background:linear-gradient(90deg,#081a32e8,#0b1b31a0)}.pd-hero-weather{font-size:14px}.pd-forecast{grid-template-columns:repeat(2,minmax(0,1fr))}.pd-weather-details{gap:12px}.pd-tools{width:100%;gap:8px}.pd-tools button{flex:1;white-space:normal}}
+@media(max-width:720px){.pd-hero::before{left:auto;right:0;width:max(100%,850px)}}

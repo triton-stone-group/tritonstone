@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {firstName,greeting,cleanLayout,defaultLayout,availableWidgets,readLayout,writeLayout} from '../dashboard/personal-dashboard.mjs';
+import {firstName,greeting,cleanLayout,defaultLayout,availableWidgets,readLayout,writeLayout,getDashboardToken} from '../dashboard/personal-dashboard.mjs';
 test('greetings use first names and the device local time',()=>{
  for(const [name,hour,part] of [['Alex Example',9,'morning'],['Jordan Example',12,'afternoon'],['Taylor Example',17,'evening']]){
   assert.equal(greeting({name},new Date(2027,0,1,hour)), 'Good '+part+', '+name.split(' ')[0]+'!');
@@ -11,8 +11,8 @@ test('greetings use first names and the device local time',()=>{
  assert.equal(firstName({name:'Other Name',idTokenClaims:{given_name:'Jordan'}}),'Jordan');
 });
 test('personal layout defaults and catalog do not add company permissions',()=>{
- assert.deepEqual(defaultLayout().map(w=>w.id),['quick','recent']);
- assert.deepEqual(availableWidgets({links:[{group:'assets'}],owner:false}).map(w=>w[0]),['quick','recent','clock','assets']);
+ assert.deepEqual(defaultLayout().map(w=>w.id),['quick','recent','weather']);
+ assert.deepEqual(availableWidgets({links:[{group:'assets'}],owner:false}).map(w=>w[0]),['quick','recent','weather','clock','assets']);
  assert.deepEqual(cleanLayout([{id:'quick'},{id:'quick'},{id:'unknown'},{id:'operations',wide:false}],['quick','recent']),[{id:'quick',wide:false}]);
  assert.deepEqual(cleanLayout([],['quick','recent']),[]);
 });
@@ -34,10 +34,14 @@ test('account-specific OneDrive preferences survive across independent clients; 
  const signal=new AbortController().signal;
  assert.deepEqual((await readLayout('account-a',signal,request)).layout,defaultLayout());
  const custom=[{id:'clock',wide:true},{id:'recent',wide:false}];
- await writeLayout('account-a',custom,null,signal,request);
+ await writeLayout('account-a',custom,null,signal,request,'90210');
  assert.deepEqual((await readLayout('account-a',signal,request)).layout,custom);
+ assert.equal((await readLayout('account-a',signal,request)).weatherZip,'90210');
+ assert.equal((await readLayout('account-b',signal,request)).weatherZip,'');
  assert.deepEqual((await readLayout('account-b',signal,request)).layout,defaultLayout());
  await assert.rejects(writeLayout('account-a',defaultLayout(),null,signal,request),/another device/);
+ state.set('legacy',{tag:'legacy-etag',document:{version:1,widgets:[{id:'quick',wide:true}]}});
+ assert.deepEqual((await readLayout('legacy',signal,request)).layout,[{id:'quick',wide:true},{id:'weather',wide:true}]);
 });
 test('all new approved sessions replace the deep-link destination; active session reload does not',()=>{
  const src=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
@@ -53,4 +57,15 @@ test('all new approved sessions replace the deep-link destination; active sessio
  }
  assert.match(src,/employeeMode\(\)&&route!=='Dashboard'&&!operatorRoutes\(\)\.includes\(route\)/);
  assert.match(src,/nav\.replaceChildren\(drawerClose,brand,navButton\('Dashboard'\),\.\.\.modules\.map\(navButton\)\)/);
+});
+
+test('dashboard uses existing admin-consented scopes silently and rejects account switches without opening a consent popup',async()=>{
+ const account={homeAccountId:'a'},calls=[];
+ const silent={acquireTokenSilent:async request=>{calls.push(request.scopes);return {account,accessToken:'already-consented'}},acquireTokenPopup:()=>assert.fail('must not open consent')};
+ for(const write of [false,true])assert.equal(await getDashboardToken(silent,account,write,()=>true),'already-consented');
+ assert.deepEqual(calls,[['Files.Read'],['Files.ReadWrite']]);
+ await assert.rejects(getDashboardToken({acquireTokenSilent:async()=>{throw Error('interaction required')},acquireTokenPopup:()=>assert.fail('popup forbidden')},account,true,()=>true),/No new permission/);
+ await assert.rejects(getDashboardToken({acquireTokenSilent:async()=>({account:{homeAccountId:'other'},accessToken:'other'})},account,true,()=>true),/same Triton/);
+ const source=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ assert.match(source,/const portalSignInScopes=\['Files.Read','Files.ReadWrite','Sites.Read.All','Files.Read.All'\]/);
 });
