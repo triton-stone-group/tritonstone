@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const rosterSource=readFileSync(new URL('../devices/roster.mjs',import.meta.url),'utf8');
 const quickEvidence=rosterSource.slice(rosterSource.indexOf('  function attachQuickEvidence('),rosterSource.indexOf('  async function showDetails('));
-const quickStyles=rosterSource.slice(rosterSource.indexOf('.mdl-roster .asset-quick-evidence{'),rosterSource.indexOf('.mdl-roster .mdl-result small,.mdl-roster .mdl-result strong{'));
+const quickStyles=rosterSource.slice(rosterSource.indexOf('.mdl-roster .mdl-result:has(>.asset-quick-evidence)'),rosterSource.indexOf('.mdl-roster .mdl-result small,.mdl-roster .mdl-result strong{'));
 const baseStyles=readFileSync(new URL('../devices/roster.css',import.meta.url),'utf8');
 const browser=await chromium.launch({headless:true});
 try {
@@ -73,7 +73,8 @@ try {
  await page.waitForFunction(()=>document.querySelectorAll('.asset-quick-chip.positive').length===6);
  assert.equal(await page.locator('.asset-quick-chip').count(),6);
  assert.equal(await page.locator('.asset-quick-chip').first().evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(23, 63, 53)');
- assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2||[...document.querySelectorAll('.asset-quick-chip')].some(e=>e.scrollWidth>e.clientWidth+2||e.getBoundingClientRect().right>e.parentElement.getBoundingClientRect().right+2)),false,label+' quick evidence overflow');
+ const quickOverflow=await page.evaluate(()=>({page:document.documentElement.scrollWidth-innerWidth,chips:[...document.querySelectorAll('.asset-quick-chip')].filter(e=>e.scrollWidth>e.clientWidth+2||e.getBoundingClientRect().right>e.parentElement.getBoundingClientRect().right+2).map(e=>({text:e.textContent,scroll:e.scrollWidth,client:e.clientWidth,right:e.getBoundingClientRect().right,parent:e.parentElement.getBoundingClientRect().right}))}));
+ assert.ok(quickOverflow.page<=2&&!quickOverflow.chips.length,label+' quick evidence overflow: '+JSON.stringify(quickOverflow));
  assert.deepEqual(errors,[]);console.log(label+' QA passed');await page.close();
  }
 } finally {await browser.close();}
