@@ -12,7 +12,7 @@ let journal=new Map();let sharedItems=[];const fixtureOid='11111111-1111-4111-81
 const styles=[...fs.readFileSync('index.html','utf8').matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(x=>'<style>'+x[1]+'</style>').join('');
 const html=`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/devices/roster.css"><link rel="stylesheet" href="/assets/portal-design.css"><link rel="stylesheet" href="/assets/mobile-refinement.css">${styles}</head><body class="night"><main id="view" style="max-width:1500px;margin:0 auto;padding:10px"></main><script type="module">
 import {mountRoster} from '/devices/roster.mjs';
-import {configureAudit} from '/portal-audit.mjs?v=audit261223d';
+import {configureAudit} from '/portal-audit.mjs?v=entra-history261231h';
 import {discoverAuditTarget} from '/audit-target.mjs';
 const admin=!new URLSearchParams(location.search).has('viewer');
 configureAudit(()=>({id:'local-fixture',privatePilot:true,isOwner:admin,actorOid:'11111111-1111-4111-8111-111111111111',sharedList:()=>discoverAuditTarget({token:'fixture-only-metadata',siteName:'Fictional audit site',listName:'Fictional audit journal'}),getSharedToken:async()=> 'fixture-only-selected',getAppendToken:async()=> 'fixture-only',getReadToken:async()=> 'fixture-only'}));
@@ -114,7 +114,7 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
   await d.getByLabel('Device status',{exact:true}).selectOption('Retired / removed from circulation');
   await d.getByLabel('Reason / note').fill('Fictional transfer and end-of-life retirement.');
   await d.getByRole('button',{name:'Save changes'}).click();
-  await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).waitFor();
+  try{await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).waitFor();}catch(error){console.error('Fictional save dialog:',await d.innerText().catch(()=>page.locator('body').innerText()),'mock writes:',edits.length-1,'journal entries:',sharedItems.length,'page errors:',errors);throw error;}
   assert.equal(edits.at(-1)[0],key);
   const change=JSON.parse(edits.at(-1)[1]);assert.equal(change.location,'BRANCH-B');assert.equal(change.status,'Retired / removed from circulation');assert.equal(sharedItems.length,2);assert.equal(JSON.parse(sharedItems[0].fields.AuditPayload).phase,'started');assert.equal(JSON.parse(sharedItems[1].fields.AuditPayload).phase,'succeeded');
   assert.ok(await d.getByText('Removed from circulation',{exact:true}).isVisible());
