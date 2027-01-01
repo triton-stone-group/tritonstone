@@ -89,3 +89,39 @@ test('resuming archived reports retains decisions only for identical report pair
  const different={...makeWirelessState(),reportRefs:{stewardship:'new.xlsx',billing:'two.xlsx'},result:{cases:[c]}};
  resumeMatchingWirelessDecisions(different,previous);assert.equal(different.decisions.has('x'),false);
 });
+
+import {compatibleModemLabel} from '../devices/wireless-reconciliation.mjs';
+test('recognized modem/device pairs only remove model-label deltas; identity and other findings remain independent',()=>{
+ const n='2025550101';
+ const pair=(model,carrier,extra={},bExtra={})=>compareWireless({assets:[asset(n,model,extra)],billing:{lines:[{...readBilling(billing).lines[0],model:carrier,...bExtra}],dates:['2026-11-16'],warnings:[],shifted:false}});
+ assert.equal(modelKey('A3472'),modelKey('iPhone 18 Pro'));
+ assert.notEqual(modelKey('iPhone 17 Pro (A3472)'),modelKey('iPhone 18 Pro'));
+ assert.notEqual(modelKey('iPad Air (4th generation) (A2153)'),modelKey('iPad Air (3rd generation)'));
+ assert.equal(modelKey('A2153'),modelKey('iPad Air (3rd generation)'));
+ assert.equal(modelKey('iPad Air (A2153)'),modelKey('iPad Air (3rd generation)'));
+ assert.equal(modelKey('iPad (A2428)'),modelKey('iPad (10.2-inch, 8th generation)'));
+ assert.equal(modelKey('A2428'),modelKey('iPad (8th generation)'));
+ assert.equal(compatibleModemLabel('Dell Pro 14 2-in-1','EXM-G1A'),true);
+ assert.equal(compatibleModemLabel('Cradlepoint W1850-5GB','EM9190'),true);
+ assert.equal(compatibleModemLabel('Dell Pro 14 2-in-1','EM9190'),false);
+ assert.notEqual(modelKey('EXM-G1A'),modelKey('Pro 14 2 in 1'));
+ for(const [device,modem] of [['Pro 14 2 in 1','EXM-G1A'],['W1850-5GB','EM9190']]){
+  const r=pair(device,modem,{imei:'',serial:''},{serial:''});
+  assert.equal(r.summary.recognizedModemLabels,1);
+  assert.ok(!r.cases.some(c=>c.id==='model-'+n));
+  assert.ok(r.cases.some(c=>c.type==='Identifier incomplete'));
+  assert.ok(r.cases.some(c=>c.type==='No reported usage'));
+  const conflict=pair(device,modem,{imei:'111111111111111'});
+  assert.equal(conflict.summary.recognizedModemLabels,0);
+  assert.ok(conflict.cases.some(c=>c.type==='IMEI difference'));
+  assert.ok(conflict.cases.some(c=>c.type==='Modem vs device label'));
+  const serialConflict=pair(device,modem,{serial:'DIFFERENT'});
+  assert.ok(serialConflict.cases.some(c=>c.type==='Serial difference'));
+  assert.equal(serialConflict.summary.recognizedModemLabels,0);
+ }
+ assert.ok(pair('Unrelated laptop','EXM-G1A').cases.some(c=>c.type==='Modem vs device label'));
+ assert.ok(pair('iPhone 13 Pro','iPhone 17 Pro').cases.some(c=>c.type==='Model difference'));
+ const apple=pair('iPhone 18 Pro','A3472');
+ assert.ok(!apple.cases.some(c=>c.type==='Model difference'));
+ assert.deepEqual(apple.summary.modelCounts,[{model:'iPhone 18 Pro',portal:1,carrier:1,delta:0}]);
+});
