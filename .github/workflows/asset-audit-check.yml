@@ -55,9 +55,16 @@ jobs:
         run: |
           python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/portal-test-http.log 2>&1 &
           server=$!
-          trap 'kill "$server"' EXIT
-          for i in {1..30}; do curl -fsS http://127.0.0.1:8765/tests/portal-audit-fixture.html >/dev/null && break; sleep 1; done
-          node tests/portal-audit-browser.mjs
-          node tests/shared-asset-browser.cjs
-          node tests/operations-browser.mjs
-
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          ready=false
+          for i in {1..30}; do
+            if curl --fail --silent --max-time 2 http://127.0.0.1:8765/tests/portal-audit-fixture.html >/dev/null; then ready=true; break; fi
+            if ! kill -0 "$server" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then echo 'Fixture server did not become ready'; cat /tmp/portal-test-http.log; exit 1; fi
+          status=0
+          node tests/portal-audit-browser.mjs || status=1
+          node tests/shared-asset-browser.cjs || status=1
+          node tests/operations-browser.mjs || status=1
+          exit "$status"
