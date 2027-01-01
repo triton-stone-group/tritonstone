@@ -2,21 +2,22 @@ const {chromium}=require('playwright');
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=process.cwd(),host='127.0.0.1';fs.mkdirSync('.audit-local',{recursive:true});
 const row=(row,fields)=>({row,sheet:'MDL',fields:Object.entries(fields).map(([label,value])=>({label,key:label.toLowerCase(),value}))});
-const rows=[row(12,{'Tag #':'TEST-101','Serial #':'TESTABC','Device Name':'Fictional Laptop A','Name':'Example Person A','Location':'BRANCH-A','Manufacturer':'Test Manufacturer','Device Type':'Laptop','Model':'Test Laptop','Status':'In service','Old User':'Example Former User','Notes':'12/5/25--Assigned to Example Former User. 12/14/26--Returned for repair. 12/20/26--Issued to Example Person A.'}),row(13,{'Tag #':'TEST-102','Serial #':'TESTXYZ','Device Name':'Fictional Laptop B','Name':'Example Person A','Location':'BRANCH-A','Manufacturer':'Test Manufacturer','Device Type':'Laptop','Model':'Test Laptop','Status':'In inventory'})];
+const rows=[row(12,{'Tag #':'TEST-101','Serial #':'TESTABC','Device Name':'Fictional Laptop A','Name':'Example Person A','Location':'BRANCH-A','Manufacturer':'Test Manufacturer','Device Type':'Laptop','Model':'Test Laptop','Status':'In service','Old User':'Example Former User','Notes':'12/5/25--Assigned to Example Former User. 12/14/26--Returned for repair. 12/20/26--Issued to Example Person A.'}),row(13,{'Tag #':'TEST-102','Serial #':'TESTXYZ','Device Name':'Fictional Laptop B','Name':'Example Person A','Location':'BRANCH-A','Manufacturer':'Test Manufacturer','Device Type':'Laptop','Model':'Test Laptop','Status':'In inventory'}),row(14,{'Tag #':'TEST-103','Serial #':'TESTAPPLE1','Device Name':'Fictional iPhone','Name':'Example Person A','Location':'BRANCH-A','Manufacturer':'Apple','Device Type':'Phone','Model':'iPhone 16 Pro Max','Status':'In service','IMEI':'999999999999999'})];
 const key='serial=testabc|tag=test101|device=fictionallaptopa';
 let edits=[['Asset key','Changed fields','Saved at UTC']];
 let carrierMode='missing';
+let snapshotReads=0;
 const carrierRows=[{...row(3,{'Serial #':'FAKE-CELL-001','Tag #':'TEST-CELL','Device Name':'Fictional Phone','Name':'Example Person A','Location':'BRANCH-A','Device Type':'Phone','Model':'Test Phone','Cell Number':'2025550100'}),sheet:'AT&T List'},{...row(4,{'Tag #':'TEST-101','Serial #':'TESTABC','Device Name':'Fictional Laptop A','Name':'Example Person A','Location':'BRANCH-A','Device Type':'Laptop'}),sheet:'AT&T List'}];
 let journal=new Map();let sharedItems=[];const fixtureOid='11111111-1111-4111-8111-111111111111';
 const styles=[...fs.readFileSync('index.html','utf8').matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(x=>'<style>'+x[1]+'</style>').join('');
 const html=`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/devices/roster.css"><link rel="stylesheet" href="/assets/portal-design.css"><link rel="stylesheet" href="/assets/mobile-refinement.css">${styles}</head><body class="night"><main id="view" style="max-width:1500px;margin:0 auto;padding:10px"></main><script type="module">
 import {mountRoster} from '/devices/roster.mjs';
-import {configureAudit} from '/portal-audit.mjs?v=audit261223d';
+import {configureAudit} from '/portal-audit.mjs?v=entra-history261231h';
 import {discoverAuditTarget} from '/audit-target.mjs';
 const admin=!new URLSearchParams(location.search).has('viewer');
 configureAudit(()=>({id:'local-fixture',privatePilot:true,isOwner:admin,actorOid:'11111111-1111-4111-8111-111111111111',sharedList:()=>discoverAuditTarget({token:'fixture-only-metadata',siteName:'Fictional audit site',listName:'Fictional audit journal'}),getSharedToken:async()=> 'fixture-only-selected',getAppendToken:async()=> 'fixture-only',getReadToken:async()=> 'fixture-only'}));
 const node=(tag,txt='',cls='')=>{const e=document.createElement(tag);if(txt)e.textContent=txt;if(cls)e.className=cls;return e};
-await mountRoster(document.getElementById('view'),new AbortController().signal,{node,account:admin?'thumphrey@tritonstone.com':'viewer@example.invalid',userId:'fictional',getToken:async()=> 'fixture-only',getPersonalToken:async()=> 'fixture-only',getWorkbookWriteToken:async()=> 'fixture-only',loadBranches:async()=>[{code:'BRANCH-A',branchName:'Test Branch A',values:{}},{code:'BRANCH-B',branchName:'Test Branch B',values:{}}]});
+await mountRoster(document.getElementById('view'),new AbortController().signal,{node,account:admin?'thumphrey@tritonstone.com':'viewer@example.invalid',userId:'fictional',assetOperator:!admin,assetGrants:admin?[]:['asset:equipment'],getToken:async()=> 'fixture-only',getPersonalToken:async()=> 'fixture-only',getWorkbookWriteToken:async()=> 'fixture-only',loadBranches:async()=>[{code:'BRANCH-A',branchName:'Test Branch A',values:{}},{code:'BRANCH-B',branchName:'Test Branch B',values:{}}]});
 </script></body></html>`;
 const server=http.createServer((req,res)=>{
  const u=new URL(req.url,'http://localhost');
@@ -32,7 +33,35 @@ const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath
 try{
 for(const size of [{width:1440,height:900},{width:390,height:844}]){
  const context=await browser.newContext({viewport:size,deviceScaleFactor:1,isMobile:size.width<500,hasTouch:size.width<500});
- const page=await context.newPage();page.setDefaultTimeout(12000);edits=[['Asset key','Changed fields','Saved at UTC']];carrierMode='missing';journal.clear();sharedItems=[];const errors=[];page.on('pageerror',err=>errors.push(err.message));
+ const page=await context.newPage();page.setDefaultTimeout(12000);
+ // Mobile Chromium exposes a layout viewport and a shifted visual viewport after scrolling/focus.
+ // Use a real touch only after checking the target's visible hit point; never force an interaction.
+ async function tapUI(target){
+  if(size.width>=500)return target.click();
+  await target.waitFor({state:'visible'});assert.ok(await target.isEnabled(),'touch target must be enabled');
+  let point;
+  for(let attempt=0;attempt<4;attempt++){
+   point=await target.evaluate(async el=>{
+   el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+   let result;
+   for(let i=0;i<30;i++){
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    if(!el.isConnected)return {hit:false,label:'result was replaced'};
+    const r=el.getBoundingClientRect(),v=visualViewport;
+    const l=Math.max(r.left,v.offsetLeft),right=Math.min(r.right,v.offsetLeft+v.width),t=Math.max(r.top,v.offsetTop),bottom=Math.min(r.bottom,v.offsetTop+v.height);
+    const x=(l+right)/2,y=(t+bottom)/2,hit=document.elementFromPoint(x,y);
+    result={label:el.getAttribute('aria-label')||el.textContent.trim(),x:(x-v.offsetLeft)*v.scale,y:(y-v.offsetTop)*v.scale,hit:right>l&&bottom>t&&(el===hit||el.contains(hit)),viewport:{width:v.width,height:v.height,offsetLeft:v.offsetLeft,offsetTop:v.offsetTop,scale:v.scale}};
+    if(result.hit)return result;
+   }
+   return result;
+   });
+   if(point.hit)break;
+  }
+  assert.ok(point.hit,'touch target must be hit-testable: '+JSON.stringify(point));
+  assert.ok(point.x>=0&&point.y>=0&&point.x<point.viewport.width*point.viewport.scale&&point.y<point.viewport.height*point.viewport.scale,'touch must remain in the visible viewport');
+  await page.touchscreen.tap(point.x,point.y);
+ }
+ edits=[['Asset key','Changed fields','Saved at UTC']];carrierMode='missing';snapshotReads=0;journal.clear();sharedItems=[];const errors=[];page.on('pageerror',err=>errors.push(err.message));
  await context.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url()),p=decodeURIComponent(url.pathname),method=req.method();
   if(url.origin===base)return route.continue();
@@ -43,6 +72,10 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
   if(url.hostname==='fixture.invalid'&&p==='/carrier')return json([{name:'AT&T List',records:carrierRows}]);
   if(url.hostname==='fixture.invalid'&&p==='/carrier-snapshot')return json({importedAt:'2026-12-20T12:00:00Z',rows:carrierRows});
   if(url.hostname==='fixture.invalid'&&p==='/people')return json({});
+  if(url.hostname==='fixture.sharepoint.com'&&p==='/workspace-one-fixture'){snapshotReads++;return json({schema:1,source:'workspace-one',refreshedUtc:new Date().toISOString(),devices:{TESTAPPLE1:{serialNumber:'TESTAPPLE1',enrollmentStatus:'Enrolled',ownership:'Corporate',platform:'iOS',model:'Fictional iPhone',imei:'999999999999999'}}});}
+  if(url.hostname==='fixture.sharepoint.com'&&p==='/apple-business-fixture'){snapshotReads++;return json({schema:1,source:'apple-business',refreshedUtc:new Date().toISOString(),devices:{TESTAPPLE1:{serialNumber:'TESTAPPLE1',status:'ASSIGNED',model:'Fictional iPhone',productFamily:'iPhone',imeis:['999999999999999']}}});}
+  if(p.endsWith('/workspace-one-snapshot.json'))return json({'@microsoft.graph.downloadUrl':'https://fixture.sharepoint.com/workspace-one-fixture'});
+  if(p.endsWith('/apple-business-snapshot.json'))return json({'@microsoft.graph.downloadUrl':'https://fixture.sharepoint.com/apple-business-fixture'});
   if(url.hostname==='cdn.sheetjs.com')return route.fulfill({status:200,headers:cors,contentType:'text/javascript',body:'export function read(){return {SheetNames:["Active List"],Sheets:{"Active List":{}}}};export const utils={sheet_to_json:()=>[["Name"],["Example Person A"],["Example Person B"]]};'});
   if(url.hostname!=='graph.microsoft.com')return route.abort();
   if(p==='/v1.0/sites'&&url.searchParams.has('search')){
@@ -78,8 +111,23 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
   return json({},404);
  });
  await page.goto(base+'/?inventory=assets');
- await page.getByText(/Inventory updated/).waitFor({timeout:15000});
- await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).click();
+ await page.waitForFunction(()=>!document.querySelector('.mdl-actions button')?.disabled);await page.getByRole('button',{name:/^Details for /}).first().waitFor({timeout:15000});
+ await page.getByRole('searchbox',{name:'Search inventory'}).fill('TESTAPPLE1');
+ await page.waitForFunction(()=>{const list=document.querySelector('.mdl-results');return list&&!list.inert&&list.querySelectorAll('.mdl-audit-open').length===1&&list.querySelector('.mdl-audit-open')?.getAttribute('aria-label')==='Audit history for Fictional iPhone'});
+ await tapUI(page.getByRole('button',{name:'Details for Fictional iPhone',exact:true}));
+ const mobileDetail=page.locator('dialog[open]');
+ await mobileDetail.getByRole('heading',{name:'Workspace ONE · read-only evidence'}).waitFor();
+ await mobileDetail.getByRole('heading',{name:'Apple Business Manager · read-only evidence'}).waitFor();
+ assert.ok(await mobileDetail.getByText('Enrolled',{exact:true}).isVisible());
+ assert.ok(await mobileDetail.getByText('ASSIGNED',{exact:true}).isVisible());
+ assert.equal(await mobileDetail.getByText(/Exact serial match/).count(),2);
+ assert.equal(snapshotReads,2,'each private API snapshot read exactly once');
+ assert.equal(edits.length,1,'API evidence must not write asset assignments');
+ await tapUI(mobileDetail.getByRole('button',{name:'Close',exact:true}));
+ await page.getByRole('searchbox',{name:'Search inventory'}).fill('TESTABC');
+ await page.waitForFunction(()=>{const list=document.querySelector('.mdl-results');return list&&!list.inert&&list.querySelectorAll('.mdl-audit-open').length===1&&list.querySelector('.mdl-audit-open')?.getAttribute('aria-label')==='Audit history for Fictional Laptop A'});
+ console.log('PASS',size,'both private API evidence panels, exact serial match and no inventory writes');
+ await tapUI(page.getByRole('button',{name:'Audit history for Fictional Laptop A'}));
  const d=page.locator('dialog[open]');
  await d.getByRole('heading',{name:'Device audit history'}).waitFor();
  assert.ok(await d.getByText('Example Former User',{exact:true}).isVisible());
@@ -90,58 +138,60 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  assert.ok(dimensions.dialogWidth<=size.width);assert.ok(dimensions.bodyScroll<=dimensions.body+2,JSON.stringify(dimensions));
  await page.screenshot({path:'.audit-local/shared-device-'+size.width+'.png'});
  {
-  await d.getByRole('button',{name:'Add note / edit'}).click();
-  await d.getByRole('button',{name:'View assignment & device status'}).click();
+  await tapUI(d.getByRole('button',{name:'Add note / edit'}));
+  await tapUI(d.getByRole('button',{name:'View assignment & device status'}));
   await d.getByLabel('Location',{exact:true}).selectOption('BRANCH-B');
   await d.getByLabel('Device status',{exact:true}).selectOption('Retired / removed from circulation');
   await d.getByLabel('Reason / note').fill('Fictional transfer and end-of-life retirement.');
-  await d.getByRole('button',{name:'Save changes'}).click();
-  await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).waitFor();
+  const saveButton=d.getByRole('button',{name:'Save changes',exact:true});
+  await d.getByLabel('Reason / note').press('Tab');
+  await tapUI(saveButton);
+  try{await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).waitFor();}catch(error){console.error('Fictional save dialog:',await d.innerText().catch(()=>page.locator('body').innerText()),'mock writes:',edits.length-1,'journal entries:',sharedItems.length,'page errors:',errors);throw error;}
   assert.equal(edits.at(-1)[0],key);
   const change=JSON.parse(edits.at(-1)[1]);assert.equal(change.location,'BRANCH-B');assert.equal(change.status,'Retired / removed from circulation');assert.equal(sharedItems.length,2);assert.equal(JSON.parse(sharedItems[0].fields.AuditPayload).phase,'started');assert.equal(JSON.parse(sharedItems[1].fields.AuditPayload).phase,'succeeded');
   assert.ok(await d.getByText('Removed from circulation',{exact:true}).isVisible());
   const fleet=await page.evaluate(async()=>{const {operationsFleet}=await import('/devices/roster.mjs');return operationsFleet({account:'thumphrey@tritonstone.com',userId:'fictional',getToken:async()=> 'fixture-only'},new AbortController().signal);});
-  const changed=fleet.items.find(x=>x.tag==='TEST-101');
-  assert.equal(changed.location,'BRANCH-B');assert.equal(changed.status,'Retired / removed from circulation');assert.equal(changed.person,'Example Person A');
+  assert.equal(fleet.items.filter(x=>x.tag==='TEST-101').length,0,'retired asset is excluded from the active fleet');assert.ok(fleet.items.some(x=>x.tag==='TEST-102'),'active stock remains in the fleet');
   assert.equal(fleet.carrier.status,'Unavailable');
   const readFresh=()=>page.evaluate(async()=>{const {operationsFleet}=await import('/devices/roster.mjs');return operationsFleet({account:'thumphrey@tritonstone.com',userId:'fictional',getToken:async()=> 'fixture-only'},new AbortController().signal);});
   carrierMode='live';
-  const live=await readFresh();assert.equal(live.carrier.status,'Live shared workbook');assert.equal(live.items.filter(x=>x.tag==='TEST-CELL').length,1);assert.equal(live.items.filter(x=>x.tag==='TEST-101').length,1);assert.equal(live.items.find(x=>x.tag==='TEST-101').location,'BRANCH-B');assert.ok(live.items.find(x=>x.tag==='TEST-CELL').phone);
+  const live=await readFresh();assert.equal(live.carrier.status,'Live shared workbook');assert.equal(live.items.filter(x=>x.tag==='TEST-CELL').length,1);assert.equal(live.items.filter(x=>x.tag==='TEST-101').length,0,'carrier supplement must not restore retired stock');assert.ok(live.items.find(x=>x.tag==='TEST-CELL').phone);
   carrierMode='snapshot';
   const saved=await readFresh();assert.equal(saved.carrier.status,'Saved carrier snapshot');assert.equal(saved.carrier.date,'2026-12-20T12:00:00Z');assert.equal(saved.items.filter(x=>x.tag==='TEST-CELL').length,1);
   carrierMode='missing';
 
  }
- await d.getByRole('button',{name:'Close',exact:true}).click();
- await page.getByRole('button',{name:'Audit history for Fictional Laptop B'}).click();
+ await tapUI(d.getByRole('button',{name:'Close',exact:true}));
+ await page.getByRole('searchbox',{name:'Search inventory'}).fill('TESTXYZ');
+ await page.waitForFunction(()=>{const list=document.querySelector('.mdl-results');return list&&!list.inert&&list.querySelectorAll('.mdl-audit-open').length===1&&list.querySelector('.mdl-audit-open')?.getAttribute('aria-label')==='Audit history for Fictional Laptop B'});
+ await tapUI(page.getByRole('button',{name:'Audit history for Fictional Laptop B'}));
  await d.getByText('No activity recorded yet',{exact:true}).waitFor();
- await d.getByRole('button',{name:'Close',exact:true}).click();
- await page.reload();await page.getByText(/Inventory updated/).waitFor({timeout:15000});await page.getByRole('button',{name:'Audit log',exact:true}).click();
+ await tapUI(d.getByRole('button',{name:'Close',exact:true}));
+ await page.reload();await page.waitForFunction(()=>!document.querySelector('.mdl-actions button')?.disabled);await page.getByRole('button',{name:/^Details for /}).first().waitFor({timeout:15000});await tapUI(page.getByRole('button',{name:'Administration',exact:true}));await tapUI(page.getByRole('button',{name:'Audit log',exact:true}));
  await page.getByRole('heading',{name:'Global asset audit log'}).waitFor();
  await page.getByLabel('Search activity').fill('TEST-101');
  await page.locator('.asset-history-row').first().waitFor();
  const summary=page.locator('.asset-history-row').first();
- if((await summary.locator('..').getAttribute('open'))===null)await summary.click();
- await page.getByRole('button',{name:'Open device audit history'}).click();
+ if((await summary.locator('..').getAttribute('open'))===null)await tapUI(summary);
+ await tapUI(page.getByRole('button',{name:'Open device audit history'}));
  await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).waitFor();
  assert.ok(await d.getByText('Microsoft-verified Test Administrator',{exact:false}).isVisible());
  assert.ok(await d.locator('.asset-current-grid').getByText('BRANCH-B',{exact:true}).isVisible());
  assert.ok(await d.locator('.asset-current-grid').getByText('Retired / removed from circulation',{exact:true}).isVisible());
- await d.getByRole('button',{name:'Close',exact:true}).click();
+ await tapUI(d.getByRole('button',{name:'Close',exact:true}));
  await page.screenshot({path:'.audit-local/shared-global-'+size.width+'.png'});
  assert.deepEqual(errors,[]);
  console.log('PASS',size,dimensions,'transfer/retirement saved, reopened; global and empty history');
  await page.goto(base+'/?inventory=audit&viewer=1');
- await page.getByRole('button',{name:'Asset explorer',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Equipment',exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Audit log',exact:true}).count(),0);
- await page.getByRole('button',{name:'Asset explorer',exact:true}).click();
- try{await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).waitFor({timeout:20000});}catch(error){console.error('Viewer fixture rendered:',(await page.locator('body').innerText()).slice(0,1800),'Page errors:',errors);throw error;}
- await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).click();
+ await tapUI(page.getByRole('button',{name:'Equipment',exact:true}));
+ try{await page.getByRole('button',{name:'Audit history for Fictional Laptop B'}).waitFor({timeout:20000});}catch(error){console.error('Viewer fixture rendered:',(await page.locator('body').innerText()).slice(0,1800),'Page errors:',errors);throw error;}
+ assert.equal(await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).count(),0,'retired record is not in active equipment');
+ await tapUI(page.getByRole('button',{name:'Audit history for Fictional Laptop B'}));
  await d.getByText('Private administrator audit details are not included in this view.').waitFor();
- assert.ok(await d.getByText('Example Former User',{exact:true}).isVisible());
  assert.equal(await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).count(),0);
  await context.close();
 }
 }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1});
-
