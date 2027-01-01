@@ -79,7 +79,7 @@ export function snapshotQuickLook(kind,record,result,unique,applicable=true){
 // An explicit link click may copy a lookup value locally; it makes no API call.
 const consoleLinks=Object.freeze({
   cell:'https://www.wireless.att.com/business/index.jsp',
-  mdm:'https://cn927.awmdm.com/AirWatch/Login',
+  mdm:'https://cn927.awmdm.com/AirWatch/#/Device/List',
   intune:'https://intune.microsoft.com/?ref=AdminCenter#view/Microsoft_Intune_DeviceSettings/DevicesMenu/~/allDevices',
   apple:'https://business.apple.com/login?r=https%253A%252F%252Fbusiness.apple.com%252F'
 });

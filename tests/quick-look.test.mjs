@@ -76,6 +76,7 @@ test('confirmed enrollment is positive and confirmed non-enrollment is negative,
 });
 test('console links use verified login and device inventory entry points',()=>{
   assert.equal(new URL(consoleShortcut('mdm',record()).href).hostname,'cn927.awmdm.com');
+  assert.equal(new URL(consoleShortcut('mdm',record()).href).hash,'#/Device/List');
   assert.match(consoleShortcut('intune',record()).href,/allDevices$/);
   assert.equal(new URL(consoleShortcut('apple',record()).href).pathname,'/login');
 });
