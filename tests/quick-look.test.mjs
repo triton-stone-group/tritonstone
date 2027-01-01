@@ -59,3 +59,23 @@ test('console shortcuts never send private identifiers in external URLs',()=>{
   assert.equal(consoleShortcut('intune',{model:'Example laptop'},'',true).lookup,'Example laptop');
   assert.equal(consoleShortcut('unknown',sample,phone,true).href,'');
 });
+
+test('confirmed enrollment is positive and confirmed non-enrollment is negative, but stale and missing evidence never imply current status',()=>{
+  const result={time:Date.now(),stale:false,data:{devices:{[serial]:{serialNumber:serial,enrollmentStatus:'Unenrolled',imei}}}};
+  assert.equal(snapshotQuickLook('mdm',record(),result,true).tone,'negative');
+  assert.equal(snapshotQuickLook('mdm',record(),result,true).filter,'negative');
+  assert.equal(snapshotQuickLook('mdm',record(),{...result,stale:true},true).tone,'attention');
+  assert.equal(snapshotQuickLook('mdm',record(),null,true).tone,'attention');
+  const absent=snapshotQuickLook('mdm',record(),{...result,data:{devices:{}}},true);
+  assert.equal(absent.tone,'negative');
+  assert.equal(absent.value,'No exact match');
+  assert.match(absent.note,/enrollment not established/);
+  const appleResult={time:Date.now(),stale:false,data:{devices:{[serial]:{serialNumber:serial,status:'Released',imeis:[imei]}}}};
+  assert.equal(snapshotQuickLook('apple',record(),appleResult,true).tone,'negative');
+  assert.equal(snapshotQuickLook('apple',record(),appleResult,true,false).tone,'neutral');
+});
+test('console links use verified login and device inventory entry points',()=>{
+  assert.equal(new URL(consoleShortcut('mdm',record()).href).hostname,'cn927.awmdm.com');
+  assert.match(consoleShortcut('intune',record()).href,/allDevices$/);
+  assert.equal(new URL(consoleShortcut('apple',record()).href).pathname,'/login');
+});

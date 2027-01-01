@@ -12,7 +12,7 @@ import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
 import {extractRows} from '../knowbe4/report.mjs?v=4';
 import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=verifieddocs261231';
 import {showProductPhoto} from './product-photo-render.mjs?v=applepairs1';
-import {carrierQuickLook,quickMetadata,snapshotQuickLook,consoleShortcut} from './quick-look.mjs?v=270101v';
+import {carrierQuickLook,quickMetadata,snapshotQuickLook,consoleShortcut} from './quick-look.mjs?v=270101w';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {renderDeviceConfiguration,verifiedModelDocumentation} from './device-configuration.mjs?v=verifieddocs261231';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
@@ -1363,7 +1363,7 @@ export async function mountRoster(view, signal, {
     rosterStatus = node('p', '', 'mdl-status');
   const quickColumns=node('div','','equipment-quick-columns');quickColumns.setAttribute('aria-hidden','true');
   const quickLegend=node('div','','equipment-quick-legend'),quickPager=node('div','','equipment-quick-pagination'),quickShown=node('span','','equipment-quick-shown');
-  for(const [tone,label] of [['positive','Recorded active / enrolled / assigned'],['attention','Unverified, stale or needs review'],['negative','Recorded inactive'],['neutral','No recorded line / not assessed']])quickLegend.append(node('span',label,'quick-legend-'+tone));
+  for(const [tone,label] of [['positive','Recorded active / enrolled / assigned'],['attention','Unverified, stale or needs review'],['negative','Inactive, not enrolled or no exact match'],['neutral','No recorded line / not assessed']])quickLegend.append(node('span',label,'quick-legend-'+tone));
   quickLegend.append(node('small','Cellular bars show recorded service availability, not measured signal. Brand colors identify integrations; gray status means not recorded, not applicable, restricted or not assessed.'));
   quickPager.append(quickShown,previous,more);
   explorer.append(rosterStatus,quickColumns,list,quickPager,quickLegend);
@@ -1405,7 +1405,7 @@ export async function mountRoster(view, signal, {
   const staticSelect=(select,items)=>select.replaceChildren(...items.map(([value,label])=>new Option(label,value)));
   staticSelect(selectors.assignmentStatus,[['','Status: All'],['assigned','Assigned'],['stock','In stock'],['unassigned','Unassigned'],['historical','Retired / disposed']]);
   staticSelect(selectors.carrier,[['','Carrier: All'],['positive','Recorded active'],['attention','Unverified / review'],['negative','Recorded inactive'],['neutral','No line / Wi-Fi only']]);
-  const evidenceOptions=label=>[['',label+': All'],['positive',label==='MDM'?'Enrolled':'Assigned'],['unmatched','No exact match'],['review','Needs review / stale'],['other','Other recorded status'],['na','Not applicable / assessed']];
+  const evidenceOptions=label=>[['',label+': All'],['positive',label==='MDM'?'Enrolled':'Assigned'],['negative',label==='MDM'?'Not enrolled / inactive':'Unassigned / released'],['unmatched','No exact match'],['review','Needs review / stale'],['other','Other recorded status'],['na','Not applicable / assessed']];
   staticSelect(selectors.mdm,evidenceOptions('MDM'));staticSelect(selectors.abm,evidenceOptions('ABM'));
   const evidenceFields=[];
   for(const [select,label] of [[selectors.assignmentStatus,'Asset status'],[selectors.carrier,'AT&T carrier status'],[selectors.mdm,'Workspace ONE status'],[selectors.abm,'Apple Business Manager status']]){
@@ -2165,9 +2165,10 @@ export async function mountRoster(view, signal, {
 .mdl-roster .asset-quick-chip[data-integration="cell"]{--brand:#55d6ff;--surface:#102d42;--border:#27708c}
 .mdl-roster .asset-quick-chip[data-integration="mdm"]{--brand:#c2a2ff;--surface:#2a2049;--border:#6c4d9f}
 .mdl-roster .asset-quick-chip[data-integration="apple"]{--brand:#d7e1ee;--surface:#29374b;--border:#60758d}
-.mdl-roster .asset-quick-chip.asset-quick-tone-positive{--state:#8ff0bc}
+.mdl-roster .asset-quick-chip.asset-quick-tone-positive{--state:#48f58c}
 .mdl-roster .asset-quick-chip.asset-quick-tone-attention{--state:#ffd88a}
-.mdl-roster .asset-quick-chip.asset-quick-tone-negative{--state:#ff9ca8}
+.mdl-roster .asset-quick-chip.asset-quick-tone-negative{--state:#ff667a}
+.mdl-roster .asset-quick-chip:is(.asset-quick-tone-positive,.asset-quick-tone-negative) b{font-weight:850;letter-spacing:.015em}
 .mdl-roster .asset-quick-chip svg{width:26px;height:26px;flex:0 0 26px;margin-top:2px;color:var(--brand)}
 .mdl-roster .asset-quick-chip[data-integration="cell"] svg{width:30px;height:26px;flex-basis:30px;color:var(--state)}
 .mdl-roster .asset-cell-bar{fill:none;stroke:currentColor;stroke-width:1.1;opacity:.6}

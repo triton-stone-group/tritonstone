@@ -63,7 +63,7 @@ export function snapshotQuickLook(kind,record,result,unique,applicable=true){
   const id=serial(record.serial),devices=result.data.devices;
   const match=Object.hasOwn(devices,id)?devices[id]:null;
   const snapshot=(registry?'Registry snapshot ':'Snapshot ')+stamp(result.time);
-  if(!match||match.serialNumber!==id)return make(registry?'No exact registry match':'No exact match',result.stale?'attention':'neutral',snapshot+(result.stale?' · stale':''),result.stale?'review':'unmatched');
+  if(!match||match.serialNumber!==id)return make(registry?'No exact registry match':'No exact match',result.stale?'attention':'negative',snapshot+(result.stale?' · stale':' · no exact serial match; enrollment not established'),result.stale?'review':'unmatched');
   const local=imei(record.imei);
   const remote=registry?(Array.isArray(match.imeis)?match.imeis.map(imei).filter(Boolean):[]):[imei(match.imei)].filter(Boolean);
   if(local&&remote.length&&!remote.includes(local))return make('IMEI mismatch','attention',snapshot,'review');
@@ -71,16 +71,17 @@ export function snapshotQuickLook(kind,record,result,unique,applicable=true){
   const seen=registry?'':evidenceText(match.lastSeen),seenTime=Date.parse(seen),owner=registry?'':evidenceText(match.ownership);
   const note=[seen?'Last reported '+(Number.isFinite(seenTime)?stamp(seenTime):seen):'',owner,snapshot].filter(Boolean).join(' · ');
   const positive=registry?/^assigned$/i.test(value):/^enrolled$/i.test(value);
-  return make(value+(result.stale?' · stale':''),result.stale?'attention':positive?'positive':'neutral',note,result.stale?'review':positive?'positive':'other');
+  const negative=registry?/^(?:unassigned|released|not assigned|removed)$/i.test(value):/^(?:unenrolled|un-enrolled|not enrolled|inactive|retired|unmanaged|not managed|enrollment failed|removed|deleted)$/i.test(value);
+  return make(value+(result.stale?' · stale':''),result.stale?'attention':positive?'positive':negative?'negative':'neutral',note,result.stale?'review':positive?'positive':negative?'negative':'other');
 }
 
 // Public sign-in links only. Never place an inventory identifier in a URL.
 // An explicit link click may copy a lookup value locally; it makes no API call.
 const consoleLinks=Object.freeze({
   cell:'https://www.wireless.att.com/business/index.jsp',
-  mdm:'https://connect.omnissa.com/',
-  intune:'https://intune.microsoft.com/',
-  apple:'https://business.apple.com/'
+  mdm:'https://cn927.awmdm.com/AirWatch/Login',
+  intune:'https://intune.microsoft.com/?ref=AdminCenter#view/Microsoft_Intune_DeviceSettings/DevicesMenu/~/allDevices',
+  apple:'https://business.apple.com/login?r=https%253A%252F%252Fbusiness.apple.com%252F'
 });
 export function consoleShortcut(kind,record,number='',allowed=false){
   const href=Object.hasOwn(consoleLinks,kind)?consoleLinks[kind]:'';
