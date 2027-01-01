@@ -11,8 +11,18 @@ test('Equipment browsing and assignment edits remain independently authorized',(
 });
 test('legacy asset explorer route uses Equipment list and remains hidden from navigation',()=>{
  const source=readFileSync(new URL('../devices/roster.mjs',import.meta.url),'utf8');
- assert.match(source,/if\(i!==4&&i!==5&&allowedSection\(i\)\)nav\.append\(btn\)/);
+ assert.match(source,/\{label:'Equipment',routes:\[1\],target:4\}/);
+ assert.match(source,/routes:g\.routes\.filter\(i=>i>=0&&allowedSection\(i\)\)/);
  assert.match(source,/route==='assets'\|\|\(route==='equipment'&&state\?\.equipmentView==='list'\)\?4/);
  assert.match(source,/equipmentView:section==='Equipment'\?\(mode==='assets'\?'list':'models'\)/);
- assert.match(source,/n===\(i===4\?1:i\)/);
+ assert.match(source,/const selected=i===4\?1:i/);
+});
+
+test('grouped navigation retains route permissions and opens the active equipment list',()=>{
+ const source=readFileSync(new URL('../devices/roster.mjs',import.meta.url),'utf8');
+ assert.match(source,/label:'Planning & Financials',routes:\['lifecycle','financials'\]/);
+ assert.match(source,/label:'Administration',routes:\['automation','audit','delta'\]/);
+ assert.match(source,/advanced\.open=false/);
+ assert.match(source,/function openAssignedDevices[\s\S]*?if\(!canReadEquipment\|\|signal\.aborted\)return/);
+ assert.match(source,/function openAssignedDevices[\s\S]*?appendGroup\('Active devices',active\)/);
 });
