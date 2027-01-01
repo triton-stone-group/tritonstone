@@ -123,7 +123,9 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
     const point=await saveButton.evaluate(el=>{const r=el.getBoundingClientRect();const x=r.left+r.width/2,y=r.top+r.height/2;const hit=document.elementFromPoint(x,y);return {x,y,hit:el===hit||el.contains(hit),viewport:{width:visualViewport.width,height:visualViewport.height,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop,scale:visualViewport.scale}}});
     assert.ok(point.hit,'mobile Save must be the actual hit target: '+JSON.stringify(point));
     console.log('Mobile Save touch geometry',JSON.stringify(point));
-    await page.touchscreen.tap(point.x,point.y);
+    const x=(point.x-point.viewport.offsetLeft)*point.viewport.scale,y=(point.y-point.viewport.offsetTop)*point.viewport.scale;
+    assert.ok(x>=0&&y>=0&&x<point.viewport.width*point.viewport.scale&&y<point.viewport.height*point.viewport.scale,'translated touch point must be in the visible viewport');
+    await page.touchscreen.tap(x,y);
   }else await saveButton.click();
   try{await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).waitFor();}catch(error){console.error('Fictional save dialog:',await d.innerText().catch(()=>page.locator('body').innerText()),'mock writes:',edits.length-1,'journal entries:',sharedItems.length,'page errors:',errors);throw error;}
   assert.equal(edits.at(-1)[0],key);
