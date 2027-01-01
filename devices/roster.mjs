@@ -13,6 +13,7 @@ import {extractRows} from '../knowbe4/report.mjs?v=4';
 import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=verifieddocs261231';
 import {showProductPhoto} from './product-photo-render.mjs?v=applepairs1';
 import {carrierQuickLook,quickMetadata,snapshotQuickLook,consoleShortcut} from './quick-look.mjs?v=270101x';
+import {recentAssetTitle,recentAssetSummary,recentShipmentSummary,makeRecentShipmentMatcher} from './recent-activity.mjs?v=270101a';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {renderDeviceConfiguration,verifiedModelDocumentation} from './device-configuration.mjs?v=verifieddocs261231';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
@@ -31,33 +32,34 @@ const recentDate = at => new Intl.DateTimeFormat('en-US',{timeZone:'America/New_
 const recentStamp = value => typeof value==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : '';
 const recentText = value => String(value??'').trim();
 function buildRecentActivity(records,events,shipments){
-  const byKey=new Map(),out=[],seen=new Set();
+  const byKey=new Map(),out=[],seen=new Set(),matchShipment=makeRecentShipmentMatcher(records);
   for(const record of records){if(!record.key)continue;const matches=byKey.get(record.key)||[];matches.push(record);byKey.set(record.key,matches);}
   const add=(item,key)=>{if(!item.at||seen.has(key))return;seen.add(key);out.push(item);};
   for(const event of events){
     const at=recentStamp(event.at),matches=byKey.get(event.key)||[],record=matches.length===1?matches[0]:null;
     const changes=Object.entries(event.fields||{}).map(([key,value])=>key+': '+(recentText(value?.before)?recentText(value.before)+' → ':'')+recentText(value?.after));
     const action=recentText(event.action)||'Asset updated';
-    const title=record?[record.manufacturer,record.model].filter(v=>v&&!/^unclassified$/i.test(v)).join(' ')||record.title||event.asset:event.asset||'Asset record';
+    const title=recentAssetTitle(record,event.asset||'Asset record');
     const reference=record&&valid(record.tag)?'Asset '+record.tag:recentText(event.asset);
     const detail=[reference,...changes,event.note&&event.note!=='Reason not recorded'?event.note:'',event.actor&&event.actor!=='Not recorded'?'By '+event.actor:''].filter(Boolean).join(' · ');
-    add({at,kind:'asset',action,title,detail,record},'asset|'+(event.id||[event.key,at,action,detail].join('|')));
+    add({at,kind:'asset',action,title,detail,summary:recentAssetSummary(record,event),record},'asset|'+(event.id||[event.key,at,action,detail].join('|')));
   }
   for(const shipment of shipments){
     const v=shipment?.values;if(!v||typeof v!=='object')continue;
     const tracking=recentText(v['Tracking / PRO']),direction=/^(incoming|outgoing)$/i.test(recentText(v.Direction))?recentText(v.Direction):'Direction not recorded';
-    const title=recentText(v.Reference)||tracking||'Shipment record';
+    const record=matchShipment(shipment),title=recentText(v.Reference)||tracking||'Shipment record';
+    const shipmentItem=(at,action,status,detail)=>({at,kind:'shipment',action,title,detail,tracking,direction,record,summary:recentShipmentSummary(v,status)});
     const detail=[tracking,direction,v.Carrier,v.Origin&&'From '+v.Origin,v.Destination&&'To '+v.Destination].filter(Boolean).join(' · ');
     const id=tracking.toUpperCase()||shipment.id||detail;
     const carrierAt=new Set();
     for(const event of Array.isArray(shipment.wwexEvents)?shipment.wwexEvents:[]){
       const at=recentStamp(event?.at),status=recentText(event?.status);if(!at||!status)continue;
-      carrierAt.add(at);add({at,kind:'shipment',action:status,title,detail,tracking},'shipment|'+id+'|'+at+'|'+status.toLowerCase());
+      carrierAt.add(at);add(shipmentItem(at,status,'',detail),'shipment|'+id+'|'+at+'|'+status.toLowerCase());
     }
     const carrier=recentStamp(v['Carrier update']),carrierStatus=recentText(v['Carrier status']);
-    if(carrier&&carrierStatus&&!carrierAt.has(carrier)){carrierAt.add(carrier);add({at:carrier,kind:'shipment',action:carrierStatus,title,detail,tracking},'shipment|'+id+'|'+carrier+'|'+carrierStatus.toLowerCase());}
+    if(carrier&&carrierStatus&&!carrierAt.has(carrier)){carrierAt.add(carrier);add(shipmentItem(carrier,carrierStatus,'',detail),'shipment|'+id+'|'+carrier+'|'+carrierStatus.toLowerCase());}
     const updated=recentStamp(v['Last update']);
-    if(updated&&!carrierAt.has(updated))add({at:updated,kind:'shipment',action:'Shipment record updated',title,detail:[detail,v.Status&&'Recorded status: '+v.Status].filter(Boolean).join(' · '),tracking},'shipment|'+id+'|'+updated+'|record');
+    if(updated&&!carrierAt.has(updated))add(shipmentItem(updated,'Shipment record updated',v.Status,[detail,v.Status&&'Recorded status: '+v.Status].filter(Boolean).join(' · ')),'shipment|'+id+'|'+updated+'|record');
   }
   return out.sort((a,b)=>b.at.localeCompare(a.at));
 }
@@ -66,7 +68,7 @@ function filterRecentActivity(items,{range='30',kind='all',query='',start='',end
   const from=range==='custom'?start:range==='all'?'':range==='yesterday'?offset(1):offset(Math.max(0,Number(range)-1));
   const to=range==='custom'?end:range==='yesterday'?offset(1):range==='all'?'':today;
   const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return items.filter(item=>{const day=recentDay(item.at);return (!from||day>=from)&&(!to||day<=to)&&(kind==='all'||item.kind===kind)&&words.every(w=>[item.action,item.title,item.detail].join(' ').toLowerCase().includes(w));});
+  return items.filter(item=>{const day=recentDay(item.at);return (!from||day>=from)&&(!to||day<=to)&&(kind==='all'||item.kind===kind||kind==='returned'&&item.kind==='asset'&&item.action==='Returned to inventory'||kind==='outgoing'&&item.kind==='shipment'&&/^outgoing$/i.test(item.direction))&&words.every(w=>[item.action,item.title,item.detail,item.summary,item.record?.title,item.record?.tag,item.record?.serial].join(' ').toLowerCase().includes(w));});
 }
 
 // Employee identity is a display/search layer only. Device IDs, raw assignments,
@@ -1621,15 +1623,32 @@ export async function mountRoster(view, signal, {
       historyNotice].filter(Boolean).join(' · ');
   }
   function recentRow(item,onOpen){
-    const row=node('div','','recent-row'),icon=node('span',item.kind==='shipment'?'SHIP':'ASSET','recent-kind '+item.kind),content=node('div','','recent-copy');
-    content.append(node('strong',item.action),node('span',item.title),node('small',item.detail));
+    const row=node('div','','recent-row'),content=node('div','','recent-copy');
+    const category=item.action==='Returned to inventory'?'returned':item.kind;
+    const badge=node('span',item.action,'recent-kind '+category);
     const time=node('time',recentTime(item.at)+' ET');time.dateTime=item.at;
-    row.append(icon,content,time);
-    if((item.record||item.tracking&&openRecentShipment)&&!loading){
-      const open=node('button',item.kind==='asset'?'Open asset':'Open shipment','recent-open');open.type='button';
-      open.onclick=()=>{onOpen?.();if(item.record)void showDetails(item.record,'Audit history');else openRecentShipment(item.tracking);};
-      row.append(open);
+    const actions=node('div','','recent-actions');
+    const openDevice=()=>{onOpen?.();void showDetails(item.record,'Equipment');};
+    const openShipment=()=>{onOpen?.();openRecentShipment(item.tracking);};
+    const title=item.record&&item.kind==='shipment'?recentAssetTitle(item.record,item.title):item.title;
+    const canOpenDevice=!!item.record&&!loading,canOpenShipment=!!(item.kind==='shipment'&&item.tracking&&openRecentShipment)&&!loading;
+    if(canOpenDevice||canOpenShipment){
+      const primary=node('button',title,'recent-device-link');primary.type='button';
+      primary.setAttribute('aria-label',(canOpenDevice?'Open device: ':'Open shipment: ')+title);
+      primary.onclick=canOpenDevice?openDevice:openShipment;
+      content.append(primary);
+    }else content.append(node('strong',title,'recent-device-title'));
+    if(item.summary)content.append(node('small',item.summary,'recent-summary'));
+    if(item.kind==='shipment'&&item.record&&item.title!==title)content.append(node('small',item.title,'recent-reference'));
+    actions.append(time);
+    if(canOpenDevice||canOpenShipment){
+      const open=node('button',canOpenDevice?'Open device ›':'Open shipment ›','recent-jump');open.type='button';open.onclick=canOpenDevice?openDevice:openShipment;actions.append(open);
     }
+    if(canOpenDevice&&canOpenShipment){
+      const shipment=node('button','Shipment ›','recent-jump secondary');shipment.type='button';shipment.onclick=openShipment;actions.append(shipment);
+    }else if(item.kind==='shipment'&&!item.record)actions.append(node('small','No linked device','recent-unlinked'));
+    else if(item.kind==='asset'&&!item.record)actions.append(node('small','Device not found','recent-unlinked'));
+    row.append(badge,content,actions);
     return row;
   }
   function renderRecentRows(host,items,onOpen){
@@ -1642,13 +1661,13 @@ export async function mountRoster(view, signal, {
   function showRecentTimeline(initialKind='all'){
     if(!admin||demo)return;
     const dialog=node('dialog','','operation-dialog recent-timeline'),header=node('header','','recent-header'),heading=node('div');
-    heading.append(node('h2','Activity history'),node('p','Recorded asset changes and shipment events · Eastern time'));
+    heading.append(node('h2','Recent activity'),node('p','Newest first · Eastern time'));
     const close=node('button','Close','recent-open');close.onclick=()=>dialog.close();header.append(heading,close);
     const body=node('div','','recent-timeline-body'),controls=node('div','','recent-controls'),range=node('select'),kind=node('select'),query=node('input'),start=node('input'),end=node('input');
     const labeled=(name,control)=>{const label=node('label',name);label.append(control);return label;};
     for(const [value,label] of [['1','Today'],['yesterday','Yesterday'],['7','Last 7 days'],['14','Last 14 days'],['30','Last 30 days'],['all','All history'],['custom','Custom dates']])range.add(new Option(label,value));
-    range.value='30';for(const [value,label] of [['all','All activity'],['asset','Asset activity'],['shipment','Shipments']])kind.add(new Option(label,value));
-    kind.value=['all','asset','shipment'].includes(initialKind)?initialKind:'all';
+    range.value='7';for(const [value,label] of [['all','All activity'],['returned','Returned to inventory'],['outgoing','Outgoing shipments'],['asset','Asset activity'],['shipment','All shipments']])kind.add(new Option(label,value));
+    kind.value=['all','returned','outgoing','asset','shipment'].includes(initialKind)?initialKind:'all';
     query.type='search';query.placeholder='Employee, asset, tracking, location…';start.type=end.type='date';
     const startLabel=labeled('From',start),endLabel=labeled('Through',end);
     controls.append(labeled('Date range',range),labeled('Activity type',kind),labeled('Search activity',query),startLabel,endLabel);
@@ -1665,7 +1684,7 @@ export async function mountRoster(view, signal, {
     for(const control of [range,kind,query,start,end])control.addEventListener(control===query?'input':'change',()=>{limit=40;paint();});
     more.onclick=()=>{limit+=40;paint();};body.append(controls,message,list,more);dialog.append(header,body);ui.append(dialog);
     dialog.addEventListener('close',()=>{recentTimelineRefresh=null;dialog.remove();},{once:true});
-    dialog.setAttribute('aria-label','Activity history');dialog.showModal();recentTimelineRefresh=paint;requestRecent();ensureAudit();paint();
+    dialog.setAttribute('aria-label','Recent activity');dialog.showModal();recentTimelineRefresh=paint;requestRecent();ensureAudit();paint();
   }
   function renderRecentDashboard(root){
     if(!admin||demo)return;
@@ -2047,38 +2066,51 @@ export async function mountRoster(view, signal, {
 .delta-decision select,.delta-decision textarea{width:100%;min-width:0;box-sizing:border-box;color:#172e49!important;background:#fff!important;border:1px solid #b5c9dd!important;border-radius:6px;padding:8px;font:inherit}
 .delta-decision textarea{margin-top:8px}.delta-decision textarea[hidden]{display:none!important}
 @media(max-width:740px){.delta-grid{grid-template-columns:1fr;gap:0}.delta-colhead{display:none}.delta-cell{padding:10px 12px}.delta-field{background:#21496f!important;color:white!important}.delta-portal:before,.delta-source:before,.delta-decision:before{display:block;font-size:12px;font-weight:700;color:#47647c;margin-bottom:5px}.delta-portal:before{content:'Portal today'}.delta-source:before{content:'Spreadsheet values'}.delta-decision:before{content:'What should it be?'}.fleet .delta-panel{padding:12px}.delta-case{padding:10px}}
-.recent-panel,.recent-timeline{--recent-ink:#152c48;--recent-muted:#52677c;--recent-line:#dbe5ef;color:var(--recent-ink)!important;background:#f6f9fd!important}
-.fleet .recent-panel{padding:20px;display:grid;gap:12px;border-color:#cbdbea}
 .fleet .recent-shortcuts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;grid-column:1/-1;padding:4px 0 5px}
 .fleet .recent-shortcut-label{color:#45637d;font:650 13px/1.3 system-ui;margin-right:4px}
 .fleet .recent-shortcut{display:inline-flex;align-items:center;justify-content:center;background:#f7fbff!important;color:#1e476e!important;border:1px solid #adbed1!important;border-radius:6px;padding:9px 15px;font:650 14px/1.3 system-ui;box-shadow:none;min-height:36px;cursor:pointer}
 .fleet .recent-shortcut:hover,.fleet .recent-shortcut:focus-visible{background:#dceafb!important;border-color:#6a93bf!important;transform:none}
-.recent-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.recent-timeline{--recent-ink:#eaf4ff;--recent-muted:#b5c9de;--recent-line:#294764;color:var(--recent-ink)!important;background:#0d2036!important;width:min(920px,calc(100vw - 24px));max-height:88dvh;padding:0!important;border:1px solid #3e668b!important;border-radius:14px;overflow:auto;box-sizing:border-box}
+.recent-timeline::backdrop{background:#071426bc;backdrop-filter:blur(2px)}
+.recent-timeline>.recent-header{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#132b44!important;padding:16px 20px;border-bottom:1px solid var(--recent-line)}
 .recent-header h2{font:700 22px/1.2 system-ui!important;color:var(--recent-ink)!important;margin:0}
-.recent-header p{margin:5px 0 0;color:var(--recent-muted)!important;font-size:14px}
-.recent-panel .recent-open,.recent-timeline .recent-open{background:#205a98!important;color:white!important;border:1px solid #205a98!important;border-radius:8px;padding:10px 14px;font:600 14px/1.2 system-ui;cursor:pointer;white-space:nowrap;box-shadow:none;transition:none}
-.recent-panel .recent-open:hover,.recent-timeline .recent-open:hover{background:#164578!important;transform:none}
-.recent-notice,.recent-empty{color:var(--recent-muted)!important;font-size:13px;margin:0}
+.recent-header p{margin:4px 0 0;color:var(--recent-muted)!important;font-size:13px}
+.recent-timeline .recent-open{background:#1d4167!important;color:#fff!important;border:1px solid #547c9d!important;border-radius:7px;padding:9px 14px;font:650 14px/1.2 system-ui;cursor:pointer;white-space:nowrap;box-shadow:none;transition:none}
+.recent-timeline .recent-open:hover,.recent-timeline .recent-open:focus-visible{background:#2a5785!important;transform:none}
+.recent-notice,.recent-empty{color:var(--recent-muted)!important;font-size:12px;margin:0}
 .recent-list{display:grid;gap:6px;min-width:0}
-.recent-day{color:#274c71!important;font:700 13px/1.3 system-ui;margin:12px 0 2px}
-.recent-row{display:grid;grid-template-columns:58px minmax(0,1fr) auto auto;align-items:center;gap:12px;background:#fff;color:var(--recent-ink);border:1px solid var(--recent-line);border-radius:10px;padding:11px 12px}
-.recent-kind{color:#194477;background:#e0edfc;border-radius:6px;padding:7px 3px;text-align:center;font:700 10px system-ui;letter-spacing:.4px}
-.recent-kind.shipment{color:#166348;background:#e1f5eb}
+.recent-day{color:#a9cce9!important;font:700 13px/1.3 system-ui;margin:10px 0 2px}
+.recent-row{display:grid;grid-template-columns:minmax(100px,155px) minmax(0,1fr) auto;align-items:center;gap:14px;background:#142b42!important;color:var(--recent-ink)!important;border:1px solid var(--recent-line);border-radius:8px;padding:9px 12px;min-width:0}
+.recent-kind{color:#b5dbff!important;background:#1d3d60!important;border:1px solid #41668b;border-radius:5px;padding:5px 7px;text-align:left;font:700 11px/1.35 system-ui;overflow-wrap:anywhere}
+.recent-kind.shipment{color:#87def5!important;background:#123c51!important;border-color:#35657a}
+.recent-kind.returned{color:#9fefb9!important;background:#173c38!important;border-color:#437a60}
 .recent-copy{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
-.recent-copy strong{font-size:15px;color:var(--recent-ink)!important}
-.recent-copy span{font-size:14px;color:#244969!important}
-.recent-copy small{font-size:12px;color:var(--recent-muted)!important;line-height:1.45}
-.recent-row time{font-size:12px;color:var(--recent-muted);white-space:nowrap}
-.recent-timeline{width:min(1040px,calc(100vw - 28px));max-height:88dvh;padding:0;border:1px solid #cbdbea;border-radius:15px;overflow:auto;}
-.recent-timeline::backdrop{background:#101e36b3}
-.recent-timeline>.recent-header{position:sticky;top:0;z-index:2;background:#f6f9fd;padding:20px;border-bottom:1px solid var(--recent-line)}
-.recent-timeline-body{padding:20px;display:grid;gap:14px}
-.recent-controls{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
-.recent-controls label{display:grid;gap:5px;font:600 13px system-ui;color:var(--recent-ink)}
+.recent-copy .recent-device-link,.recent-copy .recent-device-title{appearance:none;background:none!important;border:0!important;padding:0!important;box-shadow:none!important;color:#eef7ff!important;font:700 15px/1.35 system-ui;text-align:left;min-width:0;white-space:normal;overflow-wrap:anywhere;justify-self:start}
+.recent-copy .recent-device-link{cursor:pointer}
+.recent-copy .recent-device-link:hover,.recent-copy .recent-device-link:focus-visible{color:#85d9ff!important;text-decoration:underline;transform:none}
+.recent-copy small,.recent-unlinked{font:400 12px/1.4 system-ui;color:var(--recent-muted)!important;overflow-wrap:anywhere}
+.recent-actions{display:grid;gap:3px;justify-items:end;min-width:0}
+.recent-actions time{font:400 11px/1.3 system-ui;color:var(--recent-muted);white-space:nowrap}
+.recent-timeline .recent-jump{appearance:none;background:none!important;color:#8ddcff!important;border:0!important;border-radius:4px;padding:3px 0!important;box-shadow:none!important;font:700 12px/1.4 system-ui;cursor:pointer;white-space:nowrap;min-height:27px}
+.recent-timeline .recent-jump:hover,.recent-timeline .recent-jump:focus-visible{text-decoration:underline;color:#fff!important;transform:none}
+.recent-timeline .recent-jump.secondary{color:#b5c9de!important;font-weight:500}
+.recent-timeline-body{padding:14px 20px 20px;display:grid;gap:12px;min-width:0}
+.recent-controls{display:grid;grid-template-columns:minmax(0,142px) minmax(0,190px) minmax(0,1fr);gap:10px;align-items:end;min-width:0}
+.recent-controls label{display:grid;gap:5px;font:600 12px system-ui;color:var(--recent-ink)!important;min-width:0}
 .recent-controls label[hidden],.recent-notice[hidden],.recent-timeline button[hidden]{display:none!important}
-.recent-controls input,.recent-controls select{background:white!important;color:var(--recent-ink)!important;border:1px solid #a9bed2;border-radius:7px;padding:9px;font:14px system-ui;max-width:100%}
-.recent-controls label:has(input[type=search]){flex:1 1 220px}
-@media(max-width:640px){.recent-row{grid-template-columns:48px minmax(0,1fr) auto;gap:8px;padding:9px}.recent-row .recent-open{grid-column:2/-1;justify-self:start}.recent-panel .recent-open,.recent-timeline .recent-open{padding:8px 10px}.recent-timeline-body,.recent-timeline>.recent-header{padding:14px}.fleet .recent-panel{padding:12px}.recent-row time{font-size:11px}}
+.recent-controls input,.recent-controls select{box-sizing:border-box;width:100%;min-width:0;background:#0b1c30!important;color:var(--recent-ink)!important;border:1px solid #526e89!important;border-radius:6px;padding:9px;font:14px system-ui;max-width:100%;color-scheme:dark}
+.recent-controls input::placeholder{color:#9ab1c8}
+@media(max-width:640px){
+.recent-timeline>.recent-header,.recent-timeline-body{padding:12px}
+.recent-controls{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.recent-controls label:has(input[type=search]){grid-column:1/-1}
+.recent-row{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:10px}
+.recent-kind{grid-column:1/-1;justify-self:start}
+.recent-copy{grid-column:1;align-self:center}
+.recent-actions{grid-column:2;align-self:center}
+.recent-timeline .recent-open{padding:8px 10px}
+.recent-timeline .recent-jump{min-height:36px}
+}
 
 .mdl-roster [hidden]{display:none!important}
 .fleet{--ink:#202733;--accent:#fb762d;color:var(--ink);display:grid;gap:16px;min-width:0;font:14px/1.45 system-ui}
