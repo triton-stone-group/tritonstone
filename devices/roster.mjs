@@ -5,6 +5,7 @@ import {equipmentCapabilities} from '../admin/permissions.mjs?v=equipment-unifie
 import {isUnassignedStock,availableInventory} from './stock-classification.mjs?v=stock261231b';
 import {mountStockReturn,canReturnToStock,verifyStockReturnRows} from './return-to-stock.mjs?v=stock261229a';
 import {mountBranchMap} from './branch-map.mjs?v=card-jump261229';
+import {makeWirelessState,mountWirelessReview} from './wireless-reconciliation.mjs?v=wirelessdelta1';
 import {financials,portfolioMetrics} from './financials.mjs?v=universal261231a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
@@ -1558,7 +1559,7 @@ export async function mountRoster(view, signal, {
     heading.firstChild.textContent=i?'Asset Management · '+(section==='Delta'?'Data Reconciliation':section):'Asset Management';
     heading.lastChild.textContent=['Equipment, locations and replacement planning','Browse models or find individual devices','All location labels in the source inventory','Warranty coverage and end-of-life planning','Find equipment by tag, employee or serial number','Inventory workbooks and Dell imports','Acquisition costs and replacement planning','Automation Center · Private GitHub Actions'][i]||'Asset changes, transfers and notes';
     if(section==='Audit log')heading.lastChild.textContent='Administrator view · all equipment activity';
-    if(section==='Delta')heading.lastChild.textContent='Temporary reconciliation review · no automatic changes';
+    if(section==='Delta')heading.lastChild.textContent='Source and carrier reconciliation · review only';
     overview.hidden=mode!=='overview';explorer.hidden=mode!=='assets';sources.hidden=mode!=='sources';
     updateNavigation(i);
     search.value='';for(const [key,input] of Object.entries(selectors))input.value=key==='sort'?'title':'';
@@ -3157,6 +3158,11 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     ui.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
   }
   const deltaChoices=new Map();
+  const wirelessReviewState=makeWirelessState();
+  async function readWirelessSheets(file,abortSignal){
+    try{const {parseOffThread}=await import('../workbook-worker.mjs?v=1');return await parseOffThread('training',file,abortSignal);}
+    catch{abortSignal.throwIfAborted();const lib=await import(parserUrl);const book=lib.read(await file.arrayBuffer(),{type:'array',raw:true,cellHTML:false});abortSignal.throwIfAborted();return book.SheetNames.map(name=>[name,lib.utils.sheet_to_json(book.Sheets[name],{header:1,raw:true,blankrows:true})]);}
+  }
   function renderDelta(root){
     const add=(p,t,v='',c='')=>{const el=node(t,v,c);p.append(el);return el};
     const text=v=>String(v??'').trim();
@@ -3168,6 +3174,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     add(container,'h2','Data Reconciliation');
     add(container,'p','Review the unresolved source conflicts individually. Your choices are drafts for approval only; this tab does not update or merge asset records.');
     if(!coreComplete||loading||preview){add(container,'p','Waiting for the complete current inventory…','delta-loading');return;}
+    mountWirelessReview(container,{state:wirelessReviewState,assets:records.filter(inActiveInventory).map(r=>({...r,status:currentLifecycleStatus(r)})),signal,readSheets:readWirelessSheets,inventoryNote:sourceNotes.some(x=>/snapshot used|unavailable|failed/i.test(x))?'Inventory source notes require attention; verify freshness before reaching conclusions.':''});
+    add(container,'h3','Existing inventory source differences');
     const cases=records.filter(r=>r.conflicts?.length);
     const summary=add(container,'div','','delta-summary');
     const count=add(summary,'strong',cases.length+' assets requiring review');
