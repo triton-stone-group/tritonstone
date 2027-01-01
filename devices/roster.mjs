@@ -2137,9 +2137,9 @@ export async function mountRoster(view, signal, {
 .mdl-roster .asset-quick-chip[data-integration="cell"]{--brand:#55d6ff;--surface:#102d42;--border:#27708c}
 .mdl-roster .asset-quick-chip[data-integration="mdm"]{--brand:#c2a2ff;--surface:#2a2049;--border:#6c4d9f}
 .mdl-roster .asset-quick-chip[data-integration="apple"]{--brand:#d7e1ee;--surface:#29374b;--border:#60758d}
-.mdl-roster .asset-quick-chip.positive{--state:#8ff0bc}
-.mdl-roster .asset-quick-chip.attention{--state:#ffd88a}
-.mdl-roster .asset-quick-chip.negative{--state:#ff9ca8}
+.mdl-roster .asset-quick-chip.asset-quick-tone-positive{--state:#8ff0bc}
+.mdl-roster .asset-quick-chip.asset-quick-tone-attention{--state:#ffd88a}
+.mdl-roster .asset-quick-chip.asset-quick-tone-negative{--state:#ff9ca8}
 .mdl-roster .asset-quick-chip svg{width:26px;height:26px;flex:0 0 26px;margin-top:2px;color:var(--brand)}
 .mdl-roster .asset-quick-chip[data-integration="cell"] svg{width:30px;height:26px;flex-basis:30px;color:var(--state)}
 .mdl-roster .asset-cell-bar{fill:none;stroke:currentColor;stroke-width:1.1;opacity:.6}
@@ -4272,7 +4272,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const number=displayPhone(record.phone);
     const strip=node('div','','asset-quick-evidence');
     const row=(kind,label,value,tone='neutral',note='',bars='unknown')=>{
-      const chip=node('div','','asset-quick-chip '+tone);
+      const chip=node('div','','asset-quick-chip asset-quick-tone-'+tone);
       chip.dataset.integration=kind;chip.dataset.bars=bars;
       const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
       icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
@@ -4299,7 +4299,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       chip.append(icon,copy);strip.append(chip);return chip;
     };
     const state=(chip,value,tone='neutral',note='')=>{
-      chip.className='asset-quick-chip '+tone;
+      chip.className='asset-quick-chip asset-quick-tone-'+tone;
       const copy=chip.lastChild;copy.querySelector('b').textContent=value;
       const old=copy.querySelector('.asset-quick-note');if(old)old.remove();
       if(note)copy.append(node('small',note,'asset-quick-note'));
