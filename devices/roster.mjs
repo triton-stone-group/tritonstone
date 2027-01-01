@@ -3185,6 +3185,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       if([409,412].includes(response.status))throw Error('A shared review already exists or changed. Download your checkpoint, then reopen the shared review before deciding which version to retain.');
       if(!response.ok)throw Error('SharePoint save failed ('+response.status+'). Download your checkpoint instead.');
       const result=await response.json();if(!result.eTag)throw Error('SharePoint returned no version. Reopen the shared review to confirm the save.');
+      const verified=await graph(path,token);
+      if(!verified.ok||(await verified.json()).eTag!==result.eTag)throw Error('The central save could not be verified. Reopen the shared review before continuing.');
       return result.eTag;
     }}:{})
   });
