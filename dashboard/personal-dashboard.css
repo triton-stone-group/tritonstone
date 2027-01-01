@@ -1,0 +1,33 @@
+.pd-page{display:grid;gap:16px;min-width:0;color:#f4f8ff}
+.pd-hero{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;min-width:0;padding:clamp(20px,3vw,36px);border-radius:18px;border:1px solid #5775a0;background:linear-gradient(135deg,#294d89,#192e55 60%,#142949);box-shadow:0 8px 24px #07172b38}
+.pd-date{margin:0 0 8px;color:#bad9ff;font-size:14px;font-weight:600}
+.pd-hero h1{margin:0;font-size:clamp(26px,4vw,42px);line-height:1.15;letter-spacing:-.04em}
+.pd-tools{display:flex;gap:10px;flex-wrap:wrap}
+.pd-primary{background:#2856bd!important;color:#fff!important;border:1px solid #7099eb!important}
+.pd-status{margin:0;color:#c6d9f6;font-size:14px;min-height:22px}
+.pd-status button{margin-left:6px}
+.pd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.pd-widget{min-width:0;padding:22px;border:1px solid #466589;border-radius:14px;background:#1c365c;box-shadow:0 4px 12px #07172b26}
+.pd-widget.pd-wide{grid-column:1/-1}
+.pd-widget h2{margin:0 0 16px;font-size:20px;letter-spacing:-.02em}
+.pd-shortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:9px}
+.pd-shortcut{text-align:left;background:#264a78;border:1px solid #5277a2;overflow-wrap:anywhere}
+.pd-shortcut:hover,.pd-page button:hover,.pd-dialog button:hover{border-color:#8ecbff}
+.pd-activity{margin:0 0 14px;padding:0;list-style:none;display:grid;gap:10px}
+.pd-activity li{display:flex;justify-content:space-between;gap:12px;align-items:center;border-bottom:1px solid #466589;padding:0 0 10px}
+.pd-activity li span{min-width:0;overflow-wrap:anywhere}
+.pd-activity li small{white-space:nowrap}
+.pd-muted{color:#bcd0ee;font-size:14px}
+.pd-clock{font-size:36px;letter-spacing:-.035em}
+.pd-dialog{box-sizing:border-box;width:min(680px,calc(100vw - 24px));max-height:calc(100dvh - 28px);overflow:auto;background:#193256;color:#f4f8ff;border:1px solid #6b8ab6;border-radius:16px;padding:20px;box-shadow:0 20px 60px #0008}
+.pd-dialog::backdrop{background:#081527b8}
+.pd-dialog-head,.pd-dialog-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.pd-dialog-head h2{margin:0;font-size:23px}
+.pd-dialog-foot{margin:12px 0 0;padding:0}
+.pd-edit-list{display:grid;gap:8px;margin-top:16px}
+.pd-edit-row{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid #466589;background:#213e68;padding:12px;border-radius:10px;flex-wrap:wrap}
+.pd-edit-row>div:first-child{flex:1;min-width:160px}
+.pd-edit-row small{display:block;margin-top:3px}
+.pd-edit-actions{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.pd-edit-actions button{padding:8px 10px}
+@media(max-width:720px){.pd-grid{grid-template-columns:1fr}.pd-hero{padding:20px}.pd-widget{padding:18px}.pd-edit-row>div:first-child{flex-basis:100%}}
