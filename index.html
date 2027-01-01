@@ -919,6 +919,52 @@ function node(tag,text,cls) {
 }
 
 const portalRoot = new URL('/tritonstone/',location.origin);
+// Preferences use the signed-in user's cloud drive, not browser storage.
+const cloudPreferences=import(new URL('workflow-preferences.mjs?v=270101a',portalRoot));
+async function portalPreferenceToken(write,account){
+ if(impersonator||!account||microsoftAccount!==account)throw Error('A current personal portal session is required.');
+ const result=await microsoft.acquireTokenSilent({scopes:[write?'Files.ReadWrite':'Files.Read'],account});
+ if(microsoftAccount!==account||result.account?.homeAccountId!==account.homeAccountId)throw Error('Portal sign-in changed.');
+ return result.accessToken;
+}
+async function readPortalPreference(key,account=microsoftAccount,signal){
+ const [api,token]=await Promise.all([cloudPreferences,portalPreferenceToken(false,account)]);
+ const result=await api.readPreferences(token,signal);
+ if(microsoftAccount!==account||impersonator)throw Error('Portal sign-in changed.');
+ // Import an explicitly enabled legacy setting once, only for the same account.
+ if(result.values[key]===undefined&&['shipmentOutlook','taskOutlook'].includes(key)){
+  const legacy=(key==='shipmentOutlook'?'triton.speedship.outlook.':'triton:task-outlook:')+account.homeAccountId;
+  let enabled=false;try{enabled=localStorage.getItem(legacy)==='on';}catch{}
+  if(enabled){await savePortalPreference(key,true,account,signal);try{localStorage.removeItem(legacy);}catch{}return true;}
+ }
+ return result.values[key];
+}
+async function savePortalPreference(key,value,account=microsoftAccount,signal){
+ const [api,token]=await Promise.all([cloudPreferences,portalPreferenceToken(true,account)]);
+ if(microsoftAccount!==account||impersonator)throw Error('Portal sign-in changed.');
+ await api.savePreference(token,key,value,signal);
+ if(microsoftAccount!==account||impersonator)throw Error('Portal sign-in changed.');
+}
+function requestPortalChangeReason(module,action){
+ return new Promise(resolve=>{
+  const dialog=node('dialog','','portal-audit-reason');
+  dialog.style.cssText='box-sizing:border-box;width:min(92vw,480px);padding:24px;border-radius:14px;border:1px solid #6683a9;background:#142139;color:#f1f6ff;';
+  const heading=node('h2','Reason for change');heading.id='portal-audit-reason-heading';dialog.setAttribute('aria-labelledby',heading.id);
+  const form=node('form','');const detail=node('p',action+' · '+module);
+  const label=node('label','Explain why you are making this change (required).');label.htmlFor='portal-audit-reason-input';
+  const input=node('textarea','');input.id=label.htmlFor;input.required=true;input.rows=4;input.maxLength=2000;input.style.cssText='box-sizing:border-box;width:100%;margin:8px 0;padding:10px;font:inherit;';
+  const actions=node('div','');actions.style.cssText='display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap';
+  const cancel=node('button','Cancel');cancel.type='button';const save=node('button','Confirm and save','primary');save.type='submit';
+  actions.append(cancel,save);form.append(heading,detail,label,input,actions);dialog.append(form);
+  let reason=null;
+  const finish=()=>{dialog.remove();window.removeEventListener('triton-session-ended',end);resolve(reason);};
+  const end=()=>{reason=null;if(dialog.open)dialog.close();};
+  form.onsubmit=e=>{e.preventDefault();if(!input.value.trim()){input.setCustomValidity('Enter a reason.');input.reportValidity();return;}reason=input.value.trim();dialog.close();};
+  input.oninput=()=>input.setCustomValidity('');
+  cancel.onclick=end;dialog.addEventListener('cancel',e=>{e.preventDefault();end()});
+  dialog.addEventListener('close',finish,{once:true});window.addEventListener('triton-session-ended',end,{once:true});document.body.append(dialog);dialog.showModal();input.focus();
+ });
+}
 const portalAuditReady=Promise.all([import(new URL('portal-audit.mjs?v=entra-history261231h',portalRoot)),import(new URL('audit-service.config.mjs?v=shared261223d',portalRoot)),import(new URL('audit-auth.mjs?v=access261231c',portalRoot)),import(new URL('audit-target.mjs?v=shared261223d',portalRoot))]).then(([audit,{sharedAssetAudit},{createAuditAuthentication},{discoverAuditTarget}])=>{
  const authentication=sharedAssetAudit.enabled&&sharedAssetAudit.clientId&&sharedAssetAudit.clientId!==oneDriveConfig.clientId?createAuditAuthentication({clientId:sharedAssetAudit.clientId,tenantId:oneDriveConfig.tenantId,redirectUri:new URL('microsoft-auth.html',portalRoot).href,getClient:async()=>(await import('https://cdn.jsdelivr.net/npm/@azure/msal-browser@4.25.0/+esm')).PublicClientApplication,currentPortalAccount:()=>microsoftAccount}):null;
  let targetCache=null;
@@ -939,7 +985,7 @@ const portalAuditReady=Promise.all([import(new URL('portal-audit.mjs?v=entra-his
    try{result=await microsoft.acquireTokenSilent(request)}catch(error){if(error.name!=='InteractionRequiredAuthError')throw error;result=await microsoft.acquireTokenPopup(request)}
    if(!account||result.account?.homeAccountId!==account.homeAccountId||microsoftAccount?.homeAccountId!==account.homeAccountId)throw Error('Choose the same Triton account.');
    return result.accessToken;
- },getReadToken:()=>operationsToken(false),getReason:(module,action)=>window.prompt('Reason for '+action+' in '+module+' (required):','')}:null);
+ },getReadToken:()=>operationsToken(false),getReason:requestPortalChangeReason}:null);
  return audit;
 });
 async function portalWriteFetch(input,init,scope,changes){
@@ -1365,7 +1411,7 @@ async function readWwexCloudSnapshot(account,signal){
   wwexCloudNotice='Cloud capture verified '+new Date(metadata.lastModifiedDateTime).toLocaleString()+' · '+snapshot.value.length+' notices.';
   return snapshot.value;
 }
-const wwexPreference=account=>'triton.speedship.outlook.'+account.homeAccountId;
+const wwexPreference='shipmentOutlook';
 async function syncWwexOutlook(account,signal,interactive=false){
   if(!account||account!==microsoftAccount||signal.aborted)throw Error('Sign in to Triton first.');
   if(wwexSyncJob)return wwexSyncJob;
@@ -1409,7 +1455,7 @@ async function syncWwexOutlook(account,signal,interactive=false){
         const remaining=mergeWwexNotifications(verified.records,messages,()=>crypto.randomUUID());
         if(remaining.changed)throw Error('Shipment feed write could not be verified.');
       }
-      localStorage.setItem(wwexPreference(account),'on');
+      if(interactive)await savePortalPreference(wwexPreference,true,account,signal);
       wwexSyncNotice=(result.changed?result.changed+' shipment event(s) saved and verified.':'No new shipment events.')+' '+result.recognized+' matching notifications checked. '+(liveMessages?'Live Outlook checked.':'Using cloud capture; live Outlook needs attention.')+' '+wwexCloudNotice+(result.skipped?' Duplicate tracking records need review.':'');
       document.dispatchEvent(new CustomEvent('wwex-sync-status',{detail:{changed:result.changed}}));
       return result;
@@ -1424,9 +1470,7 @@ function startSpeedShipAlerts(account) {
   stopSpeedShipAlerts?.();
   const controller = new AbortController();
   const signal = controller.signal;
-  const key = 'triton.speedship.alerts.' + account.homeAccountId;
-  let previous;
-  try { previous = JSON.parse(localStorage.getItem(key)); } catch {}
+  let previous; // Disposable notification fingerprints; no persisted local state.
   let checking = false;
   const stack = node('aside', '', 'speedship-alerts');
   stack.setAttribute('aria-label', 'Shipment updates');
@@ -1438,7 +1482,7 @@ function startSpeedShipAlerts(account) {
     if (checking || signal.aborted || document.hidden) return;
     checking = true;
     try {
-      if(localStorage.getItem(wwexPreference(account))==='on'){
+      if(await readPortalPreference(wwexPreference,account,signal).catch(()=>false)===true){
         try{await syncWwexOutlook(account,signal);}catch{/* Keep existing shipment alerts working even if Outlook needs attention. */}
       }
       const feed = await readOperations('Shipment Tracker', await operationsToken(), signal, speedShipFile);
@@ -1457,7 +1501,7 @@ function startSpeedShipAlerts(account) {
       const distinct = [...new Map(entries.map(entry => [entry.id, entry])).values()];
       const updates = previous ? distinct.filter(entry => previous[entry.id] !== entry.state) : [];
       previous = Object.fromEntries(distinct.map(({id, state}) => [id, state]));
-      try { localStorage.setItem(key, JSON.stringify(previous)); } catch {}
+      // Notification comparison is ephemeral; the shipment feed is central.
       if (!updates.length) return;
       const notice = node('section', '', 'speedship-alert');
       notice.append(node('h2', updates.length === 1 ? 'SpeedShip shipment update' : updates.length + ' SpeedShip shipment updates'));
@@ -1535,7 +1579,8 @@ function renderSpeedShip(panel, signal) {
   const pauseSync=node('button','Pause Outlook sync');
   const syncStatus=node('p',wwexSyncNotice||'Worldwide Express cloud capture checks every 30 minutes. Connect to reconcile the private feed and live Outlook. No mail is moved or marked read.','operations-status');
   syncStatus.setAttribute('role','status');
-  pauseSync.hidden=localStorage.getItem(wwexPreference(microsoftAccount))!=='on';
+  pauseSync.hidden=true;
+  void readPortalPreference(wwexPreference,microsoftAccount,signal).then(value=>{if(!signal.aborted)pauseSync.hidden=value!==true;}).catch(e=>{if(!signal.aborted)syncStatus.textContent='Cloud sync setting unavailable: '+e.message;});
   controls.append(incoming, outgoing, review, refresh,...(employeeMode()?[]:[add,sync,pauseSync]),website);
   const status = node('p', '', 'operations-status');
   status.setAttribute('role', 'status');
@@ -1682,7 +1727,7 @@ function renderSpeedShip(panel, signal) {
     catch{/* Display verified connection error below. */}
     finally{if(!signal.aborted){syncStatus.textContent=wwexSyncNotice;sync.disabled=false;pauseSync.disabled=false;}}
   };
-  pauseSync.onclick=()=>{localStorage.removeItem(wwexPreference(microsoftAccount));pauseSync.hidden=true;wwexSyncNotice='Portal reconciliation paused. The independent cloud capture continues.';syncStatus.textContent=wwexSyncNotice;};
+  pauseSync.onclick=async()=>{pauseSync.disabled=sync.disabled=true;try{await savePortalPreference(wwexPreference,false,microsoftAccount,signal);pauseSync.hidden=true;wwexSyncNotice='Portal reconciliation paused across devices. The independent cloud capture continues.';syncStatus.textContent=wwexSyncNotice;}catch(e){syncStatus.textContent=e.message;}finally{pauseSync.disabled=sync.disabled=false;}};
   document.addEventListener('wwex-sync-status',event=>{if(!signal.aborted){syncStatus.textContent=wwexSyncNotice;if(event.detail?.changed&&!sync.disabled)void load();}},{signal});
   draw();
   void load();
@@ -1766,8 +1811,8 @@ async function renderOperations(view,name,signal,{showHero = true,initialDraft=n
   const canReadOutlook=name==='Task Tracker'&&outlookAccount?.username?.toLowerCase()==='thumphrey@tritonstone.com';
   let resumeOutlook;
   if(canReadOutlook){
-    const preference='triton:task-outlook:'+outlookAccount.homeAccountId;
-    let connected=localStorage.getItem(preference)==='on',checking=false;
+    const preference='taskOutlook';
+    let connected=false,checking=false;
     const check=node('button',connected?'Check Outlook':'Connect Outlook');
     const pause=node('button','Pause Outlook sync');
     const notice=node('p','','operations-status');
@@ -1776,14 +1821,11 @@ async function renderOperations(view,name,signal,{showHero = true,initialDraft=n
     controls.append(check,pause);
     status.after(notice);
     check.onclick=()=>void scan(true);
-    pause.onclick=()=>{
-      connected=false;
-      localStorage.removeItem(preference);
-      check.textContent='Connect Outlook';
-      pause.hidden=true;
-      notice.textContent='Outlook sync paused.';
+    pause.onclick=async()=>{
+      pause.disabled=check.disabled=true;
+      try{await savePortalPreference(preference,false,outlookAccount,signal);connected=false;check.textContent='Connect Outlook';pause.hidden=true;notice.textContent='Outlook sync paused across devices.';}catch(e){notice.textContent=e.message;}finally{pause.disabled=check.disabled=false;}
     };
-    resumeOutlook=()=>{if(connected&&!document.hidden)void scan(false);};
+    resumeOutlook=async()=>{if(document.hidden||checking||signal.aborted)return;try{connected=await readPortalPreference(preference,outlookAccount,signal)===true;check.textContent=connected?'Check Outlook':'Connect Outlook';pause.hidden=!connected;if(connected)void scan(false);}catch(e){if(!signal.aborted)notice.textContent='Cloud sync setting unavailable: '+e.message;}};
     const timer=setInterval(resumeOutlook,10*60*1000);
     signal.addEventListener('abort',()=>clearInterval(timer),{once:true});
     async function scan(interactive){
@@ -1836,7 +1878,7 @@ async function renderOperations(view,name,signal,{showHero = true,initialDraft=n
           await load();
         }
         signal.throwIfAborted();
-        localStorage.setItem(preference,'on');
+        if(interactive)await savePortalPreference(preference,true,outlookAccount,signal);
         connected=true;
         check.textContent='Check Outlook';
         pause.hidden=false;
@@ -2324,9 +2366,7 @@ function readWorkspacePhotoIndex(storage, key) {
   }
 }
 
-nextWorkspacePhoto = readWorkspacePhotoIndex('localStorage', workspacePhotoPersistentKey)
-  ?? readWorkspacePhotoIndex('sessionStorage', workspacePhotoKey)
-  ?? 0;
+nextWorkspacePhoto = Math.floor(Math.random()*Math.max(1,workspacePhotos.length));
 
 function rotateWorkspacePhoto(route) {
   // One new image per module navigation or full document load, not per UI re-render.
@@ -2334,7 +2374,6 @@ function rotateWorkspacePhoto(route) {
   const workspace = document.querySelector('.portal-workspace');
   if (!workspace || !workspacePhotos.length) return;
   workspacePhotoPath = route;
-  nextWorkspacePhoto = readWorkspacePhotoIndex('localStorage', workspacePhotoPersistentKey) ?? nextWorkspacePhoto;
   const [file, label] = workspacePhotos[nextWorkspacePhoto];
   const url = new URL('assets/backgrounds/' + file + '.webp', portalRoot);
   workspace.style.setProperty('--workspace-photo', 'url("' + url.href + '")');
@@ -2356,8 +2395,7 @@ function rotateWorkspacePhoto(route) {
     labelNode.append(credit);
   }
   nextWorkspacePhoto = (nextWorkspacePhoto + 1) % workspacePhotos.length;
-  try { window.localStorage.setItem(workspacePhotoPersistentKey, String(nextWorkspacePhoto)); } catch {}
-  try { window.sessionStorage.setItem(workspacePhotoKey, String(nextWorkspacePhoto)); } catch {}
+
 }
 
 // Rotate on explicit in-module navigation without reacting to data refreshes.
@@ -3226,7 +3264,7 @@ function appendConstructionNotice(view){
     const control=node('button','','construction-loop-control');
     control.type='button';
     let savedMotion=null;
-    try{savedMotion=localStorage.getItem('triton-construction-motion')}catch{}
+
     let running=savedMotion==='play'||(savedMotion!=='pause'&&!matchMedia('(prefers-reduced-motion: reduce)').matches);
     function updateMotion(){
       notice.classList.toggle('construction-loop-running',running);
@@ -3234,7 +3272,8 @@ function appendConstructionNotice(view){
       control.title=running?'Pause scrolling banner':'Play scrolling banner';
       control.setAttribute('aria-label',control.title);
     }
-    control.onclick=()=>{running=!running;try{localStorage.setItem('triton-construction-motion',running?'play':'pause')}catch{}updateMotion()};
+    void readPortalPreference('constructionMotion').then(value=>{if(value==='play'||value==='pause'){running=value==='play';updateMotion();}}).catch(()=>{});
+    control.onclick=async()=>{control.disabled=true;const next=!running;try{await savePortalPreference('constructionMotion',next?'play':'pause');running=next;updateMotion();}catch(e){control.title='Could not save your motion preference: '+e.message;const note=node('span','Unable to save motion preference to Microsoft OneDrive.','operations-status');note.setAttribute('role','status');notice.append(note);}finally{control.disabled=false;}};
     updateMotion();
     notice.append(window,control);
     view.append(notice);
@@ -5662,7 +5701,7 @@ updateTritonActivity();
 /* Task check-in: read-only, per-portal daily dismissal, no stored task contents. */
 (function setupTaskCheckIn(config){
  if(window.top!==window)return;
- const key='task-check-in-v1:'+config.name;
+ const key='taskCheckIn';
  const today=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
  const norm=v=>String(v||'').trim().toLowerCase();
  const mine=v=>!norm(v)||/^(?:todd(?: humphrey)?|brendan(?: todd)? humphrey|b\.? todd humphrey|thumphrey@tritonstone\.com|president|me|myself)$/i.test(String(v).trim());
@@ -5672,8 +5711,8 @@ updateTritonActivity();
  const intake=rows=>rows.map(r=>({id:r[0],title:r[2],due:r[4],status:r[6],added:r[7],priority:r[8],review:r[6]==='Needs review'&&r[12]!=='Accepted',next:r[15]||'',owner:'',intake:true}));
  const pick=(items,day)=>items.filter(t=>t.title&&mine(t.owner)&&!generic(t.title)&&!['done','completed','complete','dismissed','waiting','waiting on others','closed','cancelled','canceled','rejected'].includes(norm(t.status))&&((/^\d{4}-\d{2}-\d{2}$/.test(t.due||'')&&t.due<=day)||(t.review&&Number.isFinite(Date.parse(t.added))&&Date.now()-Date.parse(t.added)<=86400000*2))).sort((a,b)=>String(a.due||'9999').localeCompare(String(b.due||'9999'))||((/high|tier1/i.test(b.priority)?1:0)-(/high|tier1/i.test(a.priority)?1:0)));
  let shown='',running=false,last=0,dialog=null;
- const dismissed=()=>{try{return localStorage.getItem(key)===today()}catch{return shown===today()}};
- function remember(){shown=today();try{localStorage.setItem(key,shown)}catch{}}
+ const dismissed=()=>shown===today();
+ async function remember(){await savePortalPreference(key,today());shown=today();}
  const el=(tag,txt)=>{const n=document.createElement(tag);if(txt)n.textContent=txt;return n};
  function display(items,day){
   if(!items.length||dismissed()||shown===day||document.hidden||document.querySelector('dialog[open]')||!config.authorized()||config.inTracker())return;
@@ -5684,13 +5723,13 @@ updateTritonActivity();
   for(const t of items.slice(0,5)){const row=el('div');row.style.cssText='padding:12px 0;border-top:1px solid #456184;overflow-wrap:anywhere';const title=el('strong',t.title);title.style.display='block';const detail=el('small',t.due&&t.due<=day?(t.due<day?'Overdue · ':'Due today · ')+t.due:'New request · Review');detail.style.color='#c2d4ed';row.append(title,detail);if(t.next&&t.next!==t.title){const next=el('div',String(t.next).slice(0,240));next.style.cssText='font-size:13px;margin-top:5px;color:#d6e3f4';row.append(next)}d.append(row)}
   if(items.length>5)d.append(el('p','And '+(items.length-5)+' more in your tracker.'));
   const actions=el('div');actions.style.cssText='display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end;margin-top:18px';const later=el('button','Dismiss for today'),open=el('button','Open Task Tracker');later.type=open.type='button';open.style.background=config.accent;actions.append(later,open);d.append(actions);
-  const close=()=>{remember();d.close()};x.onclick=later.onclick=close;open.onclick=()=>{close();config.open()};d.addEventListener('cancel',e=>{e.preventDefault();close()});d.addEventListener('close',()=>{d.remove();if(dialog===d)dialog=null});document.body.append(d);dialog=d;d.showModal();shown=day;
+  const feedback=el('p','');feedback.setAttribute('role','status');d.append(feedback);const close=async(openTracker=false)=>{x.disabled=later.disabled=open.disabled=true;try{await remember();d.close();if(openTracker)config.open();}catch(e){feedback.textContent='Dismissal could not be saved centrally: '+e.message;}finally{x.disabled=later.disabled=open.disabled=false;}};x.onclick=later.onclick=()=>void close();open.onclick=()=>void close(true);d.addEventListener('cancel',e=>{e.preventDefault();void close()});d.addEventListener('close',()=>{d.remove();if(dialog===d)dialog=null});document.body.append(d);dialog=d;d.showModal();
  }
  async function check(){
   if(!config.authorized()){if(dialog?.open)dialog.close();return}
   if(document.hidden||config.inTracker()||dismissed()||shown===today()||running||document.querySelector('dialog[open]')||Date.now()-last<60000)return;
   running=true;last=Date.now();
-  try{const records=await config.read({shared,intake});if(config.authorized())display(pick(records,today()),today())}catch(e){console.warn('Task check-in unavailable:',e?.message||e)}finally{running=false}
+  try{if(await readPortalPreference(key).catch(()=>undefined)===today()){shown=today();return;}const records=await config.read({shared,intake});if(config.authorized())display(pick(records,today()),today())}catch(e){console.warn('Task check-in unavailable:',e?.message||e)}finally{running=false}
  }
  const start=()=>{setTimeout(check,3500);setInterval(check,60000);window.addEventListener('focus',check);document.addEventListener('visibilitychange',check);new MutationObserver(()=>{if(!config.authorized()&&dialog?.open)dialog.close()}).observe(document.body,{attributes:true,attributeFilter:['class','data-portal-authenticated']})};
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
