@@ -1,22 +1,55 @@
-import {normalizeZip,lookupZip,getWeather} from './weather.mjs?v=270101d';
+import {normalizeZip,lookupZip,getWeather} from './weather.mjs?v=270101e';
 const FILE='Triton Portal Dashboard Preferences.json';
 const PATH='https://graph.microsoft.com/v1.0/me/drive/root:/'+encodeURIComponent(FILE);
 const catalog=[
- ['quick','Quick Access','Open your assigned portal modules.'],
+ ['quick','Quick Access','Personalized visual launcher for your assigned modules.'],
  ['recent','Recently Opened','Return to modules opened during this session.'],
  ['priorities','My Priorities','Personal action items that sync across devices.'],
  ['assigned','Assigned Work','Open tasks assigned to you from the portal Task Tracker.'],
  ['clock','Local Time','Your local time, date and time zone.'],
- ['assets','Equipment & Locations','Find assigned equipment and open location views.'],
+ ['assets','Equipment tools','Optional direct equipment lookup and location shortcuts.'],
  ['work','Work & Resources','Shortcuts to the work modules you can access.'],
  ['operations','Operations Overview','The existing IT metrics and operational alerts (owner only).']
 ];
-export const defaultLayout=()=>[{id:'quick',wide:false},{id:'priorities',wide:false}];
+export const defaultLayout=()=>[{id:'quick',wide:true},{id:'priorities',wide:false}];
+// Stable keys: permissions still come from the authenticated route list, not saved preferences.
+const moduleDefinitions=[
+ ['assets','Asset Management',0,'Asset Management'],
+ ['inventory','Inventory',1,'Inventory'],
+ ['employee','Employee Setup',2,'Employee Onboarding & Offboarding'],
+ ['shipments','Shipment Tracker',3,'Shipment Tracker'],
+ ['security','Security Training',4,'KnowBe4'],
+ ['contracts','Contracts',5,'Contract Management'],
+ ['crm','Rock-It CRM',6,'Rock-It CRM'],
+ ['tasks','Task Tracker',7,'Task Tracker'],
+ ['it','IT Operations Center',8,'IT Operations Center'],
+ ['hr','Triton HR',9,'HR: Overview']
+];
+const moduleIds=new Set(moduleDefinitions.map(([id])=>id));
+export function cleanPins(value){
+ if(value==null||!Array.isArray(value))return null;
+ return [...new Set(value.filter(x=>typeof x==='string'&&moduleIds.has(x)))];
+}
+export function moduleCards(links=[]){
+ return moduleDefinitions.flatMap(([id,label,scene,route])=>{
+  const direct=links.find(l=>l.route===route);
+  const link=direct||(id==='assets'?links.find(l=>l.route==='Device Inventory'):id==='hr'?links.find(l=>l.route.startsWith('HR: ')):null);
+  return link?[{id,label,scene,route:link.route,open:link.open}]:[];
+ });
+}
+export function visibleCards(cards,pins){
+ const clean=cleanPins(pins);if(clean===null)return cards;
+ return clean.flatMap(id=>cards.filter(c=>c.id===id));
+}
+export function mergePins(selected,previous,allowed){
+ const desired=cleanPins(selected)||[];
+ return [...desired.filter(id=>allowed.includes(id)),...(cleanPins(previous)||[]).filter(id=>!allowed.includes(id))];
+}
 export function cleanPriorities(value){
  const seen=new Set();return (Array.isArray(value)?value:[]).filter(x=>x&&typeof x.id==='string'&&x.id.length<=80&&typeof x.text==='string'&&x.text.trim()&&!seen.has(x.id)&&seen.add(x.id)).slice(0,50).map(x=>({id:x.id,text:x.text.trim().slice(0,160),done:x.done===true}));
 }
 export function migrateLayout(version,widgets){
- const layout=cleanLayout(widgets);if(version===3)return layout;
+ const layout=cleanLayout(widgets);if(version>=3)return layout;
  // Replace the old default, but preserve intentional ordering and optional widgets.
  const legacy=widgets.map(w=>w?.id).join(',');if(['quick,recent','quick,recent,weather'].includes(legacy)&&widgets.every(w=>w.id==='weather'||w.wide!==true))return defaultLayout();
  return layout;
@@ -37,28 +70,28 @@ export function cleanLayout(value,allowed=catalog.map(([id])=>id)){
  if(!Array.isArray(value))return defaultLayout().filter(w=>allowed.includes(w.id));
  const seen=new Set();
  return value.filter(w=>w&&allowed.includes(w.id)&&!seen.has(w.id)&&seen.add(w.id))
- .map(w=>({id:w.id,wide:w.id==='operations'||w.wide===true}));
+ .map(w=>({id:w.id,wide:w.id==='operations'||w.id==='quick'||w.wide===true}));
 }
 export function availableWidgets({links,owner,loadAssigned}){
  return catalog.filter(([id])=>id==='assets'?links.some(x=>x.group==='assets'):id==='work'?links.some(x=>x.group==='work'):id==='operations'?owner:id==='assigned'?!!loadAssigned:true);
 }
 export async function readLayout(token,signal,request=fetch){
  const res=await request(PATH,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});
- if(res.status===404)return {layout:defaultLayout(),etag:null,weatherZip:'',priorities:[]};
+ if(res.status===404)return {layout:defaultLayout(),etag:null,weatherZip:'',priorities:[],quickPins:null};
  if(!res.ok)throw Error('OneDrive returned '+res.status);
  const file=await res.json(),url=file['@microsoft.graph.downloadUrl'];
  if(file.name!==FILE||!file.file||!file.eTag||!url||new URL(url).protocol!=='https:')throw Error('Unrecognized preferences file');
  const response=await request(url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal});
  if(!response.ok)throw Error('Preferences download failed');
  const data=await response.json();
- if(![1,2,3].includes(data.version)||!Array.isArray(data.widgets))throw Error('Unrecognized preferences format');
- return {layout:migrateLayout(data.version,data.widgets),etag:file.eTag,weatherZip:normalizeZip(data.weatherZip),priorities:cleanPriorities(data.priorities)};
+ if(![1,2,3,4].includes(data.version)||!Array.isArray(data.widgets))throw Error('Unrecognized preferences format');
+ return {layout:migrateLayout(data.version,data.widgets),etag:file.eTag,weatherZip:normalizeZip(data.weatherZip),priorities:cleanPriorities(data.priorities),quickPins:cleanPins(data.quickPins)};
 }
-export async function writeLayout(token,widgets,etag,signal,request=fetch,weatherZip='',priorities=[]){
+export async function writeLayout(token,widgets,etag,signal,request=fetch,weatherZip='',priorities=[],quickPins=null){
  const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
  if(etag)headers['If-Match']=etag;else headers['If-None-Match']='*';
  const res=await request(PATH+':/content'+(etag?'':'?@microsoft.graph.conflictBehavior=fail'),{
-  method:'PUT',headers,body:JSON.stringify({version:3,widgets:cleanLayout(widgets),weatherZip:normalizeZip(weatherZip),priorities:cleanPriorities(priorities)}),signal
+  method:'PUT',headers,body:JSON.stringify({version:4,widgets:cleanLayout(widgets),weatherZip:normalizeZip(weatherZip),priorities:cleanPriorities(priorities),quickPins:cleanPins(quickPins)}),signal
  });
  if([409,412].includes(res.status))throw Error('Your dashboard changed on another device. Reload the dashboard before saving again.');
  if(!res.ok)throw Error('Microsoft could not save your layout ('+res.status+'). Try again.');
@@ -96,7 +129,8 @@ export function mountPersonalDashboard(host,{identity,owner=false,preview=false,
  const customize=button(bar,'+ Add widgets',()=>edit(),'pd-compact');customize.disabled=true;
  const grid=append(page,'div','','pd-grid');
  const catalog=availableWidgets({links,owner,loadAssigned}), ids=catalog.map(([id])=>id);
- let layout=defaultLayout(),etag=null,loaded=false,dialog,clockNodes=[],weatherZip='',weather=null,weatherMessage='',weatherRequest=null,weatherFetchedAt=0,weatherLoading=false,saving=false,priorities=[],priorityBody=null,assignedPromise=null;
+ let layout=defaultLayout(),etag=null,loaded=false,dialog,clockNodes=[],weatherZip='',weather=null,weatherMessage='',weatherRequest=null,weatherFetchedAt=0,weatherLoading=false,saving=false,priorities=[],priorityBody=null,assignedPromise=null,quickPins=null;
+ const cards=moduleCards(links);
  const active=()=>!signal.aborted;
  const hourFormat=(at,timeZone)=>{try{return new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',timeZone}).format(new Date(at))}catch{return ''}};
  function neutralScene(){const h=new Date().getHours();return h>=6&&h<18?'sun':'night'}
@@ -141,6 +175,48 @@ export function mountPersonalDashboard(host,{identity,owner=false,preview=false,
   if(compact&&items.length>6){let expanded=false;const more=button(card,'All '+items.length+' shortcuts',()=>{expanded=!expanded;addItems(expanded?items:items.slice(0,6));more.textContent=expanded?'Show fewer':'All '+items.length+' shortcuts';},'pd-link');}
   if(!items.length)append(card,'p','No modules are currently assigned.','pd-muted');
  }
+ function launchCards(card){
+  const head=append(card,'div','','pd-launcher-head');append(head,'h2','Quick Access');
+  if(!preview){const control=button(head,'Customize Quick Access',()=>editQuick(),'pd-compact pd-customize-quick');control.disabled=!loaded;}
+  const modules=visibleCards(cards,quickPins);const list=append(card,'div','','pd-module-grid');
+  for(const item of modules){
+   const tile=button(list,'',()=>item.open(),'pd-module-card');tile.dataset.module=item.id;
+   const picture=append(tile,'span','','pd-module-picture');picture.dataset.scene=String(item.scene);picture.setAttribute('aria-hidden','true');
+   const caption=append(tile,'span','','pd-module-caption');append(caption,'strong',item.label);append(caption,'span','›','pd-module-arrow').setAttribute('aria-hidden','true');
+  }
+  if(!modules.length)append(card,'p',cards.length?'No modules pinned. Customize Quick Access to add modules.':'No modules are currently assigned.','pd-muted');
+ }
+ function editQuick(){
+  if(!loaded||preview||dialog?.open||saving)return;
+  let draft=visibleCards(cards,quickPins).map(c=>c.id),restoreDefault=false;
+  dialog=el('dialog','','pd-dialog pd-quick-dialog');dialog.setAttribute('aria-label','Customize Quick Access');
+  const head=append(dialog,'header','','pd-dialog-head');append(head,'h2','Customize Quick Access');button(head,'Close',()=>dialog.close());
+  const list=append(dialog,'div','','pd-edit-list pd-quick-list'),feedback=append(dialog,'p','','pd-muted');feedback.setAttribute('role','status');
+  const foot=append(dialog,'footer','','pd-dialog-foot');
+  button(foot,'Reset to all modules',()=>{draft=cards.map(c=>c.id);restoreDefault=true;renderPins()});
+  const save=button(foot,'Save Quick Access',async()=>{
+   if(saving)return;saving=true;save.disabled=true;feedback.textContent='Saving preferences…';
+   try{
+    const next=restoreDefault?null:mergePins(draft,quickPins,cards.map(c=>c.id));
+    if(!await persist(layout,weatherZip,priorities,next))return;draw();dialog.close();
+   }catch(error){if(active())feedback.textContent=error.message||'Unable to save Quick Access.';}finally{saving=false;save.disabled=false;}
+  },'pd-primary');
+  function renderPins(){
+   list.replaceChildren();const ordered=[...draft.map(id=>cards.find(c=>c.id===id)),...cards.filter(c=>!draft.includes(c.id))].filter(Boolean);
+   for(const item of ordered){
+    const row=append(list,'div','','pd-edit-row pd-quick-row');const copy=append(row,'label','','pd-pin-label');
+    const input=append(copy,'input');input.type='checkbox';input.checked=draft.includes(item.id);input.setAttribute('aria-label','Pin '+item.label);
+    const pic=append(copy,'span','','pd-pin-picture');pic.dataset.scene=String(item.scene);pic.setAttribute('aria-hidden','true');append(copy,'strong',item.label);
+    input.onchange=()=>{restoreDefault=false;if(input.checked)draft.push(item.id);else draft=draft.filter(x=>x!==item.id);renderPins();};
+    const index=draft.indexOf(item.id);
+    if(index>=0){const actions=append(row,'div','','pd-edit-actions');
+     const up=button(actions,'↑',()=>{restoreDefault=false;[draft[index-1],draft[index]]=[draft[index],draft[index-1]];renderPins()});up.disabled=index===0;up.setAttribute('aria-label','Move '+item.label+' up');
+     const down=button(actions,'↓',()=>{restoreDefault=false;[draft[index+1],draft[index]]=[draft[index],draft[index+1]];renderPins()});down.disabled=index===draft.length-1;down.setAttribute('aria-label','Move '+item.label+' down');
+    }
+   }
+  }
+  renderPins();d.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+ }
  function equipmentLookup(card){
   const equipment=links.find(l=>l.label==='Equipment'&&l.route==='Device Inventory');if(!equipment)return;
   const form=append(card,'form','','pd-equipment-form');const input=append(form,'input');input.type='search';input.maxLength=120;input.placeholder='Asset tag, serial, model or employee';input.setAttribute('aria-label','Find equipment');input.required=true;const submit=button(form,'Find',()=>{},'pd-compact');submit.type='submit';form.onsubmit=e=>{e.preventDefault();const term=input.value.trim();if(term)equipment.open(term);};
@@ -178,8 +254,8 @@ export function mountPersonalDashboard(host,{identity,owner=false,preview=false,
   for(const widget of visible){
    const card=append(grid,'article','','pd-widget'+(widget.wide?' pd-wide':''));
    card.dataset.widget=widget.id;
-   append(card,'h2',label(widget.id));
-   if(widget.id==='quick'){if(!visible.some(w=>w.id==='assets'))equipmentLookup(card);shortcuts(card,links,true);}
+   if(widget.id!=='quick')append(card,'h2',label(widget.id));
+   if(widget.id==='quick'){card.classList.add('pd-launcher','pd-wide');launchCards(card);}
    if(widget.id==='priorities'){priorityBody=append(card,'div','','pd-priorities');drawPriorities();}
    if(widget.id==='assigned'&&loadAssigned)drawAssigned(card);
    if(widget.id==='assets'){equipmentLookup(card);shortcuts(card,links.filter(x=>x.group==='assets'));}
@@ -197,10 +273,10 @@ export function mountPersonalDashboard(host,{identity,owner=false,preview=false,
   if(!visible.length)append(grid,'p','Your dashboard is empty. Add a widget to get started.','pd-muted');
   time();updateWeatherDisplay();
  }
- async function persist(next,zip,nextPriorities=priorities){
+ async function persist(next,zip,nextPriorities=priorities,nextPins=quickPins){
   const token=await getToken(true);if(!active())return false;
-  etag=await writeLayout(token,next,etag,signal,fetch,zip,nextPriorities);if(!active())return false;
-  layout=next;weatherZip=zip;priorities=cleanPriorities(nextPriorities);status.textContent='Layout saved · synced to your Microsoft account.';return true;
+  etag=await writeLayout(token,next,etag,signal,fetch,zip,nextPriorities,nextPins);if(!active())return false;
+  layout=next;weatherZip=zip;priorities=cleanPriorities(nextPriorities);quickPins=cleanPins(nextPins);status.textContent='Layout saved · synced to your Microsoft account.';return true;
  }
  function editZip(){
   if(!loaded||preview||dialog?.open||saving)return;
@@ -242,9 +318,9 @@ export function mountPersonalDashboard(host,{identity,owner=false,preview=false,
     const copy=append(row,'div');append(copy,'strong',name);append(copy,'small',description);
     const actions=append(row,'div','','pd-edit-actions');
     const index=draft.findIndex(w=>w.id===id);row.dataset.selected=String(index>=0);
-    if(index<0)button(actions,'+ Add',()=>{draft.push({id,wide:id==='operations'});renderEditor()});
+    if(index<0)button(actions,'+ Add',()=>{draft.push({id,wide:id==='operations'||id==='quick'});renderEditor()});
     else{
-     if(id!=='operations')button(actions,draft[index].wide?'Half width':'Full width',()=>{draft[index].wide=!draft[index].wide;renderEditor()});
+     if(id!=='operations'&&id!=='quick')button(actions,draft[index].wide?'Half width':'Full width',()=>{draft[index].wide=!draft[index].wide;renderEditor()});
      const up=button(actions,'↑',()=>{[draft[index-1],draft[index]]=[draft[index],draft[index-1]];renderEditor()});up.disabled=index===0;up.setAttribute('aria-label','Move '+name+' up');
      const down=button(actions,'↓',()=>{[draft[index],draft[index+1]]=[draft[index+1],draft[index]];renderEditor()});down.disabled=index===draft.length-1;down.setAttribute('aria-label','Move '+name+' down');
      const remove=button(actions,'×',()=>{draft.splice(index,1);renderEditor()});remove.setAttribute('aria-label','Remove '+name);
@@ -260,7 +336,7 @@ export function mountPersonalDashboard(host,{identity,owner=false,preview=false,
    const token=await getToken(false);if(!active())return;
    const result=await readLayout(token,signal);
    if(!active())return;
-   layout=result.layout;etag=result.etag;weatherZip=result.weatherZip;priorities=result.priorities;loaded=true;draw();customize.disabled=locationButton.disabled=false;if(weatherZip)void refreshWeather(true);
+   layout=result.layout;etag=result.etag;weatherZip=result.weatherZip;priorities=result.priorities;quickPins=result.quickPins;loaded=true;draw();customize.disabled=locationButton.disabled=false;if(weatherZip)void refreshWeather(true);
    status.textContent=etag?'Personal layout · synced to your Microsoft account.':'Default layout · add widgets to personalize it.';
   }catch{if(active()){status.textContent='Your saved layout could not be loaded. Default widgets are shown. ';button(status,'Retry',()=>{status.textContent='Loading your saved dashboard…';void load()});}}
  }
