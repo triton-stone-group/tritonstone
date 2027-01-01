@@ -17,7 +17,7 @@ import {discoverAuditTarget} from '/audit-target.mjs';
 const admin=!new URLSearchParams(location.search).has('viewer');
 configureAudit(()=>({id:'local-fixture',privatePilot:true,isOwner:admin,actorOid:'11111111-1111-4111-8111-111111111111',sharedList:()=>discoverAuditTarget({token:'fixture-only-metadata',siteName:'Fictional audit site',listName:'Fictional audit journal'}),getSharedToken:async()=> 'fixture-only-selected',getAppendToken:async()=> 'fixture-only',getReadToken:async()=> 'fixture-only'}));
 const node=(tag,txt='',cls='')=>{const e=document.createElement(tag);if(txt)e.textContent=txt;if(cls)e.className=cls;return e};
-await mountRoster(document.getElementById('view'),new AbortController().signal,{node,account:admin?'thumphrey@tritonstone.com':'viewer@example.invalid',userId:'fictional',getToken:async()=> 'fixture-only',getPersonalToken:async()=> 'fixture-only',getWorkbookWriteToken:async()=> 'fixture-only',loadBranches:async()=>[{code:'BRANCH-A',branchName:'Test Branch A',values:{}},{code:'BRANCH-B',branchName:'Test Branch B',values:{}}]});
+await mountRoster(document.getElementById('view'),new AbortController().signal,{node,account:admin?'thumphrey@tritonstone.com':'viewer@example.invalid',userId:'fictional',assetOperator:!admin,assetGrants:admin?[]:['asset:equipment'],getToken:async()=> 'fixture-only',getPersonalToken:async()=> 'fixture-only',getWorkbookWriteToken:async()=> 'fixture-only',loadBranches:async()=>[{code:'BRANCH-A',branchName:'Test Branch A',values:{}},{code:'BRANCH-B',branchName:'Test Branch B',values:{}}]});
 </script></body></html>`;
 const server=http.createServer((req,res)=>{
  const u=new URL(req.url,'http://localhost');
@@ -83,9 +83,9 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
   return json({},404);
  });
  await page.goto(base+'/?inventory=assets');
- await page.getByText(/Inventory updated/).waitFor({timeout:15000});
+ await page.waitForFunction(()=>!document.querySelector('.mdl-actions button')?.disabled);await page.getByRole('button',{name:/^Details for /}).first().waitFor({timeout:15000});
  await page.getByRole('searchbox',{name:'Search inventory'}).fill('TESTAPPLE1');
- await page.getByRole('button',{name:/^Details for /}).click();
+ await page.getByRole('button',{name:'Details for Fictional iPhone',exact:true}).click();
  const mobileDetail=page.locator('dialog[open]');
  await mobileDetail.getByRole('heading',{name:'Workspace ONE · read-only evidence'}).waitFor();
  await mobileDetail.getByRole('heading',{name:'Apple Business Manager · read-only evidence'}).waitFor();
@@ -134,7 +134,7 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  await page.getByRole('button',{name:'Audit history for Fictional Laptop B'}).click();
  await d.getByText('No activity recorded yet',{exact:true}).waitFor();
  await d.getByRole('button',{name:'Close',exact:true}).click();
- await page.reload();await page.getByText(/Inventory updated/).waitFor({timeout:15000});await page.getByRole('button',{name:'Audit log',exact:true}).click();
+ await page.reload();await page.waitForFunction(()=>!document.querySelector('.mdl-actions button')?.disabled);await page.getByRole('button',{name:/^Details for /}).first().waitFor({timeout:15000});await page.getByRole('button',{name:'Administration',exact:true}).click();await page.getByRole('button',{name:'Audit log',exact:true}).click();
  await page.getByRole('heading',{name:'Global asset audit log'}).waitFor();
  await page.getByLabel('Search activity').fill('TEST-101');
  await page.locator('.asset-history-row').first().waitFor();
@@ -150,9 +150,9 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  assert.deepEqual(errors,[]);
  console.log('PASS',size,dimensions,'transfer/retirement saved, reopened; global and empty history');
  await page.goto(base+'/?inventory=audit&viewer=1');
- await page.getByRole('button',{name:'Asset explorer',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Equipment',exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Audit log',exact:true}).count(),0);
- await page.getByRole('button',{name:'Asset explorer',exact:true}).click();
+ await page.getByRole('button',{name:'Equipment',exact:true}).click();
  try{await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).waitFor({timeout:20000});}catch(error){console.error('Viewer fixture rendered:',(await page.locator('body').innerText()).slice(0,1800),'Page errors:',errors);throw error;}
  await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).click();
  await d.getByText('Private administrator audit details are not included in this view.').waitFor();
