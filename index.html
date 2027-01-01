@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TRITON Management Portal</title>
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261218">
 <meta name="apple-mobile-web-app-title" content="Triton">
-<meta name="portal-release" content="personal-dashboard-compact-270101c"><link rel="stylesheet" href="/tritonstone/dashboard/personal-dashboard.css?v=270101c"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=asset-audit261222"><link rel="stylesheet" href="/tritonstone/portal-audit.css?v=audit261222c"><style>
+<meta name="portal-release" content="personal-dashboard-compact-270101d"><link rel="stylesheet" href="/tritonstone/dashboard/personal-dashboard.css?v=270101d"><link rel="stylesheet" href="/tritonstone/hr/insights.css?v=sky261215"><link rel="stylesheet" href="/tritonstone/devices/roster.css?v=asset-audit261222"><link rel="stylesheet" href="/tritonstone/portal-audit.css?v=audit261222c"><style>
 :root{color-scheme:dark;--ink:#f4f8ff;--muted:#c6d9f6;--line:#466589;--surface:#1c365c;--canvas:#132747;--charcoal:#162d50;--accent:#2856bd;--rail:232px}
 *{box-sizing:border-box}
 body{margin:0;background:var(--canvas);color:var(--ink);font:1rem/1.5 system-ui,-apple-system,sans-serif}
@@ -2067,7 +2067,7 @@ async function renderDashboard(view){
   const links=[];
   const link=(route,label,group,params,grant)=>{
     if(!owner&&(!assigned.includes(route)||(grant&&!portalCan(grant))))return;
-    links.push({route,label,group,open:()=>go(route,params?new URLSearchParams(params):undefined)});
+    links.push({route,label,group,open:term=>go(route,params?new URLSearchParams(params):undefined,typeof term==='string'?term:undefined)});
   };
   link('Asset Management','Asset Management','assets');
   link('Device Inventory','Equipment','assets',{inventory:'equipment'},'asset:equipment');
@@ -2084,7 +2084,7 @@ async function renderDashboard(view){
   if(owner)link('HR: Overview','Triton HR','work');
   else for(const route of assigned.filter(r=>r.startsWith('HR: ')))link(route,route.slice(4),'work');
   try{
-    const {mountPersonalDashboard,getDashboardToken}=await import(new URL('dashboard/personal-dashboard.mjs?v=270101c',portalRoot));
+    const {mountPersonalDashboard,getDashboardToken}=await import(new URL('dashboard/personal-dashboard.mjs?v=270101d',portalRoot));
     if(!active())return;
     const loadAssigned=links.some(l=>l.route==='Task Tracker')?async()=>{
       if(!active()||preview)throw Error('A personal session is required.');
