@@ -1,16 +1,26 @@
-import {normalizeZip,lookupZip,getWeather} from './weather.mjs?v=270101b';
+import {normalizeZip,lookupZip,getWeather} from './weather.mjs?v=270101c';
 const FILE='Triton Portal Dashboard Preferences.json';
 const PATH='https://graph.microsoft.com/v1.0/me/drive/root:/'+encodeURIComponent(FILE);
 const catalog=[
  ['quick','Quick Access','Open your assigned portal modules.'],
- ['recent','Recent Activity','See which modules you opened in this session.'],
- ['weather','Local Weather','Current conditions and a short forecast for your selected ZIP.'],
+ ['recent','Recently Opened','Return to modules opened during this session.'],
+ ['priorities','My Priorities','Personal action items that sync across devices.'],
+ ['assigned','Assigned Work','Open tasks assigned to you from the portal Task Tracker.'],
  ['clock','Local Time','Your local time, date and time zone.'],
  ['assets','Equipment & Locations','Shortcuts to assigned asset management views.'],
  ['work','Work & Resources','Shortcuts to the work modules you can access.'],
  ['operations','Operations Overview','The existing IT metrics and operational alerts (owner only).']
 ];
-export const defaultLayout=()=>[{id:'quick',wide:false},{id:'recent',wide:false},{id:'weather',wide:true}];
+export const defaultLayout=()=>[{id:'quick',wide:false},{id:'priorities',wide:false}];
+export function cleanPriorities(value){
+ const seen=new Set();return (Array.isArray(value)?value:[]).filter(x=>x&&typeof x.id==='string'&&x.id.length<=80&&typeof x.text==='string'&&x.text.trim()&&!seen.has(x.id)&&seen.add(x.id)).slice(0,50).map(x=>({id:x.id,text:x.text.trim().slice(0,160),done:x.done===true}));
+}
+export function migrateLayout(version,widgets){
+ const layout=cleanLayout(widgets);if(version===3)return layout;
+ // Replace the old default, but preserve intentional ordering and optional widgets.
+ const legacy=widgets.map(w=>w?.id).join(',');if(['quick,recent','quick,recent,weather'].includes(legacy))return defaultLayout();
+ return layout;
+}
 export function firstName(identity={}){
  const claims=identity.idTokenClaims||{};
  const name=String(claims.given_name||identity.name||'').trim();
@@ -29,29 +39,26 @@ export function cleanLayout(value,allowed=catalog.map(([id])=>id)){
  return value.filter(w=>w&&allowed.includes(w.id)&&!seen.has(w.id)&&seen.add(w.id))
  .map(w=>({id:w.id,wide:w.id==='operations'||w.wide===true}));
 }
-export function availableWidgets({links,owner}){
- return catalog.filter(([id])=>id==='assets'?links.some(x=>x.group==='assets'):id==='work'?links.some(x=>x.group==='work'):id==='operations'?owner:true);
+export function availableWidgets({links,owner,loadAssigned}){
+ return catalog.filter(([id])=>id==='assets'?links.some(x=>x.group==='assets'):id==='work'?links.some(x=>x.group==='work'):id==='operations'?owner:id==='assigned'?!!loadAssigned:true);
 }
 export async function readLayout(token,signal,request=fetch){
  const res=await request(PATH,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});
- if(res.status===404)return {layout:defaultLayout(),etag:null,weatherZip:''};
+ if(res.status===404)return {layout:defaultLayout(),etag:null,weatherZip:'',priorities:[]};
  if(!res.ok)throw Error('OneDrive returned '+res.status);
  const file=await res.json(),url=file['@microsoft.graph.downloadUrl'];
  if(file.name!==FILE||!file.file||!file.eTag||!url||new URL(url).protocol!=='https:')throw Error('Unrecognized preferences file');
  const response=await request(url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal});
  if(!response.ok)throw Error('Preferences download failed');
  const data=await response.json();
- if(![1,2].includes(data.version)||!Array.isArray(data.widgets))throw Error('Unrecognized preferences format');
- const layout=cleanLayout(data.widgets);
- // Existing layouts gain the new widget once; version 2 preserves explicit removal.
- if(data.version===1&&!layout.some(w=>w.id==='weather'))layout.push({id:'weather',wide:true});
- return {layout,etag:file.eTag,weatherZip:normalizeZip(data.weatherZip)};
+ if(![1,2,3].includes(data.version)||!Array.isArray(data.widgets))throw Error('Unrecognized preferences format');
+ return {layout:migrateLayout(data.version,data.widgets),etag:file.eTag,weatherZip:normalizeZip(data.weatherZip),priorities:cleanPriorities(data.priorities)};
 }
-export async function writeLayout(token,widgets,etag,signal,request=fetch,weatherZip=''){
+export async function writeLayout(token,widgets,etag,signal,request=fetch,weatherZip='',priorities=[]){
  const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
  if(etag)headers['If-Match']=etag;else headers['If-None-Match']='*';
  const res=await request(PATH+':/content'+(etag?'':'?@microsoft.graph.conflictBehavior=fail'),{
-  method:'PUT',headers,body:JSON.stringify({version:2,widgets:cleanLayout(widgets),weatherZip:normalizeZip(weatherZip)}),signal
+  method:'PUT',headers,body:JSON.stringify({version:3,widgets:cleanLayout(widgets),weatherZip:normalizeZip(weatherZip),priorities:cleanPriorities(priorities)}),signal
  });
  if([409,412].includes(res.status))throw Error('Your dashboard changed on another device. Reload the dashboard before saving again.');
  if(!res.ok)throw Error('Microsoft could not save your layout ('+res.status+'). Try again.');
@@ -71,7 +78,7 @@ export async function getDashboardToken(client,account,write,isCurrent){
  if(!isCurrent()||result.account?.homeAccountId!==account.homeAccountId||!result.accessToken)throw Error('Choose the same Triton Microsoft account used to sign in.');
  return result.accessToken;
 }
-export function mountPersonalDashboard(host,{identity,owner=false,preview=false,links=[],recent=[],sessionStart,getToken,signal,openOperations}){
+export function mountPersonalDashboard(host,{identity,owner=false,preview=false,links=[],recent=[],sessionStart,getToken,signal,openOperations,loadAssigned}){
  const d=host.ownerDocument;
  const el=(tag,value='',cls='')=>{const x=d.createElement(tag);x.textContent=value;if(cls)x.className=cls;return x};
  const append=(parent,tag,value='',cls='')=>{const x=el(tag,value,cls);parent.append(x);return x};
@@ -81,13 +88,15 @@ export function mountPersonalDashboard(host,{identity,owner=false,preview=false,
  hero.dataset.scene='night';
  const date=append(hello,'p','','pd-date'),title=append(hello,'h1');
  const weatherSummary=append(hello,'p','','pd-hero-weather');
- const tools=append(hero,'div','','pd-tools');
- const customize=button(tools,'+ Add widgets',()=>edit(),'pd-primary');customize.disabled=true;
- const locationButton=button(tools,'Set weather ZIP',()=>editZip(),'pd-secondary');locationButton.disabled=true;
- const status=append(page,'p','Loading your saved dashboard…','pd-status');status.setAttribute('role','status');
+ const weatherBody=append(hero,'div','','pd-banner-weather');
+ const weatherActions=append(hello,'div','','pd-weather-actions');
+ const locationButton=button(weatherActions,'Set weather ZIP',()=>editZip(),'pd-location');locationButton.disabled=true;
+ const bar=append(page,'div','','pd-toolbar');
+ const status=append(bar,'p','Loading your saved dashboard…','pd-status');status.setAttribute('role','status');
+ const customize=button(bar,'+ Add widgets',()=>edit(),'pd-compact');customize.disabled=true;
  const grid=append(page,'div','','pd-grid');
- const catalog=availableWidgets({links,owner}), ids=catalog.map(([id])=>id);
- let layout=defaultLayout(),etag=null,loaded=false,dialog,clockNodes=[],weatherZip='',weather=null,weatherMessage='',weatherBody=null,weatherRequest=null,weatherFetchedAt=0,weatherLoading=false,saving=false;
+ const catalog=availableWidgets({links,owner,loadAssigned}), ids=catalog.map(([id])=>id);
+ let layout=defaultLayout(),etag=null,loaded=false,dialog,clockNodes=[],weatherZip='',weather=null,weatherMessage='',weatherRequest=null,weatherFetchedAt=0,weatherLoading=false,saving=false,priorities=[],priorityBody=null,assignedPromise=null;
  const active=()=>!signal.aborted;
  const hourFormat=(at,timeZone)=>{try{return new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',timeZone}).format(new Date(at))}catch{return ''}};
  function neutralScene(){const h=new Date().getHours();return h>=6&&h<18?'sun':'night'}
@@ -96,13 +105,13 @@ export function mountPersonalDashboard(host,{identity,owner=false,preview=false,
   weatherSummary.hidden=!weatherZip;
   weatherSummary.textContent=weather?weather.location.city+', '+weather.location.state+' · '+weather.temperature+'°F · '+weather.description:weatherZip?(weatherMessage||'Loading local weather…'):'';
   locationButton.textContent=weatherZip?'Change weather ZIP':'Set weather ZIP';
-  if(!weatherBody)return;weatherBody.replaceChildren();
-  if(!weather){append(weatherBody,'p',weatherZip?(weatherMessage||'Loading local weather…'):'Add your ZIP code for local conditions and a weather-inspired background.','pd-muted');if(!preview)button(weatherBody,weatherZip?'Change ZIP':'Set ZIP code',()=>editZip(),'pd-secondary');if(weatherZip&&weatherMessage&&!preview&&!weatherLoading)button(weatherBody,'Retry weather',()=>void refreshWeather(true),'pd-secondary');return;}
-  const top=append(weatherBody,'div','','pd-weather-main');const value=append(top,'div');append(value,'p',weather.location.city+', '+weather.location.state+' '+weather.location.zip,'pd-weather-place');append(value,'strong',weather.temperature+'°F','pd-temperature');append(value,'p',weather.description,'pd-weather-condition');
-  const info=append(top,'div','','pd-weather-details');for(const [label,valueText] of [['Wind',weather.wind],['Humidity',weather.humidity],['Chance of rain',weather.rain]])if(valueText){const row=append(info,'div');append(row,'small',label);append(row,'strong',valueText)}
-  if(weather.upcoming.length){const strip=append(weatherBody,'div','','pd-forecast');for(const f of weather.upcoming){const cell=append(strip,'div');append(cell,'small',hourFormat(f.at,weather.timeZone));append(cell,'strong',f.temperature+'°');append(cell,'span',f.description)}}
-  const bottom=append(weatherBody,'div','','pd-weather-foot');append(bottom,'small',(weather.observed?'Nearby station observation':'Current-hour forecast')+(Number.isFinite(weather.asOf)?' · '+hourFormat(weather.asOf,weather.timeZone):'')+' · National Weather Service');if(!preview)button(bottom,'Change ZIP',()=>editZip(),'pd-secondary');
-  if(weatherMessage)append(weatherBody,'small',weatherMessage,'pd-muted');
+  weatherBody.replaceChildren();weatherBody.hidden=!weather;
+  if(!weather){if(weatherZip&&weatherMessage&&!preview&&!weatherLoading){weatherBody.hidden=false;button(weatherBody,'Retry weather',()=>void refreshWeather(true),'pd-compact')}return;}
+  const info=append(weatherBody,'div','','pd-weather-details');
+  for(const [label,valueText] of [['Wind',weather.wind],['Humidity',weather.humidity],['Precip.',weather.rain]])if(valueText){const cell=append(info,'div');append(cell,'small',label);append(cell,'strong',valueText)}
+  if(weather.upcoming.length){const strip=append(weatherBody,'div','','pd-forecast');for(const f of weather.upcoming){const cell=append(strip,'div');append(cell,'small',hourFormat(f.at,weather.timeZone));append(cell,'strong',f.temperature+'°');append(cell,'span',f.description);if(f.precip!=null)append(cell,'small',f.precip+'% precip.');}}
+  append(weatherBody,'small',(weather.observed?'Station observation':'Hourly forecast')+(Number.isFinite(weather.asOf)?' · '+hourFormat(weather.asOf,weather.timeZone):'')+' · NWS'+(weatherMessage?' · Refresh unavailable':''),'pd-weather-source');
+
  }
  async function refreshWeather(force=false,resolved=null){
   if(!weatherZip||preview||!active()||(!force&&Date.now()-weatherFetchedAt<30*60*1000))return;
@@ -125,39 +134,69 @@ export function mountPersonalDashboard(host,{identity,owner=false,preview=false,
  time();const timer=setInterval(time,30000);
  signal.addEventListener('abort',()=>{clearInterval(timer);clearInterval(refreshTimer);weatherRequest?.abort();d.removeEventListener('visibilitychange',resumeWeather);if(dialog?.open)dialog.close()},{once:true});
  const label=id=>catalog.find(x=>x[0]===id)?.[1]||id;
- function shortcuts(card,items){
+ function shortcuts(card,items,compact=false){
   const list=append(card,'div','','pd-shortcuts');
-  for(const item of items)button(list,item.label,item.open,'pd-shortcut');
+  const addItems=(shown)=>{list.replaceChildren();for(const item of shown)button(list,item.label,item.open,'pd-shortcut');};
+  addItems(compact?items.slice(0,6):items);
+  if(compact&&items.length>6){let expanded=false;const more=button(card,'All '+items.length+' shortcuts',()=>{expanded=!expanded;addItems(expanded?items:items.slice(0,6));more.textContent=expanded?'Show fewer':'All '+items.length+' shortcuts';},'pd-link');}
   if(!items.length)append(card,'p','No modules are currently assigned.','pd-muted');
  }
+ function drawPriorities(){
+  if(!priorityBody)return;
+  priorityBody.replaceChildren();
+  const pending=priorities.filter(x=>!x.done),done=priorities.filter(x=>x.done);
+  append(priorityBody,'small',pending.length+' open'+(done.length?' · '+done.length+' completed':''),'pd-muted');
+  const feedback=append(priorityBody,'p','','pd-feedback');feedback.setAttribute('role','status');
+  const list=append(priorityBody,'ul','','pd-priority-list');
+  async function change(next){if(saving||!loaded||preview)return;saving=true;for(const b of priorityBody.querySelectorAll('button,input'))b.disabled=true;customize.disabled=locationButton.disabled=true;feedback.textContent='Saving…';try{if(await persist(layout,weatherZip,next))drawPriorities();}catch(e){if(active())feedback.textContent=e.message||'Could not save. Try again.';}finally{saving=false;customize.disabled=locationButton.disabled=false;if(active()){for(const b of priorityBody.querySelectorAll('button,input'))b.disabled=preview||!loaded;}}}
+  for(const item of [...pending,...done]){
+   const li=append(list,'li','','pd-priority'+(item.done?' done':''));
+   const toggle=button(li,item.done?'✓':'○',()=>void change(priorities.map(x=>x.id===item.id?{...x,done:!x.done}:x)),'pd-check');toggle.setAttribute('aria-label',(item.done?'Reopen ':'Complete ')+item.text);toggle.disabled=preview||!loaded;append(li,'span',item.text);
+   const remove=button(li,'×',()=>void change(priorities.filter(x=>x.id!==item.id)),'pd-remove');remove.setAttribute('aria-label','Remove '+item.text);remove.disabled=preview||!loaded;
+  }
+  if(!priorities.length)append(priorityBody,'p','Add an action item to keep your important work in sight.','pd-muted');
+  if(!preview){const form=append(priorityBody,'form','','pd-priority-form');const input=append(form,'input');input.type='text';input.maxLength=160;input.required=true;input.placeholder='Add a priority…';input.setAttribute('aria-label','New priority');const add=button(form,'Add',()=>{},'pd-compact');add.type='submit';input.disabled=add.disabled=!loaded;form.onsubmit=e=>{e.preventDefault();const value=input.value.trim();if(!value)return;if(priorities.length>=50){feedback.textContent='Remove completed items before adding more.';return;}void change([...priorities,{id:crypto.randomUUID(),text:value,done:false}]);};if(done.length)button(priorityBody,'Clear completed',()=>void change(pending),'pd-link').disabled=!loaded;}
+ }
+ function drawAssigned(card){
+  const body=append(card,'div','','pd-assigned');const link=links.find(x=>x.route==='Task Tracker');
+  if(preview){append(body,'p','Assigned work is loaded only in the employee’s own session.','pd-muted');return;}
+  append(body,'small','Loading assigned work…','pd-muted');
+  if(!assignedPromise)assignedPromise=loadAssigned().catch(()=>null);
+  void assignedPromise.then(result=>{if(!active()||!body.isConnected)return;body.replaceChildren();if(!result){append(body,'p','Assigned work unavailable. Open Task Tracker to review.','pd-muted');}else{
+   append(body,'strong',result.total+' open · '+result.overdue+' overdue','pd-work-count');
+   for(const task of result.items){const row=append(body,'div','','pd-task-row');append(row,'span',task.title);append(row,'small',task.due||'No due date');}
+   if(!result.total)append(body,'p','No open tasks assigned to your account.','pd-muted');
+  }if(link)button(body,'Open Task Tracker',link.open,'pd-link');});
+ }
  function draw(){
-  grid.replaceChildren();clockNodes=[];weatherBody=null;
+  grid.replaceChildren();clockNodes=[];priorityBody=null;
   const visible=cleanLayout(layout,ids);
   for(const widget of visible){
    const card=append(grid,'article','','pd-widget'+(widget.wide?' pd-wide':''));
    card.dataset.widget=widget.id;
    append(card,'h2',label(widget.id));
-   if(widget.id==='quick')shortcuts(card,links);
+   if(widget.id==='quick')shortcuts(card,links,true);
+   if(widget.id==='priorities'){priorityBody=append(card,'div','','pd-priorities');drawPriorities();}
+   if(widget.id==='assigned'&&loadAssigned)drawAssigned(card);
    if(widget.id==='assets')shortcuts(card,links.filter(x=>x.group==='assets'));
    if(widget.id==='work')shortcuts(card,links.filter(x=>x.group==='work'));
    if(widget.id==='recent'){
     const ordered=recent.filter(x=>links.some(link=>link.route===x.route)).slice(0,5);
     const list=append(card,'ul','','pd-activity');
-    for(const item of ordered){const row=append(list,'li');append(row,'span',links.find(link=>link.route===item.route).label);append(row,'small',new Date(item.at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}))}
+    for(const item of ordered){const row=append(list,'li');const l=links.find(link=>link.route===item.route);button(row,l.label,l.open,'pd-link');append(row,'small',new Date(item.at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}))}
     const row=append(list,'li');append(row,'span','Portal session started');append(row,'small',new Date(sessionStart||Date.now()).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}));
     append(card,'small','Activity from this session.','pd-muted');
    }
-   if(widget.id==='weather')weatherBody=append(card,'div','','pd-weather-body');
    if(widget.id==='clock'){clockNodes.push([append(card,'strong','','pd-clock'),append(card,'p','','pd-muted')]);}
    if(widget.id==='operations'&&owner)button(card,'Open operations overview',()=>openOperations(),'pd-primary');
   }
   if(!visible.length)append(grid,'p','Your dashboard is empty. Add a widget to get started.','pd-muted');
   time();updateWeatherDisplay();
  }
- async function persist(next,zip){
+ async function persist(next,zip,nextPriorities=priorities){
   const token=await getToken(true);if(!active())return false;
-  etag=await writeLayout(token,next,etag,signal,fetch,zip);if(!active())return false;
-  layout=next;weatherZip=zip;status.textContent='Layout saved · synced to your Microsoft account.';return true;
+  etag=await writeLayout(token,next,etag,signal,fetch,zip,nextPriorities);if(!active())return false;
+  layout=next;weatherZip=zip;priorities=cleanPriorities(nextPriorities);status.textContent='Layout saved · synced to your Microsoft account.';return true;
  }
  function editZip(){
   if(!loaded||preview||dialog?.open||saving)return;
@@ -199,12 +238,12 @@ export function mountPersonalDashboard(host,{identity,owner=false,preview=false,
     const copy=append(row,'div');append(copy,'strong',name);append(copy,'small',description);
     const actions=append(row,'div','','pd-edit-actions');
     const index=draft.findIndex(w=>w.id===id);
-    if(index<0)button(actions,'+ Add',()=>{draft.push({id,wide:id==='operations'||id==='weather'});renderEditor()});
+    if(index<0)button(actions,'+ Add',()=>{draft.push({id,wide:id==='operations'});renderEditor()});
     else{
      if(id!=='operations')button(actions,draft[index].wide?'Half width':'Full width',()=>{draft[index].wide=!draft[index].wide;renderEditor()});
      const up=button(actions,'↑',()=>{[draft[index-1],draft[index]]=[draft[index],draft[index-1]];renderEditor()});up.disabled=index===0;up.setAttribute('aria-label','Move '+name+' up');
      const down=button(actions,'↓',()=>{[draft[index],draft[index+1]]=[draft[index+1],draft[index]];renderEditor()});down.disabled=index===draft.length-1;down.setAttribute('aria-label','Move '+name+' down');
-     button(actions,'Remove',()=>{draft.splice(index,1);renderEditor()});
+     const remove=button(actions,'×',()=>{draft.splice(index,1);renderEditor()});remove.setAttribute('aria-label','Remove '+name);
     }
    }
   }
@@ -217,7 +256,7 @@ export function mountPersonalDashboard(host,{identity,owner=false,preview=false,
    const token=await getToken(false);if(!active())return;
    const result=await readLayout(token,signal);
    if(!active())return;
-   layout=result.layout;etag=result.etag;weatherZip=result.weatherZip;draw();loaded=true;customize.disabled=locationButton.disabled=false;if(weatherZip)void refreshWeather(true);
+   layout=result.layout;etag=result.etag;weatherZip=result.weatherZip;priorities=result.priorities;loaded=true;draw();customize.disabled=locationButton.disabled=false;if(weatherZip)void refreshWeather(true);
    status.textContent=etag?'Personal layout · synced to your Microsoft account.':'Default layout · add widgets to personalize it.';
   }catch{if(active()){status.textContent='Your saved layout could not be loaded. Default widgets are shown. ';button(status,'Retry',()=>{status.textContent='Loading your saved dashboard…';void load()});}}
  }

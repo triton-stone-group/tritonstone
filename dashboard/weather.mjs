@@ -69,7 +69,7 @@ export async function getWeather(location,signal,request=fetch,now=Date.now()){
  const humidity=obs?.o.relativeHumidity?.value!=null?Math.round(obs.o.relativeHumidity.value)+'%':null;
  const rain=current?.probabilityOfPrecipitation?.value;
  const upcoming=periods.filter(x=>Date.parse(x.startTime)>now).slice(0,8).filter((_,i)=>i%2===0).map(x=>({
-  at:x.startTime,temperature:typeof x.temperature==='object'?valueF(x.temperature):asF(x.temperature,x.temperatureUnit),description:x.shortForecast,scene:weatherScene(x.shortForecast,x.isDaytime)
+  at:x.startTime,temperature:typeof x.temperature==='object'?valueF(x.temperature):asF(x.temperature,x.temperatureUnit),description:x.shortForecast,precip:x.probabilityOfPrecipitation?.value==null?null:Math.round(x.probabilityOfPrecipitation.value),scene:weatherScene(x.shortForecast,x.isDaytime)
  })).filter(x=>x.temperature!==null);
  return {location,temperature,description,wind,humidity,rain:rain==null?null:Math.round(rain)+'%',scene:weatherScene(description,isDay),isDay,observed:!!obs,asOf:obs?.observedAt??Date.parse(current?.startTime),timeZone:p.timeZone,upcoming};
 }

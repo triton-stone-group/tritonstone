@@ -1,73 +1,24 @@
-.pd-page{display:grid;gap:16px;min-width:0;color:#f4f8ff}
-.pd-hero{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;min-width:0;padding:clamp(20px,3vw,36px);border-radius:18px;border:1px solid #5775a0;background:linear-gradient(135deg,#294d89,#192e55 60%,#142949);box-shadow:0 8px 24px #07172b38}
-.pd-date{margin:0 0 8px;color:#bad9ff;font-size:14px;font-weight:600}
-.pd-hero h1{margin:0;font-size:clamp(26px,4vw,42px);line-height:1.15;letter-spacing:-.04em}
-.pd-tools{display:flex;gap:10px;flex-wrap:wrap}
-.pd-primary{background:#2856bd!important;color:#fff!important;border:1px solid #7099eb!important}
-.pd-status{margin:0;color:#c6d9f6;font-size:14px;min-height:22px}
-.pd-status button{margin-left:6px}
-.pd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
-.pd-widget{min-width:0;padding:22px;border:1px solid #466589;border-radius:14px;background:#1c365c;box-shadow:0 4px 12px #07172b26}
-.pd-widget.pd-wide{grid-column:1/-1}
-.pd-widget h2{margin:0 0 16px;font-size:20px;letter-spacing:-.02em}
-.pd-shortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:9px}
-.pd-shortcut{text-align:left;background:#264a78;border:1px solid #5277a2;overflow-wrap:anywhere}
-.pd-shortcut:hover,.pd-page button:hover,.pd-dialog button:hover{border-color:#8ecbff}
-.pd-activity{margin:0 0 14px;padding:0;list-style:none;display:grid;gap:10px}
-.pd-activity li{display:flex;justify-content:space-between;gap:12px;align-items:center;border-bottom:1px solid #466589;padding:0 0 10px}
-.pd-activity li span{min-width:0;overflow-wrap:anywhere}
-.pd-activity li small{white-space:nowrap}
-.pd-muted{color:#bcd0ee;font-size:14px}
-.pd-clock{font-size:36px;letter-spacing:-.035em}
-.pd-dialog{box-sizing:border-box;width:min(680px,calc(100vw - 24px));max-height:calc(100dvh - 28px);overflow:auto;background:#193256;color:#f4f8ff;border:1px solid #6b8ab6;border-radius:16px;padding:20px;box-shadow:0 20px 60px #0008}
-.pd-dialog::backdrop{background:#081527b8}
-.pd-dialog-head,.pd-dialog-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.pd-dialog-head h2{margin:0;font-size:23px}
-.pd-dialog-foot{margin:12px 0 0;padding:0}
-.pd-edit-list{display:grid;gap:8px;margin-top:16px}
-.pd-edit-row{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid #466589;background:#213e68;padding:12px;border-radius:10px;flex-wrap:wrap}
-.pd-edit-row>div:first-child{flex:1;min-width:160px}
-.pd-edit-row small{display:block;margin-top:3px}
-.pd-edit-actions{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
-.pd-edit-actions button{padding:8px 10px}
-@media(max-width:720px){.pd-grid{grid-template-columns:1fr}.pd-hero{padding:20px}.pd-widget{padding:18px}.pd-edit-row>div:first-child{flex-basis:100%}}
-
-/* Weather imagery is a single lightweight, six-scene photographic sprite. */
-.pd-hero{position:relative;isolation:isolate;overflow:hidden;min-height:220px;padding:clamp(24px,3vw,44px);align-items:flex-end;background:#132743}
+.pd-page{display:grid;gap:12px;min-width:0;color:#f4f8ff}
+.pd-hero{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(215px,1fr) minmax(0,1.1fr);align-items:center;gap:20px;min-height:148px;padding:21px 24px;border-radius:13px;border:1px solid #5775a0;background:#132743}
 .pd-hero::before{content:"";position:absolute;z-index:-2;inset:0;background-image:url('./weather-scenes.webp');background-size:200% 300%;background-position:100% 0;background-repeat:no-repeat}
-.pd-hero::after{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(90deg,#081a32e6 0%,#0b1b31a6 52%,#0c1d3438 100%),linear-gradient(0deg,#081a324d,transparent 65%);pointer-events:none}
-.pd-hero[data-scene="sun"]::before{background-position:0 0}
-.pd-hero[data-scene="night"]::before{background-position:100% 0}
-.pd-hero[data-scene="cloud"]::before{background-position:0 50%}
-.pd-hero[data-scene="rain"]::before{background-position:100% 50%}
-.pd-hero[data-scene="snow"]::before{background-position:0 100%}
-.pd-hero[data-scene="storm"]::before{background-position:100% 100%}
-.pd-hero .pd-date{color:#deebff;text-shadow:0 1px 5px #0009}
-.pd-hero h1{font-size:clamp(28px,4vw,44px);text-shadow:0 2px 12px #081a32bd}
-.pd-hello{min-width:0;max-width:100%}
-.pd-hero-weather{margin:10px 0 0;color:#e0efff;font-weight:550;font-size:15px;text-shadow:0 1px 8px #000c;overflow-wrap:anywhere}
-.pd-tools{align-items:center}
-.pd-secondary{background:#253f66;border:1px solid #6885ac;color:#f2f7ff}
-.pd-hero .pd-secondary{background:#10243de8;border-color:#b3cbec}
-.pd-widget[data-widget="weather"]{background:linear-gradient(135deg,#213d64,#172f50);border-color:#5775a0}
-.pd-weather-main{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:20px}
-.pd-weather-place{margin:0;color:#c6def7;font-weight:600;font-size:14px;overflow-wrap:anywhere}
-.pd-temperature{display:block;font-size:clamp(42px,6vw,64px);line-height:1.13;letter-spacing:-.06em;margin:4px 0}
-.pd-weather-condition{margin:0;font-size:16px;color:#e8f3ff}
-.pd-weather-details{display:flex;gap:20px;flex-wrap:wrap}
-.pd-weather-details div{display:grid;gap:3px;min-width:76px}
-.pd-weather-details small{color:#c4d9ed;font-size:13px}
-.pd-weather-details strong{font-size:18px}
-.pd-forecast{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 12px}
-.pd-forecast>div{display:flex;flex-direction:column;gap:4px;border:1px solid #45668e;background:#152e4d;border-radius:10px;padding:12px;min-width:0;overflow-wrap:anywhere}
-.pd-forecast strong{font-size:24px}
-.pd-forecast span{font-size:13px;color:#cadcf3}
-.pd-weather-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#d0e1f4}
-.pd-weather-foot small{font-size:12px}
-.pd-zip-form{display:grid;gap:12px;margin:16px 0 0}
-.pd-zip-form label{font-weight:650}
-.pd-zip-form input{width:100%;font-size:16px;padding:12px;border:1px solid #7598c6;border-radius:9px;background:#102c4b;color:#fff}
-.pd-zip-form p{margin:0}
-.pd-zip-form .pd-dialog-foot{display:flex;justify-content:flex-end;flex-wrap:wrap;padding:0}
-@media(max-width:720px){.pd-hero{min-height:225px;padding:22px;align-items:flex-end}.pd-hero::after{background:linear-gradient(90deg,#081a32e8,#0b1b31a0)}.pd-hero-weather{font-size:14px}.pd-forecast{grid-template-columns:repeat(2,minmax(0,1fr))}.pd-weather-details{gap:12px}.pd-tools{width:100%;gap:8px}.pd-tools button{flex:1;white-space:normal}}
-@media(max-width:720px){.pd-hero::before{left:auto;right:0;width:max(100%,850px)}}
+.pd-hero::after{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(90deg,#081a32ee 0%,#0b1b31bc 45%,#0c1d347c 100%);pointer-events:none}
+.pd-hero[data-scene="sun"]::before{background-position:0 0}.pd-hero[data-scene="night"]::before{background-position:100% 0}.pd-hero[data-scene="cloud"]::before{background-position:0 50%}.pd-hero[data-scene="rain"]::before{background-position:100% 50%}.pd-hero[data-scene="snow"]::before{background-position:0 100%}.pd-hero[data-scene="storm"]::before{background-position:100% 100%}
+.pd-hello{min-width:0}.pd-date{margin:0 0 5px;color:#d6e6f8;font-size:13px;font-weight:550}.pd-hero h1{margin:0;font-size:clamp(24px,3vw,34px);line-height:1.17;letter-spacing:-.035em;text-shadow:0 2px 9px #061628}
+.pd-hero-weather{margin:7px 0 0;color:#e8f3ff;font-weight:600;font-size:14px;overflow-wrap:anywhere}
+.pd-weather-actions{margin-top:6px}.pd-page .pd-location{min-height:32px;padding:4px 0;color:#d0e7ff;background:transparent;border:0;font-size:12px;text-decoration:underline;text-underline-offset:3px}
+.pd-banner-weather{min-width:0;display:grid;gap:7px}.pd-banner-weather[hidden]{display:none!important}
+.pd-weather-details{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.pd-weather-details div{display:flex;align-items:baseline;gap:5px}.pd-weather-details small{color:#d2e1f5;font-size:11px}.pd-weather-details strong{font-size:14px;color:#fff}
+.pd-forecast{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.pd-forecast>div{display:grid;gap:1px;align-content:start;min-width:0;padding:6px 8px;border-radius:7px;background:#0e2039b5;border:1px solid #8ba6cb55;overflow-wrap:anywhere}.pd-forecast small{font-size:10px;color:#d5e7f9}.pd-forecast strong{font-size:19px;letter-spacing:-.03em}.pd-forecast span{font-size:11px;line-height:1.25;color:#eef6ff}.pd-weather-source{font-size:10px;color:#d3e2f6}
+.pd-toolbar{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0}.pd-status{margin:0;color:#c6d9f6;font-size:12px;overflow-wrap:anywhere}.pd-status button{margin-left:4px}
+.pd-page .pd-compact,.pd-dialog .pd-compact{min-height:34px;padding:6px 11px;background:#2856bd;color:#fff;border:1px solid #7099eb;border-radius:7px;font-size:12px;font-weight:650;white-space:nowrap}
+.pd-primary{background:#2856bd!important;color:#fff!important;border:1px solid #7099eb!important}.pd-page button:hover,.pd-dialog button:hover{border-color:#8ecbff}
+.pd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.pd-widget{min-width:0;padding:16px;border:1px solid #466589;border-radius:11px;background:#1c365c;box-shadow:0 3px 9px #07172b24}.pd-widget.pd-wide{grid-column:1/-1}.pd-widget h2{margin:0 0 11px;font-size:17px;letter-spacing:-.015em}.pd-widget p{margin:8px 0}
+.pd-shortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:6px}.pd-page .pd-shortcut{text-align:left;min-height:38px;padding:7px 10px;background:#24466f;border:1px solid #50729a;border-radius:7px;font-size:13px;overflow-wrap:anywhere}.pd-page .pd-link{min-height:33px;padding:4px 0;background:transparent;border:0;color:#b9daff;font-size:12px;font-weight:650;text-align:left}
+.pd-activity{margin:0 0 6px;padding:0;list-style:none;display:grid;gap:3px}.pd-activity li{display:flex;justify-content:space-between;gap:8px;align-items:center;border-bottom:1px solid #466589;padding:3px 0;font-size:13px}.pd-activity li span{min-width:0;overflow-wrap:anywhere}.pd-activity li small{white-space:nowrap}
+.pd-muted{color:#bcd0ee;font-size:12px}.pd-clock{font-size:30px;letter-spacing:-.035em}
+.pd-priorities{display:grid;gap:7px}.pd-priority-list{padding:0;margin:0;list-style:none;display:grid;gap:2px;max-height:235px;overflow:auto}.pd-priority-list:empty,.pd-feedback:empty{display:none}.pd-priority{display:flex;gap:6px;align-items:center;border-bottom:1px solid #3c5a7d;min-width:0;font-size:13px}.pd-priority span{flex:1;overflow-wrap:anywhere}.pd-priority.done span{text-decoration:line-through;color:#9fb2cf}.pd-page .pd-check,.pd-page .pd-remove{min-width:31px;min-height:35px;padding:4px;background:transparent;border:1px solid transparent;color:#bedcff;font-size:18px}.pd-page .pd-remove{color:#c9d8eb}.pd-priority-form{display:flex;gap:6px;margin:0;min-width:0}.pd-priority-form input{flex:1;min-width:0;min-height:36px;padding:7px 9px;font-size:13px;background:#132b4b;border:1px solid #5b7ca3;border-radius:7px;color:#fff}.pd-feedback{font-size:12px;color:#e8e3c0}.pd-assigned{display:grid;gap:8px}.pd-work-count{font-size:16px}.pd-task-row{display:flex;gap:9px;justify-content:space-between;border-bottom:1px solid #466589;padding:4px 0;font-size:13px}.pd-task-row span{overflow-wrap:anywhere}.pd-task-row small{white-space:nowrap}
+.pd-dialog{box-sizing:border-box;width:min(570px,calc(100vw - 24px));max-height:calc(100dvh - 28px);overflow:auto;background:#193256;color:#f4f8ff;border:1px solid #6b8ab6;border-radius:12px;padding:16px;box-shadow:0 20px 60px #0008}.pd-dialog::backdrop{background:#081527b8}
+.pd-dialog-head,.pd-dialog-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.pd-dialog-head h2{margin:0;font-size:19px}.pd-dialog-foot{margin:10px 0 0;padding:0}.pd-dialog button{min-height:34px;padding:6px 9px;font-size:12px}.pd-edit-list{display:grid;gap:5px;margin-top:12px}.pd-edit-row{display:flex;justify-content:space-between;align-items:center;gap:9px;border:1px solid #466589;background:#213e68;padding:8px 9px;border-radius:7px}.pd-edit-row>div:first-child{flex:1;min-width:0}.pd-edit-row strong{font-size:13px}.pd-edit-row small{display:block;font-size:11px;line-height:1.3;margin-top:2px}.pd-edit-actions{display:flex;align-items:center;flex-wrap:wrap;gap:3px;justify-content:flex-end}.pd-edit-actions button{padding:4px 7px;min-height:32px;font-size:11px}
+.pd-zip-form{display:grid;gap:10px;margin:12px 0 0}.pd-zip-form label{font-weight:650;font-size:13px}.pd-zip-form input{width:100%;font-size:16px;padding:9px;border:1px solid #7598c6;border-radius:7px;background:#102c4b;color:#fff}.pd-zip-form p{margin:0}.pd-zip-form .pd-dialog-foot{display:flex;justify-content:flex-end;flex-wrap:wrap;padding:0}
+@media(max-width:800px){.pd-hero{grid-template-columns:1fr;gap:10px;padding:15px 16px;min-height:118px}.pd-hero::after{background:linear-gradient(90deg,#081a32e0,#0b1b31c5)}.pd-hero::before{left:auto;right:0;width:max(100%,700px)}.pd-weather-details{gap:9px}.pd-forecast>div{padding:5px 6px}.pd-grid{grid-template-columns:1fr}.pd-widget{padding:13px}.pd-edit-row{flex-wrap:wrap}.pd-edit-row>div:first-child{flex-basis:100%}.pd-edit-actions{justify-content:flex-start}.pd-page .pd-compact,.pd-page .pd-shortcut,.pd-page .pd-location,.pd-page .pd-check,.pd-page .pd-remove,.pd-dialog button{min-height:44px}.pd-page .pd-location{padding:5px 0}.pd-priority-form input{min-height:44px}}
