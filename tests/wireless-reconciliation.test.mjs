@@ -38,3 +38,17 @@ test('five exclusive categories, dynamic subcategory counts and review progress'
   assert.match(findingDetail({type:'Model difference',why:'Serial agrees; model labels differ.'}),/serial agrees/);
   assert.match(findingDetail({type:'Model difference',why:'Model labels differ'}),/identity needs verification/);
 });
+import {makeReviewCheckpoint,restoreReviewCheckpoint} from '../devices/wireless-reconciliation.mjs';
+test('checkpoint restores review and evidence, excludes raw report rows, rejects invalid findings',()=>{
+  const s=makeWirelessState();s.stewardship=readStewardship(steward);s.billing=readBilling(billing);
+  compareLoadedReports(s,[asset('2025550101','iPhone 13 Pro (A2483)')],'2026-12-31T12:00:00Z');
+  const finding=s.result.cases[0];s.decisions.set(finding.id,{status:'Explained difference',note:'Verified from source',reviewedBy:'Reviewer'});
+  s.filter='accuracy';s.subcategory='Identifier incomplete';s.caseIndex=2;
+  const checkpoint=JSON.parse(JSON.stringify(makeReviewCheckpoint(s,'Reviewer','2026-12-31T13:00:00Z')));
+  assert.equal(checkpoint.billing.lines,undefined);assert.equal(checkpoint.stewardship.periods,undefined);
+  const restored=restoreReviewCheckpoint(makeWirelessState(),checkpoint);
+  assert.deepEqual(restored.result,JSON.parse(JSON.stringify(s.result)));assert.deepEqual(restored.decisions.get(finding.id),s.decisions.get(finding.id));
+  assert.equal(restored.filter,'accuracy');assert.equal(restored.caseIndex,2);assert.equal(restored.restored,true);assert.equal(restored.dirty,false);
+  assert.equal(summarizeFindingCategories(restored.result.cases,restored.decisions).reduce((n,x)=>n+x.closed,0),1);
+  checkpoint.decisions.push(['unrecognized',{status:'Resolved',note:'x'}]);assert.throws(()=>restoreReviewCheckpoint(makeWirelessState(),checkpoint),/invalid decisions/);
+});

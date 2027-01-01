@@ -178,14 +178,14 @@ export function summarizeFindingCategories(cases,decisions=new Map()){
   return wirelessReviewCategories.map(category=>{
     const items=cases.filter(c=>findingCategory(c)===category.id), groups=new Map();
     for(const c of items){const g=groups.get(c.type)||{type:c.type,count:0,reviewed:0,description:findingDefinitions[c.type]?.[1]||'Review the reported difference and verify the source records.'};g.count++;if((decisions.get(c.id)?.status||neutralStatus)!==neutralStatus)g.reviewed++;groups.set(c.type,g);}
-    return {...category,count:items.length,reviewed:[...groups.values()].reduce((n,g)=>n+g.reviewed,0),subcategories:[...groups.values()]};
+    return {...category,count:items.length,closed:items.filter(c=>['Explained difference','Resolved'].includes(decisions.get(c.id)?.status)).length,reviewed:[...groups.values()].reduce((n,g)=>n+g.reviewed,0),subcategories:[...groups.values()]};
   });
 }
 const safeCsv=v=>{let s=txt(v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
 export function reviewCsv(result,decisions,meta={}){
-  const rows=[['Report period',meta.period||'','Bill cycle',meta.cycle||'','Inventory checked',meta.checked||''],['Triton linked records',result.summary.assets,'Portal numbers',result.summary.portalNumbers,'Carrier numbers',result.summary.carrierNumbers??'Not provided'],['Category','Subcategory','Case detail','Priority','Line','Asset','Triton record','Carrier report','Observation','Suggested next step','Last billed total','Service charge','Installment balance','Disposition','Reviewer notes']];
+  const rows=[['Report period',meta.period||'','Bill cycle',meta.cycle||'','Inventory checked',meta.checked||''],['Triton linked records',result.summary.assets,'Portal numbers',result.summary.portalNumbers,'Carrier numbers',result.summary.carrierNumbers??'Not provided'],['Category','Subcategory','Case detail','Priority','Line','Asset','Triton record','Carrier report','Observation','Suggested next step','Last billed total','Service charge','Installment balance','Disposition','Reviewer notes','Reviewed by','Reviewed at UTC']];
   if(result.summary.carrierNumbers!=null){const n=result.summary.carrierNumbers,lo=n+15,hi=Math.ceil(n*1.5)+25,actual=num(meta.assistedMinutes);rows.splice(2,0,['Manual estimate (minutes)',lo+'–'+hi,'Reviewer/assisted time (minutes)',actual??'Not recorded','Estimated net reclaimed (minutes)',actual==null?'Not calculated':Math.max(0,lo-actual)+'–'+Math.max(0,hi-actual)]);}
-  for(const c of result.cases){const d=decisions.get(c.id)||{};rows.push([wirelessReviewCategories.find(x=>x.id===findingCategory(c)).label,c.type,findingDetail(c),c.priority,c.number||'',c.asset||'',c.ours,c.theirs,c.why,c.action,c.bill??'',c.service??'',c.balance??'',d.status||neutralStatus,d.note||'']);}
+  for(const c of result.cases){const d=decisions.get(c.id)||{};rows.push([wirelessReviewCategories.find(x=>x.id===findingCategory(c)).label,c.type,findingDetail(c),c.priority,c.number||'',c.asset||'',c.ours,c.theirs,c.why,c.action,c.bill??'',c.service??'',c.balance??'',d.status||neutralStatus,d.note||'',d.reviewedBy||'',d.updatedAt||'']);}
   return rows.map(r=>r.map(safeCsv).join(',')).join('\r\n');
 }
 export function clarificationDraft(result,decisions,meta={}){
@@ -195,13 +195,28 @@ export function clarificationDraft(result,decisions,meta={}){
   lines.push('We appreciate your help confirming the details. Once we understand the differences, we can make any updates needed on our side. Thank you!');
   return lines.join('\n');
 }
-export function makeWirelessState(){return {assistedMinutes:'',stewardship:null,billing:null,stewardName:'',billName:'',result:null,decisions:new Map(),meta:null,busy:false,error:'',filter:'priority',subcategory:'All',query:'',caseIndex:0,showAll:false};}
+// Checkpoints contain only the review snapshot, not the raw uploaded workbooks.
+export function makeReviewCheckpoint(state,actor='',now=new Date().toISOString()){
+  if(!state.result||!state.stewardship||!state.meta)throw Error('Compare the reports first.');
+  return {schema:'triton-wireless-review-v1',savedAt:now,savedBy:txt(actor),meta:state.meta,stewardName:state.stewardName,billName:state.billName,stewardship:{latest:state.stewardship.latest,lastComplete:state.stewardship.lastComplete},billing:state.billing?{dates:state.billing.dates}:null,result:state.result,decisions:[...state.decisions],assistedMinutes:state.assistedMinutes,filter:state.filter,subcategory:state.subcategory,caseIndex:state.caseIndex};
+}
+export function restoreReviewCheckpoint(state,d){
+  const valid=d?.schema==='triton-wireless-review-v1'&&d.meta&&/^\d{4}-\d{2}$/.test(d.meta.period||'')&&Number.isFinite(Date.parse(d.meta.checked))&&d.stewardship?.latest&&Array.isArray(d.result?.cases)&&d.result.cases.length<=10000&&d.result?.summary&&Array.isArray(d.result.summary.modelCounts)&&Array.isArray(d.decisions)&&(!d.billing||Array.isArray(d.billing.dates));
+  if(!valid)throw Error('This is not a recognized wireless review checkpoint.');
+  const ids=new Set();
+  for(const c of d.result.cases){if(!c||typeof c.id!=='string'||ids.has(c.id)||!['Priority','Review'].includes(c.priority)||!['type','ours','theirs','why','action'].every(k=>typeof c[k]==='string'))throw Error('Checkpoint contains invalid or duplicate findings.');ids.add(c.id);}
+  const decisions=new Map();
+  for(const entry of d.decisions){if(!Array.isArray(entry)||entry.length!==2||!ids.has(entry[0])||decisions.has(entry[0])||!reviewStates.includes(entry[1]?.status)||typeof entry[1]?.note!=='string')throw Error('Checkpoint contains invalid decisions.');decisions.set(entry[0],entry[1]);}
+  Object.assign(state,{stewardship:d.stewardship,billing:d.billing,stewardName:txt(d.stewardName),billName:txt(d.billName),result:d.result,meta:d.meta,decisions,assistedMinutes:txt(d.assistedMinutes),filter:wirelessReviewCategories.some(g=>g.id===d.filter)?d.filter:'priority',subcategory:txt(d.subcategory)||'All',caseIndex:Math.max(0,Number.isInteger(d.caseIndex)?d.caseIndex:0),query:'',showAll:false,restored:true,savedAt:txt(d.savedAt),savedBy:txt(d.savedBy),dirty:false,error:''});
+  return state;
+}
+export function makeWirelessState(){return {assistedMinutes:'',stewardship:null,billing:null,stewardName:'',billName:'',result:null,decisions:new Map(),meta:null,busy:false,error:'',filter:'priority',subcategory:'All',query:'',caseIndex:0,showAll:false,restored:false,savedAt:'',savedBy:'',dirty:false,sharedVersion:null};}
 // Called after each successfully parsed report; stewardship is the required trigger.
 export function compareLoadedReports(state,assets,checked=new Date().toISOString()){
   if(!state.stewardship)return false;
   state.meta={period:state.stewardship.latest.period,cycle:state.billing?.dates.join(', ')||'',checked};
   state.result=compareWireless({assets,stewardship:state.stewardship,billing:state.billing});
-  state.filter='priority';state.subcategory='All';state.query='';state.caseIndex=0;state.showAll=false;
+  state.filter='priority';state.subcategory='All';state.query='';state.caseIndex=0;state.showAll=false;state.restored=false;state.dirty=true;
   return true;
 }
 export function reviewWindow(items,index,all=false){
@@ -229,18 +244,18 @@ const css=`
 .wireless-review .wr-table{width:100%;border-collapse:collapse;font-size:14px}.wireless-review .wr-table th,.wireless-review .wr-table td{padding:7px;border-bottom:1px solid #d5e1ee;text-align:right;color:#172e49!important}.wireless-review .wr-table th:first-child,.wireless-review .wr-table td:first-child{text-align:left}.wireless-review .wr-note{color:#516a80!important;font-size:13px}
 @media(max-width:640px){.wireless-review{padding:10px}.wireless-review .wr-side{grid-template-columns:1fr}.wireless-review .wr-case-list{max-height:none}}
 `;
-export function mountWirelessReview(parent,{state,assets,signal,readSheets,inventoryNote=''}){
+export function mountWirelessReview(parent,{state,assets,signal,readSheets,inventoryNote='',reviewStore=null,actor=''}){
   const el=(p,t,v='',cls='')=>{const e=document.createElement(t);e.textContent=v;if(cls)e.className=cls;p.append(e);return e;};
   const section=el(parent,'section','','wireless-review');section.setAttribute('aria-label','Wireless stewardship reconciliation');el(section,'style',css);
   el(section,'h3','AT&T Stewardship Report · Delta review');
   el(section,'p','Compare our inventory with the carrier reports. Identify differences without assigning fault; confirm the facts before contacting anyone or changing records.');
-  el(section,'p','Step 1: Select the Stewardship report. The comparison starts automatically. Step 2: Select the companion Billing and Usage report for individual line, device and charge comparisons; the results update automatically. Step 3: Select a category and subcategory, then review the findings one at a time, choose a disposition and record your evidence. Download your review draft before leaving. Reports stay in this browser session; nothing is sent or saved to a server.','wr-note');
+  el(section,'p','Step 1: Select the Stewardship report. The comparison starts automatically. Step 2: Select the companion Billing and Usage report for individual line, device and charge comparisons; the results update automatically. Step 3: Select a category and subcategory, then review the findings one at a time, choose a disposition and record your evidence. Save your progress to the private shared inventory folder (if permitted), or download a resumable checkpoint. A checkpoint includes the comparison and notes, not raw Excel workbooks.','wr-note');
   if(inventoryNote)el(section,'small',inventoryNote,'wr-note');
   const fileControls=el(section,'div','','wr-controls'), actions=el(section,'div','','wr-actions'), status=el(section,'p');status.setAttribute('role','status');
   const output=el(section,'div');output.style.display='grid';output.style.gap='12px';
   function fileInput(kind,titleText){const label=el(fileControls,'label',titleText),input=el(label,'input');input.type='file';input.accept='.xlsx';input.disabled=state.busy;
     const info=el(label,'small',state[kind==='stewardship'?'stewardName':'billName']||'No report selected');
-    input.onchange=async()=>{const file=input.files?.[0];if(!file)return;if(state.decisions.size&&!confirm('Selecting a new report clears the current draft decisions. Download the review first if needed. Continue?')){input.value='';return;}const name=kind==='stewardship'?'stewardName':'billName';state[kind]=null;state[name]='';state.result=null;state.assistedMinutes='';state.decisions.clear();state.error='';state.busy=true;state.refresh?.();try{if(!/\.xlsx$/i.test(file.name)||file.size>25*1024*1024)throw Error('Choose an .xlsx report up to 25 MB.');const sheets=await readSheets(file,signal);signal.throwIfAborted();state[kind]=kind==='stewardship'?readStewardship(sheets):readBilling(sheets);state[name]=file.name;info.textContent=file.name;state.compareNow?.();}catch(e){if(!signal.aborted)state.error=e.message||'Could not read report.';}finally{state.busy=false;if(!signal.aborted)state.refresh?.();}};
+    input.onchange=async()=>{const file=input.files?.[0];if(!file)return;if((state.decisions.size||state.restored)&&!confirm('Selecting a new report replaces the current comparison. Save or download your review first. Continue?')){input.value='';return;}const name=kind==='stewardship'?'stewardName':'billName';if(state.restored){state.stewardship=state.billing=null;state.stewardName=state.billName='';state.restored=false;}state[kind]=null;state[name]='';state.result=null;state.assistedMinutes='';state.decisions.clear();state.error='';state.busy=true;state.refresh?.();try{if(!/\.xlsx$/i.test(file.name)||file.size>25*1024*1024)throw Error('Choose an .xlsx report up to 25 MB.');const sheets=await readSheets(file,signal);signal.throwIfAborted();state[kind]=kind==='stewardship'?readStewardship(sheets):readBilling(sheets);state[name]=file.name;info.textContent=file.name;state.compareNow?.();}catch(e){if(!signal.aborted)state.error=e.message||'Could not read report.';}finally{state.busy=false;if(!signal.aborted)state.refresh?.();}};
     return input;
   }
   const ste=fileInput('stewardship','1. AT&T Stewardship Report (.xlsx)'),bil=fileInput('billing','2. Billing and Usage Report (.xlsx, optional)');
@@ -248,20 +263,36 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
   const clear=el(actions,'button','Clear report session');clear.type='button';
   const download=el(actions,'button','Download review draft (.csv)');download.type='button';
   const clarification=el(actions,'button','Download carrier clarification draft (.txt)');clarification.type='button';
+  const checkpoint=el(actions,'button','Download resumable review (.json)');checkpoint.type='button';
+  const resumeLabel=el(actions,'label','Resume downloaded review'),resumeInput=el(resumeLabel,'input');resumeInput.type='file';resumeInput.accept='.json';
+  const resumeShared=reviewStore?el(actions,'button','Open saved shared review'):null;
+  const saveShared=reviewStore?.write?el(actions,'button','Save review progress to SharePoint'):null;
+  for(const b of [resumeShared,saveShared].filter(Boolean))b.type='button';
+  const saveStatus=el(section,'p','','wr-note');saveStatus.setAttribute('role','status');
+  function markDirty(){state.dirty=true;saveStatus.textContent='Unsaved review changes — save progress or download a checkpoint.';}
+  if(reviewStore&&!reviewStore.write)el(section,'small','Shared reviews can be opened here. Your permissions allow download/resume; shared saves require an authorized editor.','wr-note');
+  function savedText(){return state.dirty?'Unsaved review changes — save progress or download a checkpoint.':state.savedAt?'Review checkpoint saved '+new Date(state.savedAt).toLocaleString()+(state.savedBy?' by '+state.savedBy:'')+'.':'No saved review opened.';}
+  const mayReplace=()=>!state.result||!state.dirty||confirm('Replace this unsaved comparison? Download or save the current review first.');
+  resumeInput.onchange=async()=>{const f=resumeInput.files?.[0];if(!f)return;try{if(!mayReplace())return;if(f.size>10*1024*1024)throw Error('Review file is too large.');restoreReviewCheckpoint(state,JSON.parse(await f.text()));state.sharedVersion=null;refresh();}catch(e){saveStatus.textContent=e.message||'Could not open review.';}finally{resumeInput.value='';}};
+  if(resumeShared)resumeShared.onclick=async()=>{if(!mayReplace())return;state.busy=true;refresh();try{const saved=await reviewStore.read();if(!saved){state.sharedVersion=null;state.error='No shared review saved yet. Upload both source reports to start.';return;}restoreReviewCheckpoint(state,saved.data);state.sharedVersion=saved.etag; }catch(e){state.error=e.message||'Could not open saved review.';}finally{state.busy=false;refresh();}};
+  async function persistShared(){if(!saveShared||!state.result||state.busy)return;state.busy=true;refresh();try{const data=makeReviewCheckpoint(state,actor);state.sharedVersion=await reviewStore.write(data,state.sharedVersion);state.savedAt=data.savedAt;state.savedBy=data.savedBy;state.dirty=false;state.error='';}catch(e){state.error=e.message||'Shared save failed. Download a checkpoint to preserve your notes.';}finally{state.busy=false;refresh();}}
+  if(saveShared)saveShared.onclick=persistShared;
+
   state.compareNow=()=>compareLoadedReports(state,assets);
   run.onclick=()=>{if(state.decisions.size&&!confirm('Re-running compares the latest inventory and clears current draft decisions. Continue?'))return;state.error='';state.decisions.clear();state.assistedMinutes='';state.compareNow();refresh();};
-  clear.onclick=()=>{if(state.result&&state.decisions.size&&!confirm('Clear this session and all draft review notes? Download them first if needed.'))return;Object.assign(state,makeWirelessState());ste.value=bil.value='';refresh();};
+  clear.onclick=()=>{if(state.result&&(state.decisions.size||state.dirty)&&!confirm('Clear this session and all draft review notes? Save or download them first if needed.'))return;Object.assign(state,makeWirelessState());ste.value=bil.value='';refresh();};
   const saveFile=(content,type,name)=>{const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  checkpoint.onclick=()=>{if(!state.result)return;const data=makeReviewCheckpoint(state,actor);saveFile(JSON.stringify(data,null,2),'application/json','Triton-wireless-review-'+state.meta.period+'.json');saveStatus.textContent='Checkpoint download started. Keep this file in an approved company location; it contains review data.';};
   download.onclick=()=>{if(!state.result)return;saveFile('\uFEFF'+reviewCsv(state.result,state.decisions,{...state.meta,assistedMinutes:state.assistedMinutes}),'text/csv;charset=utf-8','Triton-wireless-delta-'+(state.meta.period||'review')+'.csv');};
   const updateClarification=()=>{clarification.disabled=!state.result||!state.result.cases.some(c=>state.decisions.get(c.id)?.status==='Carrier clarification needed');};
   clarification.onclick=()=>{if(!state.result)return;saveFile(clarificationDraft(state.result,state.decisions,state.meta),'text/plain;charset=utf-8','Triton-carrier-clarification-draft.txt');};
   function refresh(){
-    ste.disabled=bil.disabled=clear.disabled=state.busy;run.disabled=state.busy||!state.stewardship;download.disabled=!state.result||state.busy;updateClarification();
+    ste.disabled=bil.disabled=clear.disabled=state.busy;run.disabled=state.busy||!state.stewardship||state.restored;download.disabled=!state.result||state.busy;checkpoint.disabled=!state.result||state.busy;resumeInput.disabled=state.busy;if(resumeShared)resumeShared.disabled=state.busy;if(saveShared)saveShared.disabled=state.busy||!state.result;saveStatus.textContent=savedText();updateClarification();
     fileControls.querySelectorAll('small')[0].textContent=state.stewardName||'No report selected';
     fileControls.querySelectorAll('small')[1].textContent=state.billName||'No report selected';
     status.textContent=state.busy?'Reading report and checking against inventory…':state.error?state.error:state.result?(state.billing?'Comparison complete. Start reviewing the findings below; no changes made.':'Stewardship comparison complete. Add the Billing and Usage report for individual line deltas.'):'Select the Stewardship report to begin the automatic comparison.';
     output.replaceChildren();if(!state.result)return;
-    el(output,'p','Inventory compared: '+new Date(state.meta.checked).toLocaleString()+' · Review draft remains in this session only.','wr-note');
+    el(output,'p','Inventory compared: '+new Date(state.meta.checked).toLocaleString()+(state.restored?' · Saved comparison snapshot; re-upload both original reports to start a fresh comparison.':' · Active report comparison, not a confirmed inventory discrepancy.'),'wr-note');
     const s=state.result.summary, st=state.stewardship, grid=el(output,'div','','wr-summary');
     const jump=el(output,'button','Go to delta review');jump.type='button';
     const metric=(name,value,detail='')=>{const b=el(grid,'div','','wr-box');el(b,'span',name);el(b,'strong',String(value));if(detail)el(b,'small',detail)};
@@ -273,7 +304,7 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
     if(!st.latest.complete)el(output,'p','Latest period is incomplete. Missing spend/usage is not zero.','wr-priority');
     if(!state.billing)el(output,'p','Stewardship is account-level only. Upload the Billing and Usage report to compare individual numbers, devices, assignments, usage and charges.','wr-note');
     if(s.modelCounts.length){const table=el(output,'table','','wr-table');table.setAttribute('aria-label','iPhone model count comparison');const header=el(table,'tr');for(const label of ['iPhone model','Triton','Carrier','Delta'])el(header,'th',label);for(const r of s.modelCounts){const tr=el(table,'tr');for(const value of [r.model,r.portal,r.carrier,r.delta>0?'+'+r.delta:r.delta])el(tr,'td',String(value));}}
-    if(state.billing){const box=el(output,'div','','wr-box'),n=s.carrierNumbers,lo=n+15,hi=Math.ceil(n*1.5)+25;el(box,'strong','Automation time estimate');el(box,'p','Manual line-by-line comparison: '+lo+'–'+hi+' minutes (1–1.5 minutes per line plus 15–25 minutes for exceptions).','wr-note');const l=el(box,'label','Actual assisted review time in minutes (optional)'),t=el(l,'input');t.type='number';t.min='0';t.step='1';t.value=state.assistedMinutes;const result=el(box,'small');const update=()=>{const v=num(t.value);state.assistedMinutes=v!=null&&v>=0?t.value:'';result.textContent=state.assistedMinutes===''?'Enter your total assisted review time to estimate the net time reclaimed.':Math.max(0,lo-v)+'–'+Math.max(0,hi-v)+' estimated minutes reclaimed. Not a measured manual baseline.';};t.oninput=update;update();}
+    if(state.billing){const box=el(output,'div','','wr-box'),n=s.carrierNumbers,lo=n+15,hi=Math.ceil(n*1.5)+25;el(box,'strong','Automation time estimate');el(box,'p','Manual line-by-line comparison: '+lo+'–'+hi+' minutes (1–1.5 minutes per line plus 15–25 minutes for exceptions).','wr-note');const l=el(box,'label','Actual assisted review time in minutes (optional)'),t=el(l,'input');t.type='number';t.min='0';t.step='1';t.value=state.assistedMinutes;const result=el(box,'small');const update=()=>{const v=num(t.value);state.assistedMinutes=v!=null&&v>=0?t.value:'';result.textContent=state.assistedMinutes===''?'Enter your total assisted review time to estimate the net time reclaimed.':Math.max(0,lo-v)+'–'+Math.max(0,hi-v)+' estimated minutes reclaimed. Not a measured manual baseline.';};t.oninput=()=>{update();markDirty();};update();}
     const reviewHeading=el(output,'h3','Review the deltas');reviewHeading.tabIndex=-1;jump.onclick=()=>{reviewHeading.scrollIntoView({block:'start'});reviewHeading.focus({preventScroll:true});};
     el(output,'p','Select a category and then a subcategory. Start with priority findings; every finding belongs to exactly one category. A flagged difference is not a confirmed error, and one device can have multiple findings.','wr-note');
     const categoryGrid=el(output,'div','','wr-summary'),subgroup=el(output,'div','','wr-box');
@@ -282,7 +313,7 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
     function renderCategories(){
       categoryGrid.replaceChildren();subgroup.replaceChildren();const groups=summarizeFindingCategories(state.result.cases,state.decisions);
       const selected=groups.find(g=>g.id===state.filter)||groups[0];
-      for(const g of groups){const b=el(categoryGrid,'button','','wr-category');b.type='button';b.setAttribute('aria-pressed',String(g.id===selected.id));el(b,'strong',String(g.count));el(b,'b',g.label);el(b,'small',g.reviewed+' reviewed · '+(g.count-g.reviewed)+' remaining');b.onclick=()=>{state.filter=g.id;state.subcategory='All';state.caseIndex=0;renderCategories();renderCases();};}
+      for(const g of groups){const b=el(categoryGrid,'button','','wr-category');b.type='button';b.setAttribute('aria-pressed',String(g.id===selected.id));el(b,'strong',String(g.count));el(b,'b',g.label);el(b,'small',g.reviewed+' reviewed · '+(g.count-g.closed)+' still open');b.onclick=()=>{state.filter=g.id;state.subcategory='All';state.caseIndex=0;renderCategories();renderCases();};}
       el(subgroup,'h4',selected.label+' · '+selected.count+' findings');el(subgroup,'p',selected.description,'wr-note');
       if(!selected.subcategories.length)el(subgroup,'p','No findings in this category.');
       for(const sub of selected.subcategories){const line=el(subgroup,'div','','wr-subcategory'),copy=el(line,'div');el(copy,'b',sub.type+' · '+sub.count);el(copy,'p',sub.description,'wr-note');const b=el(line,'button','Review '+sub.type);b.type='button';b.setAttribute('aria-pressed',String(state.subcategory===sub.type));b.onclick=()=>{state.subcategory=sub.type;state.caseIndex=0;renderCategories();renderCases();};}
@@ -301,9 +332,9 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
         const side=el(card,'div','','wr-side');for(const [name,value] of [['Triton inventory',c.ours],['Carrier report',c.theirs]]){const b=el(side,'div','','wr-value');el(b,'small',name);el(b,'strong',value);}
         el(card,'p',c.why);el(card,'p','Next step: '+c.action,'wr-note');
         if(c.bill!=null)el(card,'small','Last bill '+money(c.bill)+(c.service!=null?' · Service '+money(c.service):'')+(c.balance!=null?' · Installment balance '+money(c.balance):''));
-        const d=state.decisions.get(c.id)||{status:neutralStatus,note:''};const label=el(card,'label','Review disposition'),sel=el(label,'select');for(const name of reviewStates)sel.append(new Option(name,name));sel.value=d.status;
-        const nl=el(card,'label','Evidence / explanation / next step'), note=el(nl,'textarea');note.rows=2;note.value=d.note;note.placeholder='What did we verify? Is clarification needed?';
-        const save=()=>{if(['Confirmed discrepancy','Resolved'].includes(sel.value)&&!note.value.trim()){sel.setCustomValidity('Record your evidence or explanation before confirming or resolving.');sel.reportValidity();sel.value=state.decisions.get(c.id)?.status||neutralStatus;sel.setCustomValidity('');return;}state.decisions.set(c.id,{status:sel.value,note:note.value});updateClarification();renderCategories();const n=all.filter(c=>(state.decisions.get(c.id)?.status||neutralStatus)!==neutralStatus).length;progress.textContent=n+' of '+all.length+' findings have a disposition · '+position();};sel.onchange=save;note.oninput=save;
+        const d=state.decisions.get(c.id)||{status:neutralStatus,note:''};const label=el(card,'label','Review disposition'),sel=el(label,'select');for(const name of reviewStates)sel.append(new Option(name,name));sel.value=d.status;sel.disabled=state.busy;
+        const nl=el(card,'label','Evidence / explanation / next step'), note=el(nl,'textarea');note.rows=2;note.value=d.note;note.disabled=state.busy;note.placeholder='What did we verify? Is clarification needed?';
+        const save=()=>{if(['Confirmed discrepancy','Resolved'].includes(sel.value)&&!note.value.trim()){sel.setCustomValidity('Record your evidence or explanation before confirming or resolving.');sel.reportValidity();sel.value=state.decisions.get(c.id)?.status||neutralStatus;sel.setCustomValidity('');return;}state.decisions.set(c.id,{status:sel.value,note:note.value,reviewedBy:actor,updatedAt:new Date().toISOString()});markDirty();updateClarification();renderCategories();const n=all.filter(c=>(state.decisions.get(c.id)?.status||neutralStatus)!==neutralStatus).length;progress.textContent=n+' of '+all.length+' findings have a disposition · '+position();};sel.onchange=save;note.oninput=save;if(saveShared){const b=el(card,'button','Save review progress');b.type='button';b.disabled=state.busy;b.onclick=persistShared;}
       }
     }
     prev.onclick=()=>{state.caseIndex--;renderCases()};next.onclick=()=>{state.caseIndex++;renderCases()};toggle.onclick=()=>{state.showAll=!state.showAll;renderCases()};filter.onchange=()=>{state.subcategory=filter.value;state.caseIndex=0;renderCategories();renderCases()};disposition.onchange=()=>{state.caseIndex=0;renderCases()};query.oninput=()=>{state.query=query.value;state.caseIndex=0;renderCases()};renderCategories();renderCases();
