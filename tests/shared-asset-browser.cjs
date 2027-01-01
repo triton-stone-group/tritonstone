@@ -119,12 +119,11 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
   const change=JSON.parse(edits.at(-1)[1]);assert.equal(change.location,'BRANCH-B');assert.equal(change.status,'Retired / removed from circulation');assert.equal(sharedItems.length,2);assert.equal(JSON.parse(sharedItems[0].fields.AuditPayload).phase,'started');assert.equal(JSON.parse(sharedItems[1].fields.AuditPayload).phase,'succeeded');
   assert.ok(await d.getByText('Removed from circulation',{exact:true}).isVisible());
   const fleet=await page.evaluate(async()=>{const {operationsFleet}=await import('/devices/roster.mjs');return operationsFleet({account:'thumphrey@tritonstone.com',userId:'fictional',getToken:async()=> 'fixture-only'},new AbortController().signal);});
-  const changed=fleet.items.find(x=>x.tag==='TEST-101');
-  assert.equal(changed.location,'BRANCH-B');assert.equal(changed.status,'Retired / removed from circulation');assert.equal(changed.person,'Example Person A');
+  assert.equal(fleet.items.filter(x=>x.tag==='TEST-101').length,0,'retired asset is excluded from the active fleet');assert.ok(fleet.items.some(x=>x.tag==='TEST-102'),'active stock remains in the fleet');
   assert.equal(fleet.carrier.status,'Unavailable');
   const readFresh=()=>page.evaluate(async()=>{const {operationsFleet}=await import('/devices/roster.mjs');return operationsFleet({account:'thumphrey@tritonstone.com',userId:'fictional',getToken:async()=> 'fixture-only'},new AbortController().signal);});
   carrierMode='live';
-  const live=await readFresh();assert.equal(live.carrier.status,'Live shared workbook');assert.equal(live.items.filter(x=>x.tag==='TEST-CELL').length,1);assert.equal(live.items.filter(x=>x.tag==='TEST-101').length,1);assert.equal(live.items.find(x=>x.tag==='TEST-101').location,'BRANCH-B');assert.ok(live.items.find(x=>x.tag==='TEST-CELL').phone);
+  const live=await readFresh();assert.equal(live.carrier.status,'Live shared workbook');assert.equal(live.items.filter(x=>x.tag==='TEST-CELL').length,1);assert.equal(live.items.filter(x=>x.tag==='TEST-101').length,0,'carrier supplement must not restore retired stock');assert.ok(live.items.find(x=>x.tag==='TEST-CELL').phone);
   carrierMode='snapshot';
   const saved=await readFresh();assert.equal(saved.carrier.status,'Saved carrier snapshot');assert.equal(saved.carrier.date,'2026-12-20T12:00:00Z');assert.equal(saved.items.filter(x=>x.tag==='TEST-CELL').length,1);
   carrierMode='missing';
@@ -153,10 +152,10 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  await page.getByRole('button',{name:'Equipment',exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Audit log',exact:true}).count(),0);
  await page.getByRole('button',{name:'Equipment',exact:true}).click();
- try{await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).waitFor({timeout:20000});}catch(error){console.error('Viewer fixture rendered:',(await page.locator('body').innerText()).slice(0,1800),'Page errors:',errors);throw error;}
- await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).click();
+ try{await page.getByRole('button',{name:'Audit history for Fictional Laptop B'}).waitFor({timeout:20000});}catch(error){console.error('Viewer fixture rendered:',(await page.locator('body').innerText()).slice(0,1800),'Page errors:',errors);throw error;}
+ assert.equal(await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).count(),0,'retired record is not in active equipment');
+ await page.getByRole('button',{name:'Audit history for Fictional Laptop B'}).click();
  await d.getByText('Private administrator audit details are not included in this view.').waitFor();
- assert.ok(await d.getByText('Example Former User',{exact:true}).isVisible());
  assert.equal(await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).count(),0);
  await context.close();
 }
