@@ -39,11 +39,14 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  async function tapUI(target){
   if(size.width>=500)return target.click();
   await target.waitFor({state:'visible'});assert.ok(await target.isEnabled(),'touch target must be enabled');
-  const point=await target.evaluate(async el=>{
+  let point;
+  for(let attempt=0;attempt<4;attempt++){
+   point=await target.evaluate(async el=>{
    el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
    let result;
    for(let i=0;i<30;i++){
     await new Promise(resolve=>requestAnimationFrame(resolve));
+    if(!el.isConnected)return {hit:false,label:'result was replaced'};
     const r=el.getBoundingClientRect(),v=visualViewport;
     const l=Math.max(r.left,v.offsetLeft),right=Math.min(r.right,v.offsetLeft+v.width),t=Math.max(r.top,v.offsetTop),bottom=Math.min(r.bottom,v.offsetTop+v.height);
     const x=(l+right)/2,y=(t+bottom)/2,hit=document.elementFromPoint(x,y);
@@ -51,7 +54,9 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
     if(result.hit)return result;
    }
    return result;
-  });
+   });
+   if(point.hit)break;
+  }
   assert.ok(point.hit,'touch target must be hit-testable: '+JSON.stringify(point));
   assert.ok(point.x>=0&&point.y>=0&&point.x<point.viewport.width*point.viewport.scale&&point.y<point.viewport.height*point.viewport.scale,'touch must remain in the visible viewport');
   await page.touchscreen.tap(point.x,point.y);
@@ -108,6 +113,7 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  await page.goto(base+'/?inventory=assets');
  await page.waitForFunction(()=>!document.querySelector('.mdl-actions button')?.disabled);await page.getByRole('button',{name:/^Details for /}).first().waitFor({timeout:15000});
  await page.getByRole('searchbox',{name:'Search inventory'}).fill('TESTAPPLE1');
+ await page.waitForFunction(()=>{const list=document.querySelector('.mdl-results');return list&&!list.inert&&list.querySelectorAll('.mdl-audit-open').length===1&&list.querySelector('.mdl-audit-open')?.getAttribute('aria-label')==='Audit history for Fictional iPhone'});
  await tapUI(page.getByRole('button',{name:'Details for Fictional iPhone',exact:true}));
  const mobileDetail=page.locator('dialog[open]');
  await mobileDetail.getByRole('heading',{name:'Workspace ONE · read-only evidence'}).waitFor();
