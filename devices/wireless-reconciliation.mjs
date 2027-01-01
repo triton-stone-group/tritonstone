@@ -269,6 +269,9 @@ const css=`
 .wireless-review .wr-decision{background:white!important;color:#172e49!important;border:1px solid #b5c9dd!important;border-radius:8px;padding:10px;cursor:pointer}
 .wireless-review .wr-decision[aria-pressed=true]{outline:2px solid #1765a8;background:#e7f2ff!important;font-weight:700}
 .wireless-review .wr-case{display:grid;gap:8px;border:1px solid #cad9e7;border-radius:10px;padding:12px;background:white;overflow-wrap:anywhere}
+.wireless-review .wr-research{background:#eef5ff!important;border:1px solid #b7cee5;border-left:4px solid #1765a8;border-radius:8px;padding:12px;color:#172e49!important;display:grid;gap:6px;overflow-wrap:anywhere}
+.wireless-review .wr-research h4,.wireless-review .wr-research p,.wireless-review .wr-research li{margin:0;color:#172e49!important}
+.wireless-review .wr-research ul{margin:0;padding-left:20px;display:grid;gap:5px}
 .wireless-review .wr-case-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .wireless-review .wr-priority{padding:4px 8px;border-radius:6px;background:#fff0d6;color:#755019!important;font-weight:700}
 .wireless-review .wr-side{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -393,7 +396,10 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
       for(const c of window.visible){const card=el(list,'article','','wr-case'),head=el(card,'div','','wr-case-title');el(head,'strong',c.type+(c.number?' · '+c.number:''));el(head,'span',c.priority,'wr-priority');el(card,'small',wirelessReviewCategories.find(g=>g.id===findingCategory(c)).label+' / '+findingDetail(c),'wr-note');
         const linked=assets.filter(a=>c.number&&phone(a.phone)===c.number);if(linked.length===1)el(card,'p',assetLabel(linked[0]),'wr-note');
         const side=el(card,'div','','wr-side');for(const [name,value] of [['Our records',c.ours],['AT&T records',c.theirs]]){const b=el(side,'div','','wr-value');el(b,'small',name);el(b,'strong',value);}
-        const detail=el(card,'details');el(detail,'summary','Why was this flagged?');el(detail,'p',c.why);el(detail,'p',c.action,'wr-note');
+        const detail=el(card,'section','','wr-research');el(detail,'h4','Why this is on the list');el(detail,'p',c.why);el(detail,'h4','Start your research here');el(detail,'p',c.action);
+        if(c.number)el(detail,'p','Search the portal and AT&T Billing and Usage report using wireless number '+c.number+(c.asset?' (asset '+c.asset+')':'')+'.');
+        else if(c.asset)el(detail,'p','Search Equipment using asset '+c.asset+'.');
+        else el(detail,'p','Check the reporting period, source reports and the values shown above before deciding.');
         if(c.bill!=null)el(card,'small','Last bill '+money(c.bill)+(c.service!=null?' · Service '+money(c.service):'')+(c.balance!=null?' · Installment balance '+money(c.balance):''));
         const d=state.decisions.get(c.id)||{status:neutralStatus,note:''};let chosen=reviewStatus(d.status);
         el(card,'h4',reviewQuestion(c));const choices=el(card,'div','','wr-options');choices.setAttribute('role','group');choices.setAttribute('aria-label','Choose a decision');
@@ -432,6 +438,26 @@ export function restoreInventoryCheckpoint(state,data,cases){
   for(const e of data.decisions){if(!Array.isArray(e)||e.length!==2||typeof e[0]!=='string'||!reviewStates.includes(e[1]?.status)||typeof e[1]?.note!=='string')throw Error('Invalid review decision.');if(current.has(e[0]))decisions.set(e[0],e[1]);}
   Object.assign(state,{decisions,index:Math.max(0,Math.min(Number.isInteger(data.index)?data.index:0,cases.length-1)),savedAt:txt(data.savedAt),dirty:false,loaded:true,error:''});
 }
+// Derive evidence and a research checklist from the exact rows used by the
+// reconciliation. This presentation-only helper never changes the case ID.
+export function inventoryResearch(c){
+  const guidance={
+    'Assigned to':'Check Employee Setup or the current assignment record. Confirm with the employee or branch if needed; a name variation may be harmless.',
+    'Location':'Check the branch directory and current device assignment. Confirm both codes refer to the same branch or identify where the device actually is.',
+    'Asset tag':'Search both tags in Equipment and check the physical Triton asset label before correcting a record.',
+    'Serial / service tag':'Compare the physical serial/service tag or Intune device record with both spreadsheet rows. Check replacement history.',
+    'IMEI':'Compare the IMEI on the actual device or in Intune with AT&T’s current equipment record. Check SIM/eSIM or device replacement history.',
+    'EID':'Compare the device’s EID in Settings or device management with AT&T’s eSIM record.',
+    'Model':'Verify the exact model in the device settings or management record using its serial or IMEI. Model labels may describe the same hardware.',
+    'Record identity':'Search the shared tag, serial or IMEI in Equipment and both source sheets. Determine whether this is one device recorded twice or two devices sharing an incorrect identifier.'
+  };
+  const items=(c.fields||[]).map(f=>{
+    const sources=(f.sources||[]).map(v=>v.source+' shows “'+v.value+'”').join('; ');
+    return {reason:f.label+': '+(sources||'No source values available')+'.',research:guidance[f.label]||'Check these exact source rows and verify the current record.'};
+  });
+  const collision=(c.conflicts||[]).some(x=>/identifier|ambiguous/i.test(x));
+  return {intro:collision?'A shared or ambiguous device identifier links conflicting records. This is not proof that either record is wrong.':'The source spreadsheets contain different recorded values for this asset. This may be a real discrepancy or just a labeling difference.',items,identifiers:c.researchIdentifiers||''};
+}
 export function mountInventoryQuality(parent,{state,cases,store,actor='',onContinue}){
   const el=(p,t,v='',cls='')=>{const e=document.createElement(t);e.textContent=v;if(cls)e.className=cls;p.append(e);return e;};
   const root=el(parent,'section','','wireless-review');el(root,'style',css);
@@ -451,7 +477,11 @@ export function mountInventoryQuality(parent,{state,cases,store,actor='',onConti
     state.index=Math.max(0,Math.min(state.index,cases.length-1));const c=cases[state.index],card=el(body,'article','','wr-case');
     el(card,'span','Asset '+(state.index+1)+' of '+cases.length,'wr-note');el(card,'h3',c.title);el(card,'p',c.subtitle);
     for(const f of c.fields){const row=el(card,'div','','wr-box');el(row,'b',f.label);const side=el(row,'div','','wr-side');const ours=el(side,'div','','wr-value');el(ours,'small','Portal today');el(ours,'strong',f.current);const theirs=el(side,'div','','wr-value');el(theirs,'small','Spreadsheet records');for(const value of f.sources){el(theirs,'b',value.value);el(theirs,'small',value.source);}}
-    const details=el(card,'details');el(details,'summary','Why was this flagged?');for(const msg of c.conflicts)el(details,'p',msg);
+    const research=inventoryResearch(c),details=el(card,'section','','wr-research');el(details,'h4','Why this is on the list');el(details,'p',research.intro);
+    const reasons=el(details,'ul');for(const item of research.items)el(reasons,'li',item.reason);
+    el(details,'h4','Start your research here');if(research.identifiers)el(details,'p',research.identifiers);
+    const steps=el(details,'ul');for(const item of research.items)el(steps,'li',item.research);
+    el(details,'p','Use the spreadsheet names and row numbers above to find the original records. Confirm the correct value before choosing a decision.');
     el(card,'h4','What needs to happen?');const opts=el(card,'div','','wr-options'),buttons=[];const d=state.decisions.get(c.id);let choice=d?.status||'';const noteLabel=el(card,'label','Notes (optional)'),note=el(noteLabel,'textarea');note.rows=2;note.value=d?.note||'';note.disabled=state.busy;note.placeholder='What did we confirm or what should we correct?';
     const nav=el(card,'div','','wr-actions'),prev=el(nav,'button','Previous'),saveButton=el(nav,'button',store?.write?'Save decision':'Download backup'),next=el(nav,'button',store?.write?'Save & next':'Download & next'),skip=el(nav,'button','Next without saving'),go=el(nav,'button','Continue to stewardship review');
     const record=()=>{if(!choice)return;state.decisions.set(c.id,{status:choice,note:note.value,reviewedBy:actor,updatedAt:new Date().toISOString()});state.dirty=true;status.textContent='Unsaved decision — save or download a backup.';for(const b of buttons)b.setAttribute('aria-pressed',String(b.textContent===choice));saveButton.disabled=next.disabled=state.busy;};
@@ -461,3 +491,4 @@ export function mountInventoryQuality(parent,{state,cases,store,actor='',onConti
   }
   render();if(!state.loaded&&store)void load();
 }
+
