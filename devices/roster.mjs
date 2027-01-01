@@ -4119,6 +4119,54 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       evidence.append(node('p','Exact serial match. Management evidence only; no asset assignment, stock status or cellular service changes.'));
     });
   }
+  let appleEvidenceRead=null, appleEvidenceGeneration=-1;
+  const appleAsset=r=>r.manufacturer==='Apple'||/\b(?:Apple|iPhone|iPad|MacBook|iMac|Mac mini|Mac Pro)\b/i.test([r.manufacturer,r.type,r.model,r.title].join(' '));
+  function readAppleEvidence(){
+    if(!admin||demo||!ready||loading||preview||signal.aborted)return Promise.resolve(null);
+    const generation=loadGeneration;
+    if(appleEvidenceRead&&appleEvidenceGeneration===generation)return appleEvidenceRead;
+    appleEvidenceGeneration=generation;
+    appleEvidenceRead=(async()=>{
+      try{
+        const res=await graph(sharedPath('Dell Sync')+'/apple-business-snapshot.json',await getToken(false));
+        if(!res.ok)throw Error('Snapshot unavailable');
+        const url=new URL((await res.json())['@microsoft.graph.downloadUrl']);
+        if(url.protocol!=='https:'||!url.hostname.endsWith('.sharepoint.com'))throw Error('Unexpected download location');
+        const reply=await fetch(url,{signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+        if(!reply.ok)throw Error('Snapshot unavailable');
+        const data=await reply.json(),time=Date.parse(data?.refreshedUtc);
+        if(data?.schema!==1||data.source!=='apple-business'||!Number.isFinite(time)||time>Date.now()+300000||!data.devices||typeof data.devices!=='object'||Array.isArray(data.devices)||Object.keys(data.devices).length>10000)throw Error('Invalid Apple snapshot');
+        if(signal.aborted||generation!==loadGeneration)return null;
+        return {data,time,stale:Date.now()-time>48*3600000};
+      }catch{return null}
+    })();
+    return appleEvidenceRead;
+  }
+  function attachAppleEvidence(panel,record){
+    if(!admin||demo||!ready||preview||!appleAsset(record)||!valid(record.serial))return;
+    const serial=workspaceSerial(record.serial);
+    if(!/^[A-Z0-9-]{4,64}$/.test(serial))return;
+    const evidence=node('div');
+    evidence.append(node('p','Apple Business Manager · checking private device registry…'));
+    panel.append(evidence);
+    const generation=loadGeneration;
+    void readAppleEvidence().then(result=>{
+      if(!evidence.isConnected||signal.aborted||generation!==loadGeneration||!admin||preview)return;
+      evidence.replaceChildren();
+      if(!result){evidence.append(node('p','Apple Business Manager · snapshot unavailable'));return;}
+      const devices=result.data.devices,match=Object.hasOwn(devices,serial)?devices[serial]:null;
+      if(!match||match.serialNumber!==serial){evidence.append(node('p','Apple Business Manager · no exact serial match in the latest registry snapshot'));return;}
+      if(records.filter(r=>workspaceSerial(r.serial)===serial).length!==1){evidence.append(node('p','Apple Business Manager · duplicate portal serial; review required'));return;}
+      const safe=value=>typeof value==='string'?value.slice(0,100):'';
+      const imeis=Array.isArray(match.imeis)?match.imeis.filter(x=>typeof x==='string'&&/^[0-9]{14,16}$/.test(x)).slice(0,6):[];
+      const localImei=String(record.imei||'').trim();
+      detailsGroup(evidence,'Apple Business Manager · read-only evidence',[
+        ['Registry status',safe(match.status)||'Not reported'],['Model',safe(match.model)||'Not reported'],['Product family',safe(match.productFamily)||'Not reported'],['Product type',safe(match.productType)||'Not reported'],['Added to organization',safe(match.addedToOrgDateTime)||'Not reported'],['Released from organization',safe(match.releasedFromOrgDateTime)||'Not reported'],['IMEI',imeis.join(' · ')||'Not reported'],['Snapshot',new Date(result.time).toLocaleString()+(result.stale?' · refresh overdue':'')]
+      ]);
+      if(imeis.length&&/^[0-9]{14,16}$/.test(localImei)&&!imeis.includes(localImei))evidence.append(node('p','IMEI differs from portal record; review before changing inventory.'));
+      evidence.append(node('p','Exact serial match. Apple registry evidence is not live MDM enrollment, cellular service or an automatic change to inventory.'));
+    });
+  }
   async function showDetails(record,startTab='Equipment') {
     const currentSection=section,request=++navGeneration;
     if(!loading&&ready){
@@ -4434,6 +4482,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       }
     }
     attachWorkspaceEvidence(panes.get('Equipment'),record);
+    attachAppleEvidence(panes.get('Equipment'),record);
     paintConfiguration();
     if(record.manufacturer==='Dell')refreshOpenConfiguration=paintConfiguration;
     detailsGroup(life,'Current schedule',[['Warranty end',w?.end],['Review date',w?.review],['Planned replacement',est.due||'Unscheduled'],['Replacement estimate',est.cost?money(est.cost):'Unpriced']]);
