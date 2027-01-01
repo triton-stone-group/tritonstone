@@ -3545,9 +3545,15 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         b.disabled=!complete;
         add(b,'span',label);add(b,'strong',complete?String(count):'—');add(b,'small',complete?description:'Waiting for verified inventory');
       };
-      if(canReadEquipment)action('Available inventory',records.filter(available).length,'Find stock by location and type',()=>openAvailability('Available inventory',records.filter(available)));
       if(canReviewDelta&&allowedSection(routes.indexOf('delta')))action('Reconciliation needed',complete?getReviewCount():0,'Review source conflicts',()=>go(routes.indexOf('delta')));
-      if(allowedSection(3))action('Expired warranties',records.filter(r=>{const w=coverage(r);return w&&w.end<today;}).length,'Review warranty expirations',()=>{lifeMode='Warranty expirations';go(3);});
+      if(allowedSection(3)){
+        const warrantyLoaded=complete&&!!hardwareRead&&!hardwarePending&&!!dellData&&!dellData.stale;
+        const b=button(actionRow,'',()=>{lifeMode='Warranty expirations';go(3);},'asset-dashboard-action');
+        b.disabled=!complete;
+        add(b,'span','Expired warranties');
+        add(b,'strong',warrantyLoaded?String(records.filter(r=>{const w=coverage(r);return w&&w.end<today;}).length):'Review');
+        add(b,'small',warrantyLoaded?'Review warranty expirations':'Open to load warranty details');
+      }
       if(allowedSection(2)&&directoryReady)action('Location review',reviewAssetCount,'Resolve unmatched location labels',()=>go(2));
       if(!actionRow.childElementCount)actionRow.remove();
       renderRecentDashboard(root);
