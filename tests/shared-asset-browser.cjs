@@ -95,7 +95,8 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  assert.equal(snapshotReads,2,'each private API snapshot read exactly once');
  assert.equal(edits.length,1,'API evidence must not write asset assignments');
  await mobileDetail.getByRole('button',{name:'Close',exact:true}).click();
- await page.getByRole('searchbox',{name:'Search inventory'}).fill('');
+ await page.getByRole('searchbox',{name:'Search inventory'}).fill('TESTABC');
+ await page.waitForFunction(()=>{const list=document.querySelector('.mdl-results');return list&&!list.inert&&list.querySelectorAll('.mdl-audit-open').length===1&&list.querySelector('.mdl-audit-open')?.getAttribute('aria-label')==='Audit history for Fictional Laptop A'});
  console.log('PASS',size,'both private API evidence panels, exact serial match and no inventory writes');
  await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).click();
  const d=page.locator('dialog[open]');
@@ -130,6 +131,8 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
 
  }
  await d.getByRole('button',{name:'Close',exact:true}).click();
+ await page.getByRole('searchbox',{name:'Search inventory'}).fill('TESTXYZ');
+ await page.waitForFunction(()=>{const list=document.querySelector('.mdl-results');return list&&!list.inert&&list.querySelectorAll('.mdl-audit-open').length===1&&list.querySelector('.mdl-audit-open')?.getAttribute('aria-label')==='Audit history for Fictional Laptop B'});
  await page.getByRole('button',{name:'Audit history for Fictional Laptop B'}).click();
  await d.getByText('No activity recorded yet',{exact:true}).waitFor();
  await d.getByRole('button',{name:'Close',exact:true}).click();
