@@ -4068,6 +4068,57 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     return assignmentRoster;
   }
 
+  let workspaceEvidenceRead=null, workspaceEvidenceGeneration=-1;
+  const workspaceSerial=value=>typeof value==='string'?value.trim().toUpperCase():'';
+  const workspaceMobile=r=>/phone|tablet|ipad|iphone|android|mobile/i.test([r.type,r.model,r.title].join(' '));
+  function readWorkspaceEvidence(){
+    if(!admin||demo||!ready||loading||preview||signal.aborted)return Promise.resolve(null);
+    const generation=loadGeneration;
+    if(workspaceEvidenceRead&&workspaceEvidenceGeneration===generation)return workspaceEvidenceRead;
+    workspaceEvidenceGeneration=generation;
+    workspaceEvidenceRead=(async()=>{
+      try{
+        const res=await graph(sharedPath('Dell Sync')+'/workspace-one-snapshot.json',await getToken(false));
+        if(!res.ok)throw Error('Snapshot unavailable');
+        const url=new URL((await res.json())['@microsoft.graph.downloadUrl']);
+        if(url.protocol!=='https:'||!url.hostname.endsWith('.sharepoint.com'))throw Error('Unexpected download location');
+        const reply=await fetch(url,{signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+        if(!reply.ok)throw Error('Snapshot unavailable');
+        const data=await reply.json(),time=Date.parse(data?.refreshedUtc);
+        if(data?.schema!==1||data.source!=='workspace-one'||!Number.isFinite(time)||time>Date.now()+300000||!data.devices||typeof data.devices!=='object'||Array.isArray(data.devices)||Object.keys(data.devices).length>10000)throw Error('Invalid device snapshot');
+        if(signal.aborted||generation!==loadGeneration)return null;
+        return {data,time,stale:Date.now()-time>48*3600000};
+      }catch{return null}
+    })();
+    return workspaceEvidenceRead;
+  }
+  function attachWorkspaceEvidence(panel,record){
+    if(!admin||demo||!ready||preview||!valid(record.serial))return;
+    const mobile=workspaceMobile(record),serial=workspaceSerial(record.serial);
+    if(!/^[A-Z0-9-]{4,64}$/.test(serial))return;
+    const evidence=node('div');
+    evidence.hidden=!mobile;
+    if(mobile)evidence.append(node('p','Workspace ONE · checking private inventory snapshot…'));
+    panel.append(evidence);
+    const generation=loadGeneration;
+    void readWorkspaceEvidence().then(result=>{
+      if(!evidence.isConnected||signal.aborted||generation!==loadGeneration||!admin||preview)return;
+      evidence.replaceChildren();
+      if(!result){if(mobile)evidence.append(node('p','Workspace ONE · snapshot unavailable'));return;}
+      const devices=result.data.devices,match=Object.hasOwn(devices,serial)?devices[serial]:null;
+      if(!match||match.serialNumber!==serial){if(mobile)evidence.append(node('p','Workspace ONE · no exact serial match in the latest snapshot'));return;}
+      evidence.hidden=false;
+      if(records.filter(r=>workspaceSerial(r.serial)===serial).length!==1){evidence.append(node('p','Workspace ONE · duplicate portal serial; review required'));return;}
+      const safe=value=>typeof value==='string'?value.slice(0,100):'';
+      const wsImei=safe(match.imei),localImei=String(record.imei||'').trim();
+      const mismatch=/^[0-9]{14,16}$/.test(wsImei)&&/^[0-9]{14,16}$/.test(localImei)&&wsImei!==localImei;
+      detailsGroup(evidence,'Workspace ONE · read-only evidence',[
+        ['Enrollment',safe(match.enrollmentStatus)||'Not reported'],['Ownership',safe(match.ownership)||'Not reported'],['Platform',safe(match.platform)||'Not reported'],['Model',safe(match.model)||'Not reported'],['IMEI',wsImei||'Not reported'],['Last reported',safe(match.lastSeen)||'Not reported'],['Snapshot',new Date(result.time).toLocaleString()+(result.stale?' · refresh overdue':'')]
+      ]);
+      if(mismatch)evidence.append(node('p','IMEI differs from portal record; review before changing inventory.'));
+      evidence.append(node('p','Exact serial match. Management evidence only; no asset assignment, stock status or cellular service changes.'));
+    });
+  }
   async function showDetails(record,startTab='Equipment') {
     const currentSection=section,request=++navGeneration;
     if(!loading&&ready){
@@ -4382,6 +4433,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         // No guessed service-tag URL; exact verified model documentation is shown above when available.
       }
     }
+    attachWorkspaceEvidence(panes.get('Equipment'),record);
     paintConfiguration();
     if(record.manufacturer==='Dell')refreshOpenConfiguration=paintConfiguration;
     detailsGroup(life,'Current schedule',[['Warranty end',w?.end],['Review date',w?.review],['Planned replacement',est.due||'Unscheduled'],['Replacement estimate',est.cost?money(est.cost):'Unpriced']]);
