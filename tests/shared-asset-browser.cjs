@@ -114,7 +114,12 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
   await d.getByLabel('Location',{exact:true}).selectOption('BRANCH-B');
   await d.getByLabel('Device status',{exact:true}).selectOption('Retired / removed from circulation');
   await d.getByLabel('Reason / note').fill('Fictional transfer and end-of-life retirement.');
-  await d.getByRole('button',{name:'Save changes'}).click();
+  const saveButton=d.getByRole('button',{name:'Save changes',exact:true});
+  // The touch fixture has a nested scrollable dialog; scroll the actual action into view before tapping it.
+  await d.getByLabel('Reason / note').press('Tab');
+  await saveButton.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+  await page.waitForFunction(()=>{const el=document.querySelector('dialog[open] button[type=submit]:not([hidden])');if(!el)return false;const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return el===hit||el.contains(hit)});
+  if(size.width<500)await saveButton.tap();else await saveButton.click();
   try{await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).waitFor();}catch(error){console.error('Fictional save dialog:',await d.innerText().catch(()=>page.locator('body').innerText()),'mock writes:',edits.length-1,'journal entries:',sharedItems.length,'page errors:',errors);throw error;}
   assert.equal(edits.at(-1)[0],key);
   const change=JSON.parse(edits.at(-1)[1]);assert.equal(change.location,'BRANCH-B');assert.equal(change.status,'Retired / removed from circulation');assert.equal(sharedItems.length,2);assert.equal(JSON.parse(sharedItems[0].fields.AuditPayload).phase,'started');assert.equal(JSON.parse(sharedItems[1].fields.AuditPayload).phase,'succeeded');
