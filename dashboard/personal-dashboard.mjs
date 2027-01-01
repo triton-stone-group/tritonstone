@@ -123,10 +123,10 @@ export function mountPersonalDashboard(host,{identity,owner=false,preview=false,
  const hero=append(page,'header','','pd-hero'),hello=append(hero,'div','','pd-hello');
  hero.dataset.scene='night';
  const date=append(hello,'p','','pd-date'),title=append(hello,'h1');
- const weatherSummary=append(hello,'p','','pd-hero-weather');
- const weatherBody=append(hero,'div','','pd-banner-weather');
  const weatherActions=append(hello,'div','','pd-weather-actions');
- const locationButton=button(weatherActions,'Set weather ZIP',()=>editZip(),'pd-location');locationButton.disabled=true;
+ const locationButton=button(weatherActions,'Set location',()=>editZip(),'pd-location');locationButton.disabled=true;locationButton.setAttribute('aria-haspopup','dialog');
+ const weatherSummary=append(hello,'p','','pd-hero-weather');weatherSummary.hidden=true;weatherSummary.setAttribute('role','status');
+ const weatherBody=append(hero,'div','','pd-banner-weather');weatherBody.hidden=true;
  const bar=append(page,'div','','pd-toolbar');
  const status=append(bar,'p','Loading your saved dashboard…','pd-status');status.setAttribute('role','status');
  const customize=button(bar,'+ Add widgets',()=>edit(),'pd-compact');customize.disabled=true;
@@ -137,18 +137,59 @@ export function mountPersonalDashboard(host,{identity,owner=false,preview=false,
  const active=()=>!signal.aborted;
  const hourFormat=(at,timeZone)=>{try{return new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',timeZone}).format(new Date(at))}catch{return ''}};
  function neutralScene(){const h=new Date().getHours();return h>=6&&h<18?'sun':'night'}
+ function weatherLocationLabel(){
+  return weather?weather.location.city+', '+weather.location.state+' · '+weatherZip:weatherZip||'Set location';
+ }
+ function weatherSource(){
+  return (weather.observed?'Station observation':'Hourly forecast')+(Number.isFinite(weather.asOf)?' · '+hourFormat(weather.asOf,weather.timeZone):'')+' · NWS'+(weatherMessage?' · Refresh unavailable':'');
+ }
+ function showForecast(){
+  if(!weather||dialog?.open||!active())return;
+  dialog=el('dialog','','pd-dialog pd-forecast-dialog');dialog.setAttribute('aria-label','Local weather and forecast');
+  const head=append(dialog,'header','','pd-dialog-head');append(head,'h2','Local weather');button(head,'Close',()=>dialog.close());
+  append(dialog,'p',weatherLocationLabel(),'pd-forecast-location');
+  const current=append(dialog,'div','','pd-forecast-current');
+  append(current,'strong',weather.temperature+'°F');append(current,'span',weather.description);
+  const detail=append(dialog,'div','','pd-forecast-stats');
+  for(const [name,value] of [['Wind',weather.wind],['Humidity',weather.humidity],['Precipitation chance',weather.rain]])if(value!=null&&value!==''){const item=append(detail,'div');append(item,'span',name);append(item,'strong',value)}
+  if(weather.upcoming.length){
+   append(dialog,'h3','Hourly forecast','pd-forecast-heading');
+   const forecast=append(dialog,'div','','pd-forecast-list');
+   for(const f of weather.upcoming){
+    const item=append(forecast,'div','','pd-forecast-row');append(item,'span',hourFormat(f.at,weather.timeZone),'pd-forecast-time');append(item,'strong',f.temperature+'°F');append(item,'span',f.description,'pd-forecast-condition');append(item,'span',f.precip==null?'—':f.precip+'% precip.','pd-forecast-precip');
+   }
+  }else append(dialog,'p','Hourly forecast is currently unavailable.','pd-muted');
+  append(dialog,'small',weatherSource(),'pd-weather-source');
+  if(weatherMessage)append(dialog,'p',weatherMessage,'pd-muted');
+  d.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+ }
  function updateWeatherDisplay(){
   hero.dataset.scene=weather?.scene||neutralScene();
-  weatherSummary.hidden=!weatherZip&&!previewUnavailable;
-  weatherSummary.textContent=previewUnavailable?'Employee weather preferences could not be verified.':weather?weather.location.city+', '+weather.location.state+' · '+weather.temperature+'°F · '+weather.description:weatherZip?(weatherMessage||'Loading local weather…'):'';
-  locationButton.textContent=weatherZip?'Change ZIP':'Set weather ZIP';locationButton.setAttribute('aria-label',weatherZip?'Change weather ZIP':'Set weather ZIP');
-  weatherBody.replaceChildren();weatherBody.hidden=!weather;
-  if(!weather){if(weatherZip&&weatherMessage&&!weatherLoading){weatherBody.hidden=false;button(weatherBody,'Retry weather',()=>void refreshWeather(true),'pd-compact')}return;}
-  const info=append(weatherBody,'div','','pd-weather-details');
-  for(const [label,valueText] of [['Wind',weather.wind],['Humidity',weather.humidity],['Precip.',weather.rain]])if(valueText){const cell=append(info,'div');append(cell,'small',label);append(cell,'strong',valueText)}
-  if(weather.upcoming.length){const strip=append(weatherBody,'div','','pd-forecast');for(const f of weather.upcoming){const cell=append(strip,'div');append(cell,'small',hourFormat(f.at,weather.timeZone));append(cell,'strong',f.temperature+'°');append(cell,'span',f.description);if(f.precip!=null)append(cell,'small',f.precip+'% precip.');}}
-  append(weatherBody,'small',(weather.observed?'Station observation':'Hourly forecast')+(Number.isFinite(weather.asOf)?' · '+hourFormat(weather.asOf,weather.timeZone):'')+' · NWS'+(weatherMessage?' · Refresh unavailable':''),'pd-weather-source');
-
+  weatherSummary.hidden=!previewUnavailable;
+  weatherSummary.textContent=previewUnavailable?'Weather preferences unavailable in this preview.':'';
+  locationButton.hidden=previewUnavailable;
+  const location=weatherLocationLabel();
+  locationButton.replaceChildren();
+  append(locationButton,'span',location,'pd-location-label');
+  append(locationButton,'span','✎','pd-location-edit').setAttribute('aria-hidden','true');
+  locationButton.setAttribute('aria-label',weatherZip?'Edit weather location: '+location:'Set weather location');
+  locationButton.title=weatherZip?'Edit weather location':'Set weather location';
+  weatherBody.replaceChildren();weatherBody.hidden=!weatherZip||previewUnavailable;
+  if(weatherBody.hidden)return;
+  if(!weather){
+   append(weatherBody,'span',weatherLoading?'Loading weather…':weatherMessage?'Weather unavailable':'Loading weather…','pd-weather-state');
+   if(weatherMessage&&!weatherLoading)button(weatherBody,'Retry',()=>void refreshWeather(true),'pd-weather-retry');
+   return;
+  }
+  const forecast=button(weatherBody,'',showForecast,'pd-weather-trigger');
+  forecast.setAttribute('aria-label',weather.temperature+' degrees Fahrenheit, '+weather.description+'. Open weather forecast');
+  forecast.setAttribute('aria-haspopup','dialog');
+  forecast.title='Open local weather forecast';
+  append(forecast,'strong',weather.temperature+'°','pd-weather-temp').setAttribute('aria-hidden','true');
+  const summary=append(forecast,'span','','pd-weather-now');
+  append(summary,'span',weather.description,'pd-weather-condition');
+  const action=append(summary,'span','Forecast','pd-weather-open');append(action,'span','›','pd-weather-chevron').setAttribute('aria-hidden','true');
+  if(weatherMessage)append(weatherBody,'small','Last available update · '+hourFormat(weather.asOf,weather.timeZone),'pd-weather-source pd-weather-stale');
  }
  async function refreshWeather(force=false,resolved=null){
   if(!weatherZip||!active()||(!force&&Date.now()-weatherFetchedAt<30*60*1000))return;
