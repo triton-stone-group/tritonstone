@@ -33,7 +33,30 @@ const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath
 try{
 for(const size of [{width:1440,height:900},{width:390,height:844}]){
  const context=await browser.newContext({viewport:size,deviceScaleFactor:1,isMobile:size.width<500,hasTouch:size.width<500});
- const page=await context.newPage();page.setDefaultTimeout(12000);edits=[['Asset key','Changed fields','Saved at UTC']];carrierMode='missing';snapshotReads=0;journal.clear();sharedItems=[];const errors=[];page.on('pageerror',err=>errors.push(err.message));
+ const page=await context.newPage();page.setDefaultTimeout(12000);
+ // Mobile Chromium exposes a layout viewport and a shifted visual viewport after scrolling/focus.
+ // Use a real touch only after checking the target's visible hit point; never force an interaction.
+ async function tapUI(target){
+  if(size.width>=500)return target.click();
+  await target.waitFor({state:'visible'});assert.ok(await target.isEnabled(),'touch target must be enabled');
+  const point=await target.evaluate(async el=>{
+   el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+   let result;
+   for(let i=0;i<30;i++){
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    const r=el.getBoundingClientRect(),v=visualViewport;
+    const l=Math.max(r.left,v.offsetLeft),right=Math.min(r.right,v.offsetLeft+v.width),t=Math.max(r.top,v.offsetTop),bottom=Math.min(r.bottom,v.offsetTop+v.height);
+    const x=(l+right)/2,y=(t+bottom)/2,hit=document.elementFromPoint(x,y);
+    result={label:el.getAttribute('aria-label')||el.textContent.trim(),x:(x-v.offsetLeft)*v.scale,y:(y-v.offsetTop)*v.scale,hit:right>l&&bottom>t&&(el===hit||el.contains(hit)),viewport:{width:v.width,height:v.height,offsetLeft:v.offsetLeft,offsetTop:v.offsetTop,scale:v.scale}};
+    if(result.hit)return result;
+   }
+   return result;
+  });
+  assert.ok(point.hit,'touch target must be hit-testable: '+JSON.stringify(point));
+  assert.ok(point.x>=0&&point.y>=0&&point.x<point.viewport.width*point.viewport.scale&&point.y<point.viewport.height*point.viewport.scale,'touch must remain in the visible viewport');
+  await page.touchscreen.tap(point.x,point.y);
+ }
+ edits=[['Asset key','Changed fields','Saved at UTC']];carrierMode='missing';snapshotReads=0;journal.clear();sharedItems=[];const errors=[];page.on('pageerror',err=>errors.push(err.message));
  await context.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url()),p=decodeURIComponent(url.pathname),method=req.method();
   if(url.origin===base)return route.continue();
@@ -85,7 +108,7 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  await page.goto(base+'/?inventory=assets');
  await page.waitForFunction(()=>!document.querySelector('.mdl-actions button')?.disabled);await page.getByRole('button',{name:/^Details for /}).first().waitFor({timeout:15000});
  await page.getByRole('searchbox',{name:'Search inventory'}).fill('TESTAPPLE1');
- await page.getByRole('button',{name:'Details for Fictional iPhone',exact:true}).click();
+ await tapUI(page.getByRole('button',{name:'Details for Fictional iPhone',exact:true}));
  const mobileDetail=page.locator('dialog[open]');
  await mobileDetail.getByRole('heading',{name:'Workspace ONE · read-only evidence'}).waitFor();
  await mobileDetail.getByRole('heading',{name:'Apple Business Manager · read-only evidence'}).waitFor();
@@ -94,11 +117,11 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  assert.equal(await mobileDetail.getByText(/Exact serial match/).count(),2);
  assert.equal(snapshotReads,2,'each private API snapshot read exactly once');
  assert.equal(edits.length,1,'API evidence must not write asset assignments');
- await mobileDetail.getByRole('button',{name:'Close',exact:true}).click();
+ await tapUI(mobileDetail.getByRole('button',{name:'Close',exact:true}));
  await page.getByRole('searchbox',{name:'Search inventory'}).fill('TESTABC');
  await page.waitForFunction(()=>{const list=document.querySelector('.mdl-results');return list&&!list.inert&&list.querySelectorAll('.mdl-audit-open').length===1&&list.querySelector('.mdl-audit-open')?.getAttribute('aria-label')==='Audit history for Fictional Laptop A'});
  console.log('PASS',size,'both private API evidence panels, exact serial match and no inventory writes');
- await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).click();
+ await tapUI(page.getByRole('button',{name:'Audit history for Fictional Laptop A'}));
  const d=page.locator('dialog[open]');
  await d.getByRole('heading',{name:'Device audit history'}).waitFor();
  assert.ok(await d.getByText('Example Former User',{exact:true}).isVisible());
@@ -109,24 +132,14 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  assert.ok(dimensions.dialogWidth<=size.width);assert.ok(dimensions.bodyScroll<=dimensions.body+2,JSON.stringify(dimensions));
  await page.screenshot({path:'.audit-local/shared-device-'+size.width+'.png'});
  {
-  await d.getByRole('button',{name:'Add note / edit'}).click();
-  await d.getByRole('button',{name:'View assignment & device status'}).click();
+  await tapUI(d.getByRole('button',{name:'Add note / edit'}));
+  await tapUI(d.getByRole('button',{name:'View assignment & device status'}));
   await d.getByLabel('Location',{exact:true}).selectOption('BRANCH-B');
   await d.getByLabel('Device status',{exact:true}).selectOption('Retired / removed from circulation');
   await d.getByLabel('Reason / note').fill('Fictional transfer and end-of-life retirement.');
   const saveButton=d.getByRole('button',{name:'Save changes',exact:true});
-  // The touch fixture has a nested scrollable dialog; scroll the actual action into view before tapping it.
   await d.getByLabel('Reason / note').press('Tab');
-  await saveButton.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
-  await page.waitForFunction(()=>{const el=document.querySelector('dialog[open] button[type=submit]:not([hidden])');if(!el)return false;const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return el===hit||el.contains(hit)});
-  if(size.width<500){
-    const point=await saveButton.evaluate(el=>{const r=el.getBoundingClientRect();const x=r.left+r.width/2,y=r.top+r.height/2;const hit=document.elementFromPoint(x,y);return {x,y,hit:el===hit||el.contains(hit),viewport:{width:visualViewport.width,height:visualViewport.height,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop,scale:visualViewport.scale}}});
-    assert.ok(point.hit,'mobile Save must be the actual hit target: '+JSON.stringify(point));
-    console.log('Mobile Save touch geometry',JSON.stringify(point));
-    const x=(point.x-point.viewport.offsetLeft)*point.viewport.scale,y=(point.y-point.viewport.offsetTop)*point.viewport.scale;
-    assert.ok(x>=0&&y>=0&&x<point.viewport.width*point.viewport.scale&&y<point.viewport.height*point.viewport.scale,'translated touch point must be in the visible viewport');
-    await page.touchscreen.tap(x,y);
-  }else await saveButton.click();
+  await tapUI(saveButton);
   try{await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).waitFor();}catch(error){console.error('Fictional save dialog:',await d.innerText().catch(()=>page.locator('body').innerText()),'mock writes:',edits.length-1,'journal entries:',sharedItems.length,'page errors:',errors);throw error;}
   assert.equal(edits.at(-1)[0],key);
   const change=JSON.parse(edits.at(-1)[1]);assert.equal(change.location,'BRANCH-B');assert.equal(change.status,'Retired / removed from circulation');assert.equal(sharedItems.length,2);assert.equal(JSON.parse(sharedItems[0].fields.AuditPayload).phase,'started');assert.equal(JSON.parse(sharedItems[1].fields.AuditPayload).phase,'succeeded');
@@ -142,34 +155,34 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
   carrierMode='missing';
 
  }
- await d.getByRole('button',{name:'Close',exact:true}).click();
+ await tapUI(d.getByRole('button',{name:'Close',exact:true}));
  await page.getByRole('searchbox',{name:'Search inventory'}).fill('TESTXYZ');
  await page.waitForFunction(()=>{const list=document.querySelector('.mdl-results');return list&&!list.inert&&list.querySelectorAll('.mdl-audit-open').length===1&&list.querySelector('.mdl-audit-open')?.getAttribute('aria-label')==='Audit history for Fictional Laptop B'});
- await page.getByRole('button',{name:'Audit history for Fictional Laptop B'}).click();
+ await tapUI(page.getByRole('button',{name:'Audit history for Fictional Laptop B'}));
  await d.getByText('No activity recorded yet',{exact:true}).waitFor();
- await d.getByRole('button',{name:'Close',exact:true}).click();
- await page.reload();await page.waitForFunction(()=>!document.querySelector('.mdl-actions button')?.disabled);await page.getByRole('button',{name:/^Details for /}).first().waitFor({timeout:15000});await page.getByRole('button',{name:'Administration',exact:true}).click();await page.getByRole('button',{name:'Audit log',exact:true}).click();
+ await tapUI(d.getByRole('button',{name:'Close',exact:true}));
+ await page.reload();await page.waitForFunction(()=>!document.querySelector('.mdl-actions button')?.disabled);await page.getByRole('button',{name:/^Details for /}).first().waitFor({timeout:15000});await tapUI(page.getByRole('button',{name:'Administration',exact:true}));await tapUI(page.getByRole('button',{name:'Audit log',exact:true}));
  await page.getByRole('heading',{name:'Global asset audit log'}).waitFor();
  await page.getByLabel('Search activity').fill('TEST-101');
  await page.locator('.asset-history-row').first().waitFor();
  const summary=page.locator('.asset-history-row').first();
- if((await summary.locator('..').getAttribute('open'))===null)await summary.click();
- await page.getByRole('button',{name:'Open device audit history'}).click();
+ if((await summary.locator('..').getAttribute('open'))===null)await tapUI(summary);
+ await tapUI(page.getByRole('button',{name:'Open device audit history'}));
  await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).waitFor();
  assert.ok(await d.getByText('Microsoft-verified Test Administrator',{exact:false}).isVisible());
  assert.ok(await d.locator('.asset-current-grid').getByText('BRANCH-B',{exact:true}).isVisible());
  assert.ok(await d.locator('.asset-current-grid').getByText('Retired / removed from circulation',{exact:true}).isVisible());
- await d.getByRole('button',{name:'Close',exact:true}).click();
+ await tapUI(d.getByRole('button',{name:'Close',exact:true}));
  await page.screenshot({path:'.audit-local/shared-global-'+size.width+'.png'});
  assert.deepEqual(errors,[]);
  console.log('PASS',size,dimensions,'transfer/retirement saved, reopened; global and empty history');
  await page.goto(base+'/?inventory=audit&viewer=1');
  await page.getByRole('button',{name:'Equipment',exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Audit log',exact:true}).count(),0);
- await page.getByRole('button',{name:'Equipment',exact:true}).click();
+ await tapUI(page.getByRole('button',{name:'Equipment',exact:true}));
  try{await page.getByRole('button',{name:'Audit history for Fictional Laptop B'}).waitFor({timeout:20000});}catch(error){console.error('Viewer fixture rendered:',(await page.locator('body').innerText()).slice(0,1800),'Page errors:',errors);throw error;}
  assert.equal(await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).count(),0,'retired record is not in active equipment');
- await page.getByRole('button',{name:'Audit history for Fictional Laptop B'}).click();
+ await tapUI(page.getByRole('button',{name:'Audit history for Fictional Laptop B'}));
  await d.getByText('Private administrator audit details are not included in this view.').waitFor();
  assert.equal(await d.getByText('Fictional transfer and end-of-life retirement.',{exact:false}).count(),0);
  await context.close();
