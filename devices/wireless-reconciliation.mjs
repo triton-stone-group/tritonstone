@@ -107,9 +107,18 @@ export function compareWireless({assets,stewardship,billing}){
   if(latest&&!latest.complete)add('stewardship-incomplete','Report completeness','Review','Current portal inventory',latest.period+' · missing or incomplete spend/usage','The latest reporting period contains incomplete spend or usage.','Request the completed period; do not interpret missing data as zero.');
   if(latest&&p.size!==latest.active)add('stewardship-portal-count','Subscriber count','Review',p.size+' unique populated wireless numbers',latest.active+' active subscribers · '+latest.period,'Different snapshot dates and subscriber definitions may explain this.','Confirm period, account scope and live subscriber status.');
   for(const [i,w] of (stewardship?.warnings||[]).entries())add('stewardship-warning-'+i,'Report completeness','Review','Not applicable',w,'A source row could not be read.','Confirm the report.');
-  const summary={assets:linked.length,portalNumbers:p.size,carrierNumbers:null,matched:null,carrierOnly:null,portalOnly:null,noNumber:linked.filter(r=>!phone(r.phone)).length,lowUsage:0,lowService:0,recognizedModemLabels:0,modelCounts:[]};
+  const summary={assets:linked.length,portalNumbers:p.size,carrierNumbers:null,matched:null,carrierOnly:null,portalOnly:null,noNumber:linked.filter(r=>!phone(r.phone)).length,lowUsage:0,lowService:0,recognizedModemLabels:0,recognizedImeiMatches:0,modelCounts:[]};
   if(!billing)return {summary,cases};
   const c=bucket(billing.lines,x=>x.number), matched=[...c.keys()].filter(k=>p.has(k));
+  // Check uniqueness across the entire active asset inventory and BOTH carrier IMEI fields.
+  const validImei=v=>/^\d{15}$/.test(txt(v));
+  const portalImeis=bucket(assets,r=>validImei(r.imei)?txt(r.imei):'');
+  const portalSerials=bucket(assets,r=>known(r.serial)?key(r.serial):'');
+  const carrierImeis=new Map();
+  for(const row of billing.lines)for(const id of new Set(row.imeis.filter(validImei).map(txt))){
+    if(!carrierImeis.has(id))carrierImeis.set(id,[]);
+    carrierImeis.get(id).push(row);
+  }
   Object.assign(summary,{carrierNumbers:c.size,matched:matched.length,carrierOnly:[...c.keys()].filter(k=>!p.has(k)).length,portalOnly:[...p.keys()].filter(k=>!c.has(k)).length});
   if(latest&&latest.active!==c.size)add('report-count','Report scope','Review',c.size+' distinct Billing and Usage numbers',latest.active+' Stewardship active subscribers','Reports disagree in count, but their scope and snapshot timing may differ.','Ask the carrier to confirm which lines and dates each report covers.');
   if(latest&&billing.dates.some(d=>d.slice(0,7)!==latest.period))add('report-date','Report timing','Review',latest.period,billing.dates.join(', '),'Billing and stewardship periods differ.','Confirm comparable reporting periods.');
@@ -131,7 +140,17 @@ export function compareWireless({assets,stewardship,billing}){
       add('model-'+k,modem?'Modem vs device label':'Model difference',modem?'Review':'Priority',a.model,b.model,identicalSerial?'Serial agrees; model labels differ.':modem?'Carrier may identify a modem rather than the entire device.':'Model labels differ; equipment identity needs verification.','Verify device model/serial or confirm equivalent carrier modem label.',ref);
     }
     if(bothSerial&&!identicalSerial)add('serial-'+k,'Serial difference','Priority',a.serial,b.serial,'Both reports contain different serials.','Check physical device and assignment; do not overwrite automatically.',ref);
-    if(!bothSerial)add('serial-missing-'+k,'Identifier incomplete','Review',label(a.serial),label(b.serial),'One or both sources have no serial available.','Check IMEI or device serial if needed.',ref);
+    if(!bothSerial){
+      // Only close a missing CARRIER serial, never a missing Triton serial,
+      // duplicate serial/IMEI, conflicting IMEI, or unknown/different equipment model.
+      const modelsAgree=known(a.model)&&known(b.model)&&(modelKey(a.model)===modelKey(b.model)||compatibleModem);
+      const verified=known(a.serial)&&!known(b.serial)&&hasImei&&b.imeis.includes(pi)&&
+        portalImeis.get(pi)?.length===1&&carrierImeis.get(pi)?.length===1&&
+        portalSerials.get(key(a.serial))?.length===1&&modelsAgree&&!identifierConflict;
+      const evidence=verified?'Verified unique 15-digit IMEI match (ending '+pi.slice(-4)+'), matching wireless number and compatible equipment model. Triton serial is present and unique; carrier serial is omitted. No equipment or carrier changes needed.':'';
+      if(verified)summary.recognizedImeiMatches++;
+      add('serial-missing-'+k,'Identifier incomplete','Review',label(a.serial),label(b.serial),'One or both sources have no serial available.','Check IMEI or device serial if needed.',{...ref,...(verified?{autoResolution:evidence}:{})});
+    }
     if(hasImei&&!b.imeis.includes(pi))add('imei-'+k,'IMEI difference','Priority',pi,b.imeis.join(' / '),'Portal IMEI differs from both reported carrier IMEIs.','Confirm device identity and recent SIM/eSIM swaps.',ref);
     if(known(a.person)&&known(b.person)&&!nameSimilar(a.person,b.person))add('owner-'+k,'Assignment label','Review',assetLabel(a),b.person+' · '+b.location,'Names or assignments differ; abbreviations, shared devices and recent employee changes are possible.','Confirm owner or document shared/reserved device.',ref);
     if(known(a.location)&&known(b.location)&&key(a.location)!==key(b.location))add('location-'+k,'Location label','Review',a.location,b.location,'Location labels differ; branch aliases may explain this.','Confirm branch or document alias.',ref);
@@ -250,6 +269,7 @@ export function compareLoadedReports(state,assets,checked=new Date().toISOString
   state.meta={period:state.stewardship.latest.period,cycle:state.billing?.dates.join(', ')||'',checked};
   state.result=compareWireless({assets,stewardship:state.stewardship,billing:state.billing});
   applyLocationRules(state.result.cases,state.decisions,state.locationRules||[]);
+  for(const c of state.result.cases)if(c.autoResolution&&!state.decisions.has(c.id))state.decisions.set(c.id,{status:'No action needed',note:c.autoResolution,reviewedBy:'Verified IMEI identity rule',updatedAt:checked,ruleId:'unique-imei-v1'});
   state.filter='priority';state.subcategory='All';state.query='';state.caseIndex=0;state.showAll=false;state.restored=false;state.dirty=true;
   return true;
 }
@@ -263,7 +283,7 @@ export function resumeMatchingWirelessDecisions(state,previous){
   const refs=previous.reportRefs||{},current=state.reportRefs||{};
   const samePair=refs.stewardship||refs.billing?refs.stewardship===current.stewardship&&refs.billing===current.billing:previous.stewardName===state.stewardName&&previous.billName===state.billName;
   if(!samePair)return;
-  const fingerprint=c=>JSON.stringify([c.type,c.priority,c.number,c.asset,c.ours,c.theirs,c.why,c.action,c.bill,c.service,c.balance]);
+  const fingerprint=c=>JSON.stringify([c.type,c.priority,c.number,c.asset,c.ours,c.theirs,c.why,c.action,c.bill,c.service,c.balance,c.autoResolution||'']);
   const old=new Map(previous.result.cases.map(c=>[c.id,c]));
   for(const c of state.result.cases){const decision=previous.decisions.get(c.id),before=old.get(c.id);if(decision&&before&&fingerprint(before)===fingerprint(c))state.decisions.set(c.id,decision);}
   state.filter=previous.filter;state.subcategory=previous.subcategory;state.caseIndex=previous.caseIndex;state.assistedMinutes=previous.assistedMinutes;state.savedAt=previous.savedAt;state.savedBy=previous.savedBy;
@@ -356,7 +376,7 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
       state.reportRefs={stewardship:pair.manifest.stewardship?.name||'',billing:pair.manifest.billing?.name||''};
       state.decisions=new Map();state.locationRules=previous?.locationRules||state.locationRules||[];state.sharedVersion=version;state.result=null;state.assistedMinutes='';state.restored=false;
       if(state.stewardship){compareLoadedReports(state,assets);if(previous)resumeMatchingWirelessDecisions(state,previous);}
-      state.archiveSaved=true;state.error=warning;state.dirty=false;
+      state.archiveSaved=true;state.error=warning;state.dirty=state.result?.cases.some(c=>c.autoResolution&&state.decisions.get(c.id)?.ruleId==='unique-imei-v1'&&!previous?.decisions.has(c.id))||false;
     }catch(e){if(!signal.aborted)state.error=e.message||'Could not load saved reports.';}
     finally{if(!alreadyBusy){state.busy=false;state.refresh?.();}}
   }
@@ -381,9 +401,10 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
     const metric=(name,value,detail='')=>{const b=el(grid,'div','','wr-box');el(b,'span',name);el(b,'strong',String(value));if(detail)el(b,'small',detail)};
     metric('Triton carrier-linked assets',s.assets,'Includes assets with a number and carrier-linked stock');metric('Triton populated numbers',s.portalNumbers);metric('Stewardship active subscribers',st.latest.active,st.latest.period);
     metric('Billing report distinct lines',s.carrierNumbers??'Not uploaded',state.billing?.dates.join(', ')||'Required for line deltas');
-    metric('Matched numbers',s.matched??'Not available');metric('Review findings',state.result.cases.length,'Includes explained differences; multiple findings may relate to a line');
+    metric('Matched numbers',s.matched??'Not available');metric('Still open',state.result.cases.filter(c=>reviewStatus(state.decisions.get(c.id)?.status)!=='No action needed').length,'Remaining findings to review');metric('Review findings',state.result.cases.length,'Includes explained differences; multiple findings may relate to a line');
     if(state.billing){metric('Carrier-only numbers',s.carrierOnly);metric('Triton-only numbers',s.portalOnly);metric('Carrier-linked assets without number',s.noNumber);metric('Low-use line candidates',s.lowUsage);metric('Low-use service charges to review',money(s.lowService),'Not confirmed savings');}
     if(s.recognizedModemLabels>0)metric('Recognized modem labels',s.recognizedModemLabels,'Compatible device/modem descriptions excluded from model deltas; other findings remain.');
+    if(s.recognizedImeiMatches>0)metric('Verified IMEI matches',s.recognizedImeiMatches,'Carrier serial omitted; exact unique IMEI, Triton serial and compatible equipment verified. Review decisions are retained for audit.');
     if(st.lastComplete)el(output,'p','Last complete stewardship period: '+st.lastComplete.period+' · '+money(st.lastComplete.spend)+' service spend (excludes equipment and taxes).');
     if(!st.latest.complete)el(output,'p','Latest period is incomplete. Missing spend/usage is not zero.','wr-priority');
     if(!state.billing)el(output,'p','Stewardship is account-level only. Upload the Billing and Usage report to compare individual numbers, devices, assignments, usage and charges.','wr-note');
@@ -412,7 +433,7 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
       const shown=all.filter(c=>findingCategory(c)===state.filter&&(state.subcategory==='All'||c.type===state.subcategory)&&(disposition.value==='All'||disposition.value==='Still open'&&reviewStatus(state.decisions.get(c.id)?.status)!=='No action needed'||reviewStatus(state.decisions.get(c.id)?.status)===disposition.value)&&(!state.query||fold([c.number,c.ours,c.theirs,c.type,assets.find(a=>c.number&&phone(a.phone)===c.number)?.person].join(' ')).includes(fold(state.query))));
       const window=reviewWindow(shown,state.caseIndex,state.showAll);state.caseIndex=window.current;
       const position=()=>state.showAll?shown.length+' shown':shown.length?'Finding '+(state.caseIndex+1)+' of '+shown.length:'No findings match';
-      progress.textContent=reviewed+' of '+all.length+' findings reviewed · '+position();prev.disabled=state.showAll||state.caseIndex===0;next.disabled=state.showAll||state.caseIndex>=shown.length-1;nextCategory.disabled=state.filter===wirelessReviewCategories.at(-1).id;toggle.textContent=state.showAll?'Review one at a time':'Show all findings';
+      progress.textContent=all.filter(c=>reviewStatus(state.decisions.get(c.id)?.status)!=='No action needed').length+' still open · '+reviewed+' of '+all.length+' findings reviewed · '+position();prev.disabled=state.showAll||state.caseIndex===0;next.disabled=state.showAll||state.caseIndex>=shown.length-1;nextCategory.disabled=state.filter===wirelessReviewCategories.at(-1).id;toggle.textContent=state.showAll?'Review one at a time':'Show all findings';
       for(const c of window.visible){const card=el(list,'article','','wr-case'),head=el(card,'div','','wr-case-title');el(head,'strong',c.type+(c.number?' · '+c.number:''));el(head,'span',c.priority,'wr-priority');el(card,'small',wirelessReviewCategories.find(g=>g.id===findingCategory(c)).label+' / '+findingDetail(c),'wr-note');
         const linked=assets.filter(a=>c.number&&phone(a.phone)===c.number);if(linked.length===1)el(card,'p',assetLabel(linked[0]),'wr-note');
         const side=el(card,'div','','wr-side');for(const [name,value] of [['Our records',c.ours],['AT&T records',c.theirs]]){const b=el(side,'div','','wr-value');el(b,'small',name);el(b,'strong',value);}
@@ -426,7 +447,7 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
         const buttons=[];for(const name of reviewStates){const b=el(choices,'button',name,'wr-decision');b.type='button';b.disabled=state.busy;b.setAttribute('aria-pressed',String(chosen===name));b.onclick=()=>{chosen=name;save();};buttons.push(b);}
         const nl=el(card,'label','Notes (optional)'), note=el(nl,'textarea');note.rows=2;note.value=d.note;note.disabled=state.busy;note.placeholder='What did we confirm, or what needs to happen?';
         const selected=el(card,'small',chosen===neutralStatus?'Choose a decision':chosen,'wr-note');
-        const save=()=>{state.decisions.set(c.id,{status:chosen,note:note.value,reviewedBy:actor,updatedAt:new Date().toISOString()});for(const b of buttons)b.setAttribute('aria-pressed',String(chosen===b.textContent));selected.textContent=chosen===neutralStatus?'Choose a decision':chosen;markDirty();updateClarification();renderCategories();const n=all.filter(c=>reviewStatus(state.decisions.get(c.id)?.status)!==neutralStatus).length;progress.textContent=n+' of '+all.length+' findings reviewed · '+position();if(remember)remember.disabled=state.busy||chosen!=='No action needed';};
+        const save=()=>{state.decisions.set(c.id,{status:chosen,note:note.value,reviewedBy:actor,updatedAt:new Date().toISOString()});for(const b of buttons)b.setAttribute('aria-pressed',String(chosen===b.textContent));selected.textContent=chosen===neutralStatus?'Choose a decision':chosen;markDirty();updateClarification();renderCategories();const n=all.filter(c=>reviewStatus(state.decisions.get(c.id)?.status)!==neutralStatus).length;progress.textContent=all.filter(c=>reviewStatus(state.decisions.get(c.id)?.status)!=='No action needed').length+' still open · '+n+' of '+all.length+' findings reviewed · '+position();if(remember)remember.disabled=state.busy||chosen!=='No action needed';};
         let remember=null;
         if(c.type==='Location label'&&c.priority!=='Priority'){
           remember=el(card,'button','Remember these location codes for future reports');remember.type='button';remember.disabled=state.busy||chosen!=='No action needed';
