@@ -5,7 +5,7 @@ import {equipmentCapabilities} from '../admin/permissions.mjs?v=equipment-unifie
 import {isUnassignedStock,availableInventory} from './stock-classification.mjs?v=stock261231b';
 import {mountStockReturn,canReturnToStock,verifyStockReturnRows} from './return-to-stock.mjs?v=stock261229a';
 import {mountBranchMap} from './branch-map.mjs?v=card-jump261229';
-import {makeWirelessState,mountWirelessReview,makeInventoryReviewState,mountInventoryQuality,validateReportManifest} from './wireless-reconciliation.mjs?v=wirelessdelta7';
+import {makeWirelessState,mountWirelessReview,makeInventoryReviewState,mountInventoryQuality,validateReportManifest} from './wireless-reconciliation.mjs?v=wirelessdelta8';
 import {financials,portfolioMetrics} from './financials.mjs?v=universal261231a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
@@ -3244,7 +3244,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const keys=Object.keys(fields).filter(k=>r.conflicts.some(c=>c.startsWith(k+' differs'))||(collision&&['tag','serial','imei','person','location','model'].includes(k)&&distinct(k)));
       const fieldsToReview=keys.map(k=>({label:fields[k],current:display(r[k]),sources:rows.map(x=>({source:x.source.sheet+' · row '+x.source.row,value:display(x.n[k])}))}));
       if(collision||!keys.length)fieldsToReview.push({label:'Record identity',current:asset,sources:rows.map(x=>({source:x.source.sheet+' · row '+x.source.row,value:[x.n.tag&&'Tag '+x.n.tag,x.n.serial&&'Serial '+x.n.serial,x.n.imei&&'IMEI '+x.n.imei,x.n.person,x.n.model].filter(Boolean).join(' · ')||'No identifier'}))});
-      return {id:JSON.stringify([rowId(r),fieldsToReview,r.conflicts]),title:asset+' · '+display(r.model),subtitle:display(r.person)+' · '+display(r.location),fields:fieldsToReview,conflicts:r.conflicts};
+      return {id:JSON.stringify([rowId(r),fieldsToReview,r.conflicts]),title:asset+' · '+display(r.model),subtitle:display(r.person)+' · '+display(r.location),fields:fieldsToReview,conflicts:r.conflicts,researchIdentifiers:[valid(r.tag)&&'Asset '+r.tag,valid(r.serial)&&'Serial '+r.serial,valid(r.imei)&&'IMEI '+r.imei,valid(r.phone)&&'Phone '+r.phone].filter(Boolean).join(' · ')};
     });
     const steps=add(container,'div','','asset-dashboard-actions'),first=add(steps,'button','1. Inventory source review · '+cases.length+' assets','asset-dashboard-action'),second=add(steps,'button','2. AT&T stewardship review · five categories','asset-dashboard-action');
     first.type=second.type='button';
