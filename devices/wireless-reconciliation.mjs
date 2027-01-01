@@ -71,12 +71,28 @@ export function readBilling(sheets){
 // Normalize known equivalent product labels; never conflate actual generation changes.
 export function modelKey(value){
   const raw=fold(value); const code=raw.match(/\b(a\d{4}|sm-x\d+[a-z0-9]*)\b/)?.[1];
-  const aliases={'a2153':'ipadair3rdgeneration','a2428':'ipad8thgeneration'};
-  if(code&&aliases[code])return aliases[code];
+  const aliases={'a2153':'ipadair3rdgeneration','a2428':'ipad8thgeneration','a3472':'iphone18pro'};
+  if(code&&aliases[code]){
+    const description=raw.replace(code,'').replace(/[()\s-]/g,'');
+    if(!description||description===aliases[code]||(code==='a2153'&&description==='ipadair')||(code==='a2428'&&description==='ipad'))return aliases[code];
+    return key(raw); // A conflicting product name must remain a reviewable discrepancy.
+  }
   if(/ipad air.*3rd generation/.test(raw))return 'ipadair3rdgeneration';
   if(/ipad.*8th generation/.test(raw))return 'ipad8thgeneration';
   if(/iphone\s+18\s+pro(?!\s+max)/.test(raw))return 'iphone18pro';
   return code||key(raw);
+}
+// These are compatible descriptions, not interchangeable hardware identifiers.
+// A modem model may be installed in several devices; only the explicit portal-device
+// / carrier-modem pair is recognized, after a unique wireless-number join.
+// Sources: NIST List of Certified Devices, entries 387 and 1201 (2026-10-20),
+// and Dell PB14250 product specification (2-in-1 configuration).
+const compatibleModemLabels=new Map([
+  ['exmg1a',new Set(['pro142in1','dellpro142in1','dellpro14plus2in1','pro14plus2in1','dellpro14pluspb14250','pb14250'])],
+  ['em9190',new Set(['w18505gb','cradlepointw18505gb','ericssoncradlepointw18505gb'])]
+]);
+export function compatibleModemLabel(portalModel,carrierModel){
+  return compatibleModemLabels.get(key(carrierModel))?.has(key(portalModel))===true;
 }
 function nameSimilar(a,b){const words=v=>fold(v).match(/[a-z0-9]+/g)||[];const x=words(a),y=words(b);if(key(a)===key(b))return true;if(!x.length||!y.length)return false;return x[0]===y[0]&&x.at(-1)===y.at(-1);}
 const isCarrierAsset=r=>r.sources?.some(s=>fold(s.sheet)==='at&t list');
@@ -91,7 +107,7 @@ export function compareWireless({assets,stewardship,billing}){
   if(latest&&!latest.complete)add('stewardship-incomplete','Report completeness','Review','Current portal inventory',latest.period+' · missing or incomplete spend/usage','The latest reporting period contains incomplete spend or usage.','Request the completed period; do not interpret missing data as zero.');
   if(latest&&p.size!==latest.active)add('stewardship-portal-count','Subscriber count','Review',p.size+' unique populated wireless numbers',latest.active+' active subscribers · '+latest.period,'Different snapshot dates and subscriber definitions may explain this.','Confirm period, account scope and live subscriber status.');
   for(const [i,w] of (stewardship?.warnings||[]).entries())add('stewardship-warning-'+i,'Report completeness','Review','Not applicable',w,'A source row could not be read.','Confirm the report.');
-  const summary={assets:linked.length,portalNumbers:p.size,carrierNumbers:null,matched:null,carrierOnly:null,portalOnly:null,noNumber:linked.filter(r=>!phone(r.phone)).length,lowUsage:0,lowService:0,modelCounts:[]};
+  const summary={assets:linked.length,portalNumbers:p.size,carrierNumbers:null,matched:null,carrierOnly:null,portalOnly:null,noNumber:linked.filter(r=>!phone(r.phone)).length,lowUsage:0,lowService:0,recognizedModemLabels:0,modelCounts:[]};
   if(!billing)return {summary,cases};
   const c=bucket(billing.lines,x=>x.number), matched=[...c.keys()].filter(k=>p.has(k));
   Object.assign(summary,{carrierNumbers:c.size,matched:matched.length,carrierOnly:[...c.keys()].filter(k=>!p.has(k)).length,portalOnly:[...p.keys()].filter(k=>!c.has(k)).length});
@@ -107,8 +123,11 @@ export function compareWireless({assets,stewardship,billing}){
     const ps=p.get(k),cs=c.get(k);if(ps.length!==1||cs.length!==1)continue;const a=ps[0],b=cs[0],ref={number:k,asset:a.tag,bill:b.bill,service:b.service,balance:b.balance};
     const bothSerial=known(a.serial)&&known(b.serial),identicalSerial=bothSerial&&idMatch(a.serial,b.serial);
     const pi=txt(a.imei),hasImei=/^\d{15}$/.test(pi)&&b.imeis.length>0;
-    if(known(a.model)&&known(b.model)&&modelKey(a.model)!==modelKey(b.model)){
-      const modem=/^(exm-g1a|em9190)$/i.test(b.model);
+    const identifierConflict=(bothSerial&&!identicalSerial)||(hasImei&&!b.imeis.includes(pi));
+    const compatibleModem=compatibleModemLabel(a.model,b.model)&&!identifierConflict;
+    if(compatibleModem)summary.recognizedModemLabels++;
+    if(known(a.model)&&known(b.model)&&modelKey(a.model)!==modelKey(b.model)&&!compatibleModem){
+      const modem=compatibleModemLabels.has(key(b.model));
       add('model-'+k,modem?'Modem vs device label':'Model difference',modem?'Review':'Priority',a.model,b.model,identicalSerial?'Serial agrees; model labels differ.':modem?'Carrier may identify a modem rather than the entire device.':'Model labels differ; equipment identity needs verification.','Verify device model/serial or confirm equivalent carrier modem label.',ref);
     }
     if(bothSerial&&!identicalSerial)add('serial-'+k,'Serial difference','Priority',a.serial,b.serial,'Both reports contain different serials.','Check physical device and assignment; do not overwrite automatically.',ref);
@@ -128,7 +147,7 @@ export function compareWireless({assets,stewardship,billing}){
     if(b.other!=null&&Math.abs(b.other)>=25)add('charge-'+k,'Additional charges','Priority',a?assetLabel(a):'No line match',money(b.other)+' other charges · '+money(b.bill)+' last bill','Reported additional charge meets the $25 review threshold; it may be legitimate.','Request itemization and verify business reason.',ref);
   }
   summary.lowService=rounded(summary.lowService);
-  const modelGroup=v=>{const raw=txt(v).replace(/\s*\(A\d{4}\)\s*$/i,'').trim();return /^iphone\b/i.test(raw)?raw:'';};
+  const modelGroup=v=>{if(key(v)==='a3472')return 'iPhone 18 Pro';const raw=txt(v).replace(/\s*\(A\d{4}\)\s*$/i,'').trim();return /^iphone\b/i.test(raw)?raw:'';};
   const counts=new Map(); const count=(group,side)=>{if(!group)return;const k=key(group),row=counts.get(k)||{model:group,portal:0,carrier:0};row[side]++;counts.set(k,row);};
   linked.forEach(a=>count(modelGroup(a.model),'portal'));for(const rows of c.values())if(rows.length===1)count(modelGroup(rows[0].model),'carrier');
   summary.modelCounts=[...counts.values()].sort((a,b)=>a.model.localeCompare(b.model,undefined,{numeric:true})).map(r=>({...r,delta:r.portal-r.carrier}));
@@ -364,6 +383,7 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
     metric('Billing report distinct lines',s.carrierNumbers??'Not uploaded',state.billing?.dates.join(', ')||'Required for line deltas');
     metric('Matched numbers',s.matched??'Not available');metric('Review findings',state.result.cases.length,'Includes explained differences; multiple findings may relate to a line');
     if(state.billing){metric('Carrier-only numbers',s.carrierOnly);metric('Triton-only numbers',s.portalOnly);metric('Carrier-linked assets without number',s.noNumber);metric('Low-use line candidates',s.lowUsage);metric('Low-use service charges to review',money(s.lowService),'Not confirmed savings');}
+    if(s.recognizedModemLabels>0)metric('Recognized modem labels',s.recognizedModemLabels,'Compatible device/modem descriptions excluded from model deltas; other findings remain.');
     if(st.lastComplete)el(output,'p','Last complete stewardship period: '+st.lastComplete.period+' · '+money(st.lastComplete.spend)+' service spend (excludes equipment and taxes).');
     if(!st.latest.complete)el(output,'p','Latest period is incomplete. Missing spend/usage is not zero.','wr-priority');
     if(!state.billing)el(output,'p','Stewardship is account-level only. Upload the Billing and Usage report to compare individual numbers, devices, assignments, usage and charges.','wr-note');
