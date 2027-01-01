@@ -125,3 +125,20 @@ test('recognized modem/device pairs only remove model-label deltas; identity and
  assert.ok(!apple.cases.some(c=>c.type==='Model difference'));
  assert.deepEqual(apple.summary.modelCounts,[{model:'iPhone 18 Pro',portal:1,carrier:1,delta:0}]);
 });
+
+test('unique exact IMEI resolves ONLY omitted carrier serial on compatible equipment, centrally reviewable',()=>{
+ const bill=()=>{const b=readBilling(billing);b.lines[0].serial='';return b;};
+ const base=asset('2025550101','iPhone 17 Pro (A3256)');
+ const check=(assets,modify=()=>{})=>{const b=bill();modify(b);return compareWireless({assets,billing:b,stewardship:readStewardship(steward)});};
+ const good=check([base]);assert.equal(good.summary.recognizedImeiMatches,1);
+ assert.ok(good.cases.find(c=>c.type==='Identifier incomplete').autoResolution);
+ const state=makeWirelessState();state.stewardship=readStewardship(steward);state.billing=bill();compareLoadedReports(state,[base]);
+ assert.equal(state.decisions.get('serial-missing-2025550101').status,'No action needed');
+ assert.equal(state.decisions.get('serial-missing-2025550101').ruleId,'unique-imei-v1');
+ for(const a of [{...base,serial:''},{...base,imei:''},{...base,imei:'123456789012999'},{...base,model:'iPhone 15 Pro (A2848)'},{...base,model:''}])assert.equal(check([a]).summary.recognizedImeiMatches,0);
+ assert.equal(check([base,asset('2025550103','iPhone 17 Pro',{imei:'123456789012999'})]).summary.recognizedImeiMatches,0);
+ assert.equal(check([base,asset('2025550103','iPhone 17 Pro',{serial:'DIFFERENT'})]).summary.recognizedImeiMatches,0);
+ assert.equal(check([base],b=>b.lines[1].imeis.push(base.imei)).summary.recognizedImeiMatches,0);
+ assert.equal(check([base],b=>b.lines[0].serial='CONFLICT').summary.recognizedImeiMatches,0);
+ assert.equal(check([base],b=>b.lines[0].imeis=['123456789012999',base.imei]).summary.recognizedImeiMatches,1);
+});
