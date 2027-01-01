@@ -5,7 +5,7 @@ import {equipmentCapabilities} from '../admin/permissions.mjs?v=equipment-unifie
 import {isUnassignedStock,availableInventory} from './stock-classification.mjs?v=stock261231b';
 import {mountStockReturn,canReturnToStock,verifyStockReturnRows} from './return-to-stock.mjs?v=stock261229a';
 import {mountBranchMap} from './branch-map.mjs?v=card-jump261229';
-import {makeWirelessState,mountWirelessReview} from './wireless-reconciliation.mjs?v=wirelessdelta3';
+import {makeWirelessState,mountWirelessReview} from './wireless-reconciliation.mjs?v=wirelessdelta4';
 import {financials,portfolioMetrics} from './financials.mjs?v=universal261231a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
@@ -3159,6 +3159,35 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   }
   const deltaChoices=new Map();
   const wirelessReviewState=makeWirelessState();
+  // Shared checkpoint is a review draft only; use the existing Device Inventory folder
+  // and delegated permissions, never modify asset data or grant additional access.
+  const wirelessReviewFile='wireless-delta-review-current.json';
+  const wirelessReviewStore={
+    read:async()=>{
+      if(!canReviewDelta||impersonatorReadOnly)throw Error('Shared review access is unavailable in this view.');
+      const token=await getToken(false),path=sharedPath(wirelessReviewFile);
+      const response=await graph(path,token);
+      if(response.status===404)return null;
+      if(!response.ok)throw Error('Shared review unavailable ('+response.status+').');
+      const metadata=await response.json(),url=metadata['@microsoft.graph.downloadUrl'];
+      if(!metadata.eTag||!url||new URL(url).protocol!=='https:'||metadata.size>10*1024*1024)throw Error('Shared review metadata is invalid.');
+      const downloaded=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'});
+      if(!downloaded.ok)throw Error('Shared review download failed.');
+      const data=await downloaded.json(),verify=await graph(path,token);
+      if(!verify.ok||(await verify.json()).eTag!==metadata.eTag)throw Error('The shared review changed while opening. Try again.');
+      return {data,etag:metadata.eTag};
+    },
+    ...(!impersonatorReadOnly&&(admin||(assetOperator&&permissions.includes('asset:assets')))?{write:async(data,etag)=>{
+      const token=await getWorkbookWriteToken(),path=sharedPath(wirelessReviewFile);
+      const body=JSON.stringify(data);
+      if(new Blob([body]).size>10*1024*1024)throw Error('Review is too large. Download your checkpoint instead.');
+      const response=await fetch(path+':/content'+(etag?'':'?@microsoft.graph.conflictBehavior=fail'),{method:'PUT',signal,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',[etag?'If-Match':'If-None-Match']:etag||'*'},body});
+      if([409,412].includes(response.status))throw Error('A shared review already exists or changed. Download your checkpoint, then reopen the shared review before deciding which version to retain.');
+      if(!response.ok)throw Error('SharePoint save failed ('+response.status+'). Download your checkpoint instead.');
+      const result=await response.json();if(!result.eTag)throw Error('SharePoint returned no version. Reopen the shared review to confirm the save.');
+      return result.eTag;
+    }}:{})
+  };
   async function readWirelessSheets(file,abortSignal){
     try{const {parseOffThread}=await import('../workbook-worker.mjs?v=1');return await parseOffThread('training',file,abortSignal);}
     catch{abortSignal.throwIfAborted();const lib=await import(parserUrl);const book=lib.read(await file.arrayBuffer(),{type:'array',raw:true,cellHTML:false});abortSignal.throwIfAborted();return book.SheetNames.map(name=>[name,lib.utils.sheet_to_json(book.Sheets[name],{header:1,raw:true,blankrows:true})]);}
@@ -3174,7 +3203,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     add(container,'h2','Data Reconciliation');
     add(container,'p','Review the unresolved source conflicts individually. Your choices are drafts for approval only; this tab does not update or merge asset records.');
     if(!coreComplete||loading||preview){add(container,'p','Waiting for the complete current inventory…','delta-loading');return;}
-    mountWirelessReview(container,{state:wirelessReviewState,assets:records.filter(inActiveInventory).map(r=>({...r,status:currentLifecycleStatus(r)})),signal,readSheets:readWirelessSheets,inventoryNote:sourceNotes.some(x=>/snapshot used|unavailable|failed/i.test(x))?'Inventory source notes require attention; verify freshness before reaching conclusions.':''});
+    mountWirelessReview(container,{state:wirelessReviewState,assets:records.filter(inActiveInventory).map(r=>({...r,status:currentLifecycleStatus(r)})),signal,readSheets:readWirelessSheets,reviewStore:wirelessReviewStore,actor:account,inventoryNote:sourceNotes.some(x=>/snapshot used|unavailable|failed/i.test(x))?'Inventory source notes require attention; verify freshness before reaching conclusions.':''});
     add(container,'h3','Existing inventory source differences');
     const cases=records.filter(r=>r.conflicts?.length);
     const summary=add(container,'div','','delta-summary');
