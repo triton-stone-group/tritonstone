@@ -43,3 +43,15 @@ body > .app-header .portal-account-menu{width:min(280px,calc(100vw - 24px));max-
 }
 @media screen and (max-width:350px){#view .mdl-controls{grid-template-columns:minmax(0,1fr)}body > #portalMobileTabs button{font-size:.65rem}body > .app-header .header-title .portal-build-stamp{font-size:.65rem}}
 @media print{body > #portalMobileTabs{display:none!important}}
+/* Keep the device editor's scroll viewport stable while mobile inputs and actions are focused. */
+@media screen and (max-width:600px) and (min-height:481px){
+  #view .mdl-roster.night dialog.mdl-detail[open]{
+    width:calc(100vw - 24px);height:calc(100dvh - 24px);max-height:calc(100dvh - 24px);
+    overflow:hidden;
+  }
+  #view .mdl-roster.night dialog.mdl-detail .mdl-detail-body{
+    flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:16px;
+  }
+  #view .mdl-roster.night dialog.mdl-detail :is(input,select,textarea){font-size:16px;}
+  #view .mdl-roster.night dialog.mdl-detail .asset-actions button{min-height:44px;touch-action:manipulation;}
+}
