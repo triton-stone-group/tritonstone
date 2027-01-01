@@ -74,3 +74,18 @@ test('inventory review resumes separately and does not carry decisions onto chan
  assert.equal(restored.index,1);assert.equal(restored.decisions.has(cases[0].id),false);
  assert.equal(restored.decisions.get(cases[1].id).status,'Ask AT&T');
 });
+import {validateReportManifest,resumeMatchingWirelessDecisions} from '../devices/wireless-reconciliation.mjs';
+test('archived reports index permits safe workbook names and rejects path traversal',()=>{
+ const d={schema:'triton-wireless-report-pair-v1',stewardship:{name:'Stewardship 12.21.26.xlsx'},billing:{name:'Billing 12.21.26.xlsx'}};
+ assert.equal(validateReportManifest(d),d);assert.throws(()=>validateReportManifest({...d,billing:{name:'../other.xlsx'}}),/filename/);
+});
+test('resuming archived reports retains decisions only for identical report pair and evidence',()=>{
+ const c={id:'x',type:'Location label',ours:'IN',theirs:'INDY'};
+ const previous={reportRefs:{stewardship:'one.xlsx',billing:'two.xlsx'},result:{cases:[c]},decisions:new Map([['x',{status:'No action needed',note:'verified'}]]),filter:'accuracy'};
+ const fresh={...makeWirelessState(),reportRefs:previous.reportRefs,result:{cases:[c]}};
+ resumeMatchingWirelessDecisions(fresh,previous);assert.equal(fresh.decisions.get('x').status,'No action needed');
+ const changed={...makeWirelessState(),reportRefs:previous.reportRefs,result:{cases:[{...c,theirs:'CLT'}]}};
+ resumeMatchingWirelessDecisions(changed,previous);assert.equal(changed.decisions.has('x'),false);
+ const different={...makeWirelessState(),reportRefs:{stewardship:'new.xlsx',billing:'two.xlsx'},result:{cases:[c]}};
+ resumeMatchingWirelessDecisions(different,previous);assert.equal(different.decisions.has('x'),false);
+});
