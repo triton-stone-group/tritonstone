@@ -2123,9 +2123,9 @@ export async function mountRoster(view, signal, {
 .mdl-roster .asset-quick-chip b{font-size:12px;font-weight:700}.mdl-roster .asset-quick-chip .asset-quick-note{opacity:.85;margin-top:2px}
 .mdl-roster .asset-quick-chip.positive{color:#17643d;background:#e7f6ed;border-color:#b9dfc9}
 .mdl-roster .asset-quick-chip.attention{color:#824700;background:#fff2d8;border-color:#eaca8e}
-.night .mdl-roster .asset-quick-chip{color:#d1e3fc;background:#173358;border-color:#395b82}
-.night .mdl-roster .asset-quick-chip.positive{color:#9ce9bc;background:#173f35;border-color:#397957}
-.night .mdl-roster .asset-quick-chip.attention{color:#ffde9d;background:#493619;border-color:#906b35}
+.mdl-roster.night .asset-quick-chip{color:#d1e3fc;background:#173358;border-color:#395b82}
+.mdl-roster.night .asset-quick-chip.positive{color:#9ce9bc;background:#173f35;border-color:#397957}
+.mdl-roster.night .asset-quick-chip.attention{color:#ffde9d;background:#493619;border-color:#906b35}
 @media(max-width:560px){.mdl-roster .asset-quick-chip{flex:1 1 145px}.mdl-roster .stock-device-row{align-items:flex-start}.mdl-roster .stock-device-row>div{min-width:0;flex:1}.mdl-roster .stock-device-row>button{flex-shrink:0}}
 
 .mdl-roster .mdl-result small,.mdl-roster .mdl-result strong{display:block}
@@ -2433,7 +2433,7 @@ export async function mountRoster(view, signal, {
   .mdl-roster .stock-finder button:not(.mdl-detail-heading button):hover{background:#e9f2fc}
   .mdl-roster .stock-device-row{display:flex;align-items:center;justify-content:space-between;padding:10px 15px;gap:12px;border-bottom:1px solid #e2eaf2}
   .mdl-roster .stock-device-row:last-child{border-bottom:0}.mdl-roster .stock-device-row strong,.mdl-roster .stock-device-row small{display:block}
-  .mdl-roster .stock-device-row strong{font-size:13px;color:#244c6d}.mdl-roster .stock-device-row small{font-size:12px;color:#526c82;margin-top:2px}
+  .mdl-roster .stock-device-row strong{font-size:13px;color:#244c6d}.mdl-roster .stock-device-row small{font-size:12px;color:#526c82;margin-top:2px}.mdl-roster .stock-device-row .asset-quick-chip small{font-size:11px;color:inherit}.mdl-roster.night .mdl-result .asset-quick-chip small{color:inherit}@media(max-width:560px){.mdl-roster .stock-device-row{align-items:flex-start}}
   @media(max-width:600px){.mdl-roster .stock-finder-filters{grid-template-columns:1fr}.mdl-roster .stock-finder-summary{grid-template-columns:1fr}.mdl-roster .stock-kpi{border-right:0;border-bottom:1px solid #d5e1ec;padding:11px}.mdl-roster .stock-kpi:last-child{border-bottom:0}.mdl-roster .stock-kpi strong{font-size:25px}.mdl-roster .stock-table td,.mdl-roster .stock-table th{padding:9px}}
 
   @media(max-width:690px){
