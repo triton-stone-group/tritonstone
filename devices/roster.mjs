@@ -2115,7 +2115,7 @@ export async function mountRoster(view, signal, {
 .mdl-roster .mdl-identity .asset-reference-photo{width:clamp(40px,6vw,62px)}
 .mdl-roster .asset-model-lookup{display:inline-block;margin-block-start:6px}
 .mdl-roster .mdl-result>span{min-width:0;overflow-wrap:anywhere}
-.mdl-roster .asset-quick-evidence{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-width:0}.mdl-roster .mdl-result>.asset-quick-evidence{grid-column:1/-1;width:100%;margin-top:0}.mdl-roster .asset-quick-chip{box-sizing:border-box}
+.mdl-roster .mdl-result:has(>.asset-quick-evidence){box-sizing:border-box;min-width:0}.mdl-roster .stock-device-row>div:has(>.asset-quick-evidence){min-width:0;flex:1}.mdl-roster .asset-quick-evidence{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-width:0}.mdl-roster .mdl-result>.asset-quick-evidence{grid-column:1/-1;width:100%;margin-top:0}.mdl-roster .asset-quick-chip{box-sizing:border-box;flex-shrink:1}
 .mdl-roster .asset-quick-chip{display:flex;align-items:flex-start;gap:7px;min-width:0;max-width:100%;padding:7px 9px;border-radius:8px;background:#f0f5fb;border:1px solid #d2dfeb;color:#294969;overflow-wrap:anywhere}
 .mdl-roster .asset-quick-chip svg{width:18px;height:18px;flex:0 0 18px;margin-top:2px}
 .mdl-roster .asset-quick-chip div{min-width:0;line-height:1.3}
