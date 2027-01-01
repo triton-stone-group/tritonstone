@@ -138,11 +138,54 @@ export function compareWireless({assets,stewardship,billing}){
 
 export const reviewStates=['Needs review','Explained difference','Internal verification needed','Carrier clarification needed','Confirmed discrepancy','Resolved'];
 const neutralStatus='Needs review';
+// Exclusive review queues; severity wins over the subject area to avoid double counting.
+export const wirelessReviewCategories=[
+  {id:'priority',label:'Priority findings',description:'Review first: possible equipment identity, charges or inactivity questions. Not confirmed errors.'},
+  {id:'accuracy',label:'Record accuracy',description:'Check whether the two records describe the same equipment, person or branch. Usually a documentation question, not evidence of missing equipment.'},
+  {id:'usage',label:'Equipment retention and usage',description:'Confirm that retained devices and low-use lines still have a business purpose.'},
+  {id:'numbers',label:'Wireless number differences',description:'Verify missing numbers or numbers appearing in only one source.'},
+  {id:'reports',label:'Report clarification',description:'Confirm report layouts, coverage, dates and completeness before drawing conclusions.'}
+];
+const findingDefinitions={
+ 'Model difference':['priority','Compare the actual device model and serial; matching serials suggest a labeling issue, not necessarily a different device.'],
+ 'Serial difference':['priority','Verify the actual hardware serial and any replacement history.'],
+ 'IMEI difference':['priority','Verify the device identity and any SIM or eSIM swaps.'],
+ 'Duplicate number':['numbers','Verify which inventory records or carrier rows share the number.'],
+ 'Carrier only':['numbers','Check whether a billed number belongs to our inventory or scope.'],
+ 'Additional charges':['priority','Ask for itemization and confirm the business reason; charges may be legitimate.'],
+ 'No reported usage':['usage','Check current activity, business purpose and any remaining installment.'],
+ 'Identifier incomplete':['accuracy','Serial number missing from one or both sources; verify using serial or IMEI when needed. This does not mean equipment is missing.'],
+ 'Location label':['accuracy','Branch codes, aliases or assignments differ; confirm the correct location.'],
+ 'Assignment label':['accuracy','Employee, shared-device or stock labels differ; confirm the assignment.'],
+ 'Modem vs device label':['accuracy','Carrier may identify the internal cellular modem rather than the full device; confirm equivalent hardware.'],
+ 'Retained or lost device':['usage','Confirm intentional stock, recovery, loss or installment obligations.'],
+ 'Very low reported usage':['usage','Confirm business need and current activity; usage units may need clarification.'],
+ 'Usage unavailable':['usage','Request complete usage; missing values are not zero.'],
+ 'No number':['numbers','Confirm whether stock or disconnected equipment should have a wireless number.'],
+ 'Triton only':['numbers','Confirm live service status, account scope and report dates.'],
+ 'Report completeness':['reports','Confirm the completed reporting period; missing values are not zero.'],
+ 'Report layout':['reports','Confirm report column mapping before relying on usage units.'],
+ 'Report scope':['reports','Confirm the accounts and lines included in both reports.'],
+ 'Subscriber count':['reports','Confirm the reporting period and subscriber definition.'],
+ 'Report timing':['reports','Align the dates of the compared snapshots.']
+};
+export function findingCategory(c){return c.priority==='Priority'?'priority':findingDefinitions[c.type]?.[0]||'reports';}
+export function findingDetail(c){
+  if(c.type==='Model difference')return c.why?.includes('Serial agrees')?'Model mismatch · serial agrees':'Model mismatch · identity needs verification';
+  return c.type;
+}
+export function summarizeFindingCategories(cases,decisions=new Map()){
+  return wirelessReviewCategories.map(category=>{
+    const items=cases.filter(c=>findingCategory(c)===category.id), groups=new Map();
+    for(const c of items){const g=groups.get(c.type)||{type:c.type,count:0,reviewed:0,description:findingDefinitions[c.type]?.[1]||'Review the reported difference and verify the source records.'};g.count++;if((decisions.get(c.id)?.status||neutralStatus)!==neutralStatus)g.reviewed++;groups.set(c.type,g);}
+    return {...category,count:items.length,reviewed:[...groups.values()].reduce((n,g)=>n+g.reviewed,0),subcategories:[...groups.values()]};
+  });
+}
 const safeCsv=v=>{let s=txt(v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
 export function reviewCsv(result,decisions,meta={}){
-  const rows=[['Report period',meta.period||'','Bill cycle',meta.cycle||'','Inventory checked',meta.checked||''],['Triton linked records',result.summary.assets,'Portal numbers',result.summary.portalNumbers,'Carrier numbers',result.summary.carrierNumbers??'Not provided'],['Case','Priority','Line','Asset','Triton record','Carrier report','Observation','Suggested next step','Last billed total','Service charge','Installment balance','Disposition','Reviewer notes']];
+  const rows=[['Report period',meta.period||'','Bill cycle',meta.cycle||'','Inventory checked',meta.checked||''],['Triton linked records',result.summary.assets,'Portal numbers',result.summary.portalNumbers,'Carrier numbers',result.summary.carrierNumbers??'Not provided'],['Category','Subcategory','Case detail','Priority','Line','Asset','Triton record','Carrier report','Observation','Suggested next step','Last billed total','Service charge','Installment balance','Disposition','Reviewer notes']];
   if(result.summary.carrierNumbers!=null){const n=result.summary.carrierNumbers,lo=n+15,hi=Math.ceil(n*1.5)+25,actual=num(meta.assistedMinutes);rows.splice(2,0,['Manual estimate (minutes)',lo+'–'+hi,'Reviewer/assisted time (minutes)',actual??'Not recorded','Estimated net reclaimed (minutes)',actual==null?'Not calculated':Math.max(0,lo-actual)+'–'+Math.max(0,hi-actual)]);}
-  for(const c of result.cases){const d=decisions.get(c.id)||{};rows.push([c.type,c.priority,c.number||'',c.asset||'',c.ours,c.theirs,c.why,c.action,c.bill??'',c.service??'',c.balance??'',d.status||neutralStatus,d.note||'']);}
+  for(const c of result.cases){const d=decisions.get(c.id)||{};rows.push([wirelessReviewCategories.find(x=>x.id===findingCategory(c)).label,c.type,findingDetail(c),c.priority,c.number||'',c.asset||'',c.ours,c.theirs,c.why,c.action,c.bill??'',c.service??'',c.balance??'',d.status||neutralStatus,d.note||'']);}
   return rows.map(r=>r.map(safeCsv).join(',')).join('\r\n');
 }
 export function clarificationDraft(result,decisions,meta={}){
@@ -152,13 +195,13 @@ export function clarificationDraft(result,decisions,meta={}){
   lines.push('We appreciate your help confirming the details. Once we understand the differences, we can make any updates needed on our side. Thank you!');
   return lines.join('\n');
 }
-export function makeWirelessState(){return {assistedMinutes:'',stewardship:null,billing:null,stewardName:'',billName:'',result:null,decisions:new Map(),meta:null,busy:false,error:'',filter:'All',query:'',caseIndex:0,showAll:false};}
+export function makeWirelessState(){return {assistedMinutes:'',stewardship:null,billing:null,stewardName:'',billName:'',result:null,decisions:new Map(),meta:null,busy:false,error:'',filter:'priority',subcategory:'All',query:'',caseIndex:0,showAll:false};}
 // Called after each successfully parsed report; stewardship is the required trigger.
 export function compareLoadedReports(state,assets,checked=new Date().toISOString()){
   if(!state.stewardship)return false;
   state.meta={period:state.stewardship.latest.period,cycle:state.billing?.dates.join(', ')||'',checked};
   state.result=compareWireless({assets,stewardship:state.stewardship,billing:state.billing});
-  state.filter='All';state.query='';state.caseIndex=0;state.showAll=false;
+  state.filter='priority';state.subcategory='All';state.query='';state.caseIndex=0;state.showAll=false;
   return true;
 }
 export function reviewWindow(items,index,all=false){
@@ -173,6 +216,10 @@ const css=`
 .wireless-review label{font-weight:700;display:grid;gap:5px;min-width:0}
 .wireless-review input,.wireless-review select,.wireless-review textarea{font:inherit;box-sizing:border-box;width:100%;min-width:0;color:#172e49!important;background:white!important;border:1px solid #b5c9dd!important;border-radius:6px;padding:8px}
 .wireless-review .wr-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+ .wireless-review .wr-category{display:grid;gap:4px;text-align:left;align-content:start;background:white!important;color:#172e49!important;border:1px solid #b5c9dd!important;border-radius:9px;padding:12px;white-space:normal;cursor:pointer}
+.wireless-review .wr-category[aria-pressed=true]{outline:2px solid #1765a8;background:#e7f2ff!important}
+.wireless-review .wr-category strong{font-size:22px;color:#163f6c!important}
+.wireless-review .wr-subcategory{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px;border-bottom:1px solid #d5e1ee}
 .wireless-review .wr-case{display:grid;gap:8px;border:1px solid #cad9e7;border-radius:10px;padding:12px;background:white;overflow-wrap:anywhere}
 .wireless-review .wr-case-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .wireless-review .wr-priority{padding:4px 8px;border-radius:6px;background:#fff0d6;color:#755019!important;font-weight:700}
@@ -187,7 +234,7 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
   const section=el(parent,'section','','wireless-review');section.setAttribute('aria-label','Wireless stewardship reconciliation');el(section,'style',css);
   el(section,'h3','AT&T Stewardship Report · Delta review');
   el(section,'p','Compare our inventory with the carrier reports. Identify differences without assigning fault; confirm the facts before contacting anyone or changing records.');
-  el(section,'p','Step 1: Select the Stewardship report. The comparison starts automatically. Step 2: Select the companion Billing and Usage report for individual line, device and charge comparisons; the results update automatically. Step 3: Review the findings one at a time, choose a disposition and record your evidence. Download your review draft before leaving. Reports stay in this browser session; nothing is sent or saved to a server.','wr-note');
+  el(section,'p','Step 1: Select the Stewardship report. The comparison starts automatically. Step 2: Select the companion Billing and Usage report for individual line, device and charge comparisons; the results update automatically. Step 3: Select a category and subcategory, then review the findings one at a time, choose a disposition and record your evidence. Download your review draft before leaving. Reports stay in this browser session; nothing is sent or saved to a server.','wr-note');
   if(inventoryNote)el(section,'small',inventoryNote,'wr-note');
   const fileControls=el(section,'div','','wr-controls'), actions=el(section,'div','','wr-actions'), status=el(section,'p');status.setAttribute('role','status');
   const output=el(section,'div');output.style.display='grid';output.style.gap='12px';
@@ -228,28 +275,38 @@ export function mountWirelessReview(parent,{state,assets,signal,readSheets,inven
     if(s.modelCounts.length){const table=el(output,'table','','wr-table');table.setAttribute('aria-label','iPhone model count comparison');const header=el(table,'tr');for(const label of ['iPhone model','Triton','Carrier','Delta'])el(header,'th',label);for(const r of s.modelCounts){const tr=el(table,'tr');for(const value of [r.model,r.portal,r.carrier,r.delta>0?'+'+r.delta:r.delta])el(tr,'td',String(value));}}
     if(state.billing){const box=el(output,'div','','wr-box'),n=s.carrierNumbers,lo=n+15,hi=Math.ceil(n*1.5)+25;el(box,'strong','Automation time estimate');el(box,'p','Manual line-by-line comparison: '+lo+'–'+hi+' minutes (1–1.5 minutes per line plus 15–25 minutes for exceptions).','wr-note');const l=el(box,'label','Actual assisted review time in minutes (optional)'),t=el(l,'input');t.type='number';t.min='0';t.step='1';t.value=state.assistedMinutes;const result=el(box,'small');const update=()=>{const v=num(t.value);state.assistedMinutes=v!=null&&v>=0?t.value:'';result.textContent=state.assistedMinutes===''?'Enter your total assisted review time to estimate the net time reclaimed.':Math.max(0,lo-v)+'–'+Math.max(0,hi-v)+' estimated minutes reclaimed. Not a measured manual baseline.';};t.oninput=update;update();}
     const reviewHeading=el(output,'h3','Review the deltas');reviewHeading.tabIndex=-1;jump.onclick=()=>{reviewHeading.scrollIntoView({block:'start'});reviewHeading.focus({preventScroll:true});};
-    el(output,'p','Start with the first finding. Select a disposition, record what you verified, then select Next finding. A flagged difference is not a confirmed error.','wr-note');
-    const filterRow=el(output,'div','','wr-controls');const fl=el(filterRow,'label','Filter findings'),filter=el(fl,'select');
-    for(const name of ['All','Priority','Needs review',...new Set(state.result.cases.map(c=>c.type))])filter.append(new Option(name,name));filter.value=state.filter;
+    el(output,'p','Select a category and then a subcategory. Start with priority findings; every finding belongs to exactly one category. A flagged difference is not a confirmed error, and one device can have multiple findings.','wr-note');
+    const categoryGrid=el(output,'div','','wr-summary'),subgroup=el(output,'div','','wr-box');
+    const filterRow=el(output,'div','','wr-controls');const fl=el(filterRow,'label','Subcategory'),filter=el(fl,'select');
+    const sl=el(filterRow,'label','Disposition filter'),disposition=el(sl,'select');for(const name of ['All','Needs review',...reviewStates.filter(x=>x!==neutralStatus)])disposition.append(new Option(name,name));
+    function renderCategories(){
+      categoryGrid.replaceChildren();subgroup.replaceChildren();const groups=summarizeFindingCategories(state.result.cases,state.decisions);
+      const selected=groups.find(g=>g.id===state.filter)||groups[0];
+      for(const g of groups){const b=el(categoryGrid,'button','','wr-category');b.type='button';b.setAttribute('aria-pressed',String(g.id===selected.id));el(b,'strong',String(g.count));el(b,'b',g.label);el(b,'small',g.reviewed+' reviewed · '+(g.count-g.reviewed)+' remaining');b.onclick=()=>{state.filter=g.id;state.subcategory='All';state.caseIndex=0;renderCategories();renderCases();};}
+      el(subgroup,'h4',selected.label+' · '+selected.count+' findings');el(subgroup,'p',selected.description,'wr-note');
+      if(!selected.subcategories.length)el(subgroup,'p','No findings in this category.');
+      for(const sub of selected.subcategories){const line=el(subgroup,'div','','wr-subcategory'),copy=el(line,'div');el(copy,'b',sub.type+' · '+sub.count);el(copy,'p',sub.description,'wr-note');const b=el(line,'button','Review '+sub.type);b.type='button';b.setAttribute('aria-pressed',String(state.subcategory===sub.type));b.onclick=()=>{state.subcategory=sub.type;state.caseIndex=0;renderCategories();renderCases();};}
+      filter.replaceChildren(new Option('All subcategories','All'),...selected.subcategories.map(x=>new Option(x.type+' ('+x.count+')',x.type)));filter.value=state.subcategory;
+    }
     const ql=el(filterRow,'label','Find line, person or model'),query=el(ql,'input');query.type='search';query.value=state.query;
     const progress=el(output,'p'),nav=el(output,'div','','wr-actions'),prev=el(nav,'button','Previous finding'),next=el(nav,'button','Next finding'),toggle=el(nav,'button','Show all findings'),list=el(output,'div','','wr-case-list');
     for(const b of [prev,next,toggle])b.type='button';
     function renderCases(){list.replaceChildren();const all=state.result.cases,reviewed=all.filter(c=>(state.decisions.get(c.id)?.status||neutralStatus)!==neutralStatus).length;
-      const shown=all.filter(c=>(state.filter==='All'||state.filter==='Priority'&&c.priority==='Priority'||state.filter==='Needs review'&&(state.decisions.get(c.id)?.status||neutralStatus)===neutralStatus||state.filter===c.type)&&(!state.query||fold([c.number,c.ours,c.theirs,c.type].join(' ')).includes(fold(state.query))));
+      const shown=all.filter(c=>findingCategory(c)===state.filter&&(state.subcategory==='All'||c.type===state.subcategory)&&(disposition.value==='All'||(state.decisions.get(c.id)?.status||neutralStatus)===disposition.value)&&(!state.query||fold([c.number,c.ours,c.theirs,c.type,assets.find(a=>c.number&&phone(a.phone)===c.number)?.person].join(' ')).includes(fold(state.query))));
       const window=reviewWindow(shown,state.caseIndex,state.showAll);state.caseIndex=window.current;
       const position=()=>state.showAll?shown.length+' shown':shown.length?'Finding '+(state.caseIndex+1)+' of '+shown.length:'No findings match';
       progress.textContent=reviewed+' of '+all.length+' findings have a disposition · '+position();prev.disabled=state.showAll||state.caseIndex===0;next.disabled=state.showAll||state.caseIndex>=shown.length-1;toggle.textContent=state.showAll?'Review one at a time':'Show all findings';
-      for(const c of window.visible){const card=el(list,'article','','wr-case'),head=el(card,'div','','wr-case-title');el(head,'strong',c.type+(c.number?' · '+c.number:''));el(head,'span',c.priority,'wr-priority');
+      for(const c of window.visible){const card=el(list,'article','','wr-case'),head=el(card,'div','','wr-case-title');el(head,'strong',c.type+(c.number?' · '+c.number:''));el(head,'span',c.priority,'wr-priority');el(card,'small',wirelessReviewCategories.find(g=>g.id===findingCategory(c)).label+' / '+findingDetail(c),'wr-note');
         const linked=assets.filter(a=>c.number&&phone(a.phone)===c.number);if(linked.length===1)el(card,'p',assetLabel(linked[0]),'wr-note');
         const side=el(card,'div','','wr-side');for(const [name,value] of [['Triton inventory',c.ours],['Carrier report',c.theirs]]){const b=el(side,'div','','wr-value');el(b,'small',name);el(b,'strong',value);}
         el(card,'p',c.why);el(card,'p','Next step: '+c.action,'wr-note');
         if(c.bill!=null)el(card,'small','Last bill '+money(c.bill)+(c.service!=null?' · Service '+money(c.service):'')+(c.balance!=null?' · Installment balance '+money(c.balance):''));
         const d=state.decisions.get(c.id)||{status:neutralStatus,note:''};const label=el(card,'label','Review disposition'),sel=el(label,'select');for(const name of reviewStates)sel.append(new Option(name,name));sel.value=d.status;
         const nl=el(card,'label','Evidence / explanation / next step'), note=el(nl,'textarea');note.rows=2;note.value=d.note;note.placeholder='What did we verify? Is clarification needed?';
-        const save=()=>{if(['Confirmed discrepancy','Resolved'].includes(sel.value)&&!note.value.trim()){sel.setCustomValidity('Record your evidence or explanation before confirming or resolving.');sel.reportValidity();sel.value=state.decisions.get(c.id)?.status||neutralStatus;sel.setCustomValidity('');return;}state.decisions.set(c.id,{status:sel.value,note:note.value});updateClarification();const n=all.filter(c=>(state.decisions.get(c.id)?.status||neutralStatus)!==neutralStatus).length;progress.textContent=n+' of '+all.length+' findings have a disposition · '+position();};sel.onchange=save;note.oninput=save;
+        const save=()=>{if(['Confirmed discrepancy','Resolved'].includes(sel.value)&&!note.value.trim()){sel.setCustomValidity('Record your evidence or explanation before confirming or resolving.');sel.reportValidity();sel.value=state.decisions.get(c.id)?.status||neutralStatus;sel.setCustomValidity('');return;}state.decisions.set(c.id,{status:sel.value,note:note.value});updateClarification();renderCategories();const n=all.filter(c=>(state.decisions.get(c.id)?.status||neutralStatus)!==neutralStatus).length;progress.textContent=n+' of '+all.length+' findings have a disposition · '+position();};sel.onchange=save;note.oninput=save;
       }
     }
-    prev.onclick=()=>{state.caseIndex--;renderCases()};next.onclick=()=>{state.caseIndex++;renderCases()};toggle.onclick=()=>{state.showAll=!state.showAll;renderCases()};filter.onchange=()=>{state.filter=filter.value;state.caseIndex=0;renderCases()};query.oninput=()=>{state.query=query.value;state.caseIndex=0;renderCases()};renderCases();
+    prev.onclick=()=>{state.caseIndex--;renderCases()};next.onclick=()=>{state.caseIndex++;renderCases()};toggle.onclick=()=>{state.showAll=!state.showAll;renderCases()};filter.onchange=()=>{state.subcategory=filter.value;state.caseIndex=0;renderCategories();renderCases()};disposition.onchange=()=>{state.caseIndex=0;renderCases()};query.oninput=()=>{state.query=query.value;state.caseIndex=0;renderCases()};renderCategories();renderCases();
   }
   state.refresh=refresh;refresh();
 }

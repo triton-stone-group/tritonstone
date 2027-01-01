@@ -29,3 +29,12 @@ test('automatically compares after stewardship; enhances when billing is loaded 
 test('one finding at a time, bounds and show-all fallback',()=>{
   const items=['a','b','c'];assert.deepEqual(reviewWindow(items,0),{current:0,visible:['a']});assert.deepEqual(reviewWindow(items,1),{current:1,visible:['b']});assert.deepEqual(reviewWindow(items,10),{current:2,visible:['c']});assert.deepEqual(reviewWindow([],0),{current:0,visible:[]});assert.deepEqual(reviewWindow(items,1,true),{current:1,visible:items});
 });
+import {findingCategory,findingDetail,summarizeFindingCategories} from '../devices/wireless-reconciliation.mjs';
+test('five exclusive categories, dynamic subcategory counts and review progress',()=>{
+  const types=[['Model difference',4,'Priority'],['Additional charges',2,'Priority'],['No reported usage',1,'Priority'],['Identifier incomplete',35],['Location label',26],['Assignment label',10],['Modem vs device label',4],['Retained or lost device',10],['Very low reported usage',7],['No number',5],['Triton only',2],['Report completeness',1],['Report scope',1],['Report layout',1],['Subscriber count',1]];
+  const items=types.flatMap(([type,count,priority])=>Array.from({length:count},(_,i)=>({id:type+i,type,priority:priority||'Review'})));
+  const g=summarizeFindingCategories(items,new Map([[items[0].id,{status:'Internal verification needed'}]]));
+  assert.deepEqual(g.map(x=>x.count),[7,75,17,7,4]);assert.equal(g.reduce((n,x)=>n+x.count,0),110);assert.deepEqual(g[1].subcategories.map(x=>x.count),[35,26,10,4]);assert.equal(g[0].reviewed,1);assert.equal(findingCategory({type:'Carrier only',priority:'Priority'}),'priority');assert.equal(findingCategory({type:'Unexpected',priority:'Review'}),'reports');
+  assert.match(findingDetail({type:'Model difference',why:'Serial agrees; model labels differ.'}),/serial agrees/);
+  assert.match(findingDetail({type:'Model difference',why:'Model labels differ'}),/identity needs verification/);
+});
