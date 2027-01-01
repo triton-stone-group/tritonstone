@@ -64,3 +64,13 @@ test('four decisions, legacy status migration, and remembered exact location pai
  assert.equal(decisions.get('b').status,'Ask AT&T');assert.equal(decisions.has('c'),false);assert.equal(decisions.has('d'),false);
  assert.equal(reviewQuestion(cases[0]),'Are these the same location?');
 });
+import {makeInventoryReviewState,inventoryCheckpoint,restoreInventoryCheckpoint} from '../devices/wireless-reconciliation.mjs';
+test('inventory review resumes separately and does not carry decisions onto changed records',()=>{
+ const cases=[{id:'asset-a|old-values'},{id:'asset-b|values'}],s=makeInventoryReviewState();
+ s.index=1;s.decisions.set(cases[0].id,{status:'No action needed',note:'Checked'});
+ s.decisions.set(cases[1].id,{status:'Ask AT&T',note:'Clarify'});
+ const saved=inventoryCheckpoint(s,cases,'reviewer');
+ const restored=makeInventoryReviewState();restoreInventoryCheckpoint(restored,JSON.parse(JSON.stringify(saved)),[{id:'asset-a|new-values'},cases[1]]);
+ assert.equal(restored.index,1);assert.equal(restored.decisions.has(cases[0].id),false);
+ assert.equal(restored.decisions.get(cases[1].id).status,'Ask AT&T');
+});

@@ -5,7 +5,7 @@ import {equipmentCapabilities} from '../admin/permissions.mjs?v=equipment-unifie
 import {isUnassignedStock,availableInventory} from './stock-classification.mjs?v=stock261231b';
 import {mountStockReturn,canReturnToStock,verifyStockReturnRows} from './return-to-stock.mjs?v=stock261229a';
 import {mountBranchMap} from './branch-map.mjs?v=card-jump261229';
-import {makeWirelessState,mountWirelessReview} from './wireless-reconciliation.mjs?v=wirelessdelta5';
+import {makeWirelessState,mountWirelessReview,makeInventoryReviewState,mountInventoryQuality} from './wireless-reconciliation.mjs?v=wirelessdelta6';
 import {financials,portfolioMetrics} from './financials.mjs?v=universal261231a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
@@ -3157,12 +3157,12 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     dialog.append(heading,controls,body);dialog.setAttribute('aria-label','Available inventory');
     ui.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
   }
-  const deltaChoices=new Map();
+  const inventoryQualityState=makeInventoryReviewState();
+  let qualityStep='inventory';
   const wirelessReviewState=makeWirelessState();
   // Shared checkpoint is a review draft only; use the existing Device Inventory folder
   // and delegated permissions, never modify asset data or grant additional access.
-  const wirelessReviewFile='wireless-delta-review-current.json';
-  const wirelessReviewStore={
+  const qualityReviewStore=wirelessReviewFile=>({
     read:async()=>{
       if(!canReviewDelta||impersonatorReadOnly)throw Error('Shared review access is unavailable in this view.');
       const token=await getToken(false),path=sharedPath(wirelessReviewFile);
@@ -3187,77 +3187,37 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const result=await response.json();if(!result.eTag)throw Error('SharePoint returned no version. Reopen the shared review to confirm the save.');
       return result.eTag;
     }}:{})
-  };
+  });
+  const wirelessReviewStore=qualityReviewStore('wireless-delta-review-current.json');
+  const inventoryReviewStore=qualityReviewStore('inventory-quality-review-current.json');
   async function readWirelessSheets(file,abortSignal){
     try{const {parseOffThread}=await import('../workbook-worker.mjs?v=1');return await parseOffThread('training',file,abortSignal);}
     catch{abortSignal.throwIfAborted();const lib=await import(parserUrl);const book=lib.read(await file.arrayBuffer(),{type:'array',raw:true,cellHTML:false});abortSignal.throwIfAborted();return book.SheetNames.map(name=>[name,lib.utils.sheet_to_json(book.Sheets[name],{header:1,raw:true,blankrows:true})]);}
   }
   function renderDelta(root){
     const add=(p,t,v='',c='')=>{const el=node(t,v,c);p.append(el);return el};
-    const text=v=>String(v??'').trim();
-    const canon=v=>text(v).toLowerCase().replace(/[^a-z0-9]/g,'');
-    const display=v=>text(v)||'Not recorded / unassigned';
+    const text=v=>String(v??'').trim(),canon=v=>text(v).toLowerCase().replace(/[^a-z0-9]/g,''),display=v=>text(v)||'Not recorded / unassigned';
     const fields={person:'Assigned to',location:'Location',tag:'Asset tag',serial:'Serial / service tag',imei:'IMEI',eid:'EID',model:'Model'};
-    const label=s=>s.sheet+' · row '+s.row;
-    const container=add(root,'section','','delta-panel');
-    add(container,'h2','Data Reconciliation');
-    add(container,'p','Review the unresolved source conflicts individually. Your choices are drafts for approval only; this tab does not update or merge asset records.');
+    const container=add(root,'section','','delta-panel');add(container,'h2','Quality Review');
+    add(container,'p','One asset or finding at a time. Choose an answer, save, and move to the next. Neither review automatically changes inventory.'); 
     if(!coreComplete||loading||preview){add(container,'p','Waiting for the complete current inventory…','delta-loading');return;}
-    mountWirelessReview(container,{state:wirelessReviewState,assets:records.filter(inActiveInventory).map(r=>({...r,status:currentLifecycleStatus(r)})),signal,readSheets:readWirelessSheets,reviewStore:wirelessReviewStore,actor:account,inventoryNote:sourceNotes.some(x=>/snapshot used|unavailable|failed/i.test(x))?'Inventory source notes require attention; verify freshness before reaching conclusions.':''});
-    add(container,'h3','Existing inventory source differences');
-    const cases=records.filter(r=>r.conflicts?.length);
-    const summary=add(container,'div','','delta-summary');
-    const count=add(summary,'strong',cases.length+' assets requiring review');
-    const progress=add(summary,'span','');
-    const copy=add(summary,'button','Copy review decisions');copy.type='button';
-    const feedback=add(container,'p','','delta-feedback');feedback.setAttribute('role','status');
-    const caseKeys=new Set();
-    const update=()=>{let picked=0;for(const k of caseKeys)if(deltaChoices.get(k)?.value)picked++;progress.textContent=picked+' of '+caseKeys.size+' review items have draft decisions';copy.disabled=!picked;};
-    copy.onclick=async()=>{const lines=['Triton Asset Management — Delta draft decisions (not applied)'];for(const k of caseKeys){const d=deltaChoices.get(k);if(d?.value)lines.push(d.asset+' | '+d.field+' | '+d.value);}try{await navigator.clipboard.writeText(lines.join('\n'));feedback.textContent='Draft decisions copied. Provide them for approval before applying any changes.';}catch{feedback.textContent='Clipboard is unavailable. Your draft choices remain visible below.';}};
-    if(!cases.length){add(container,'p','No unresolved source conflicts found.');update();return;}
-    for(const [i,r] of cases.entries()){
-      const card=add(container,'article','','delta-case');
-      const head=add(card,'div','','delta-case-head');
-      const asset=(valid(r.tag)?'Asset '+r.tag:(r.imei?'IMEI '+r.imei:(r.serial?'Serial '+r.serial:r.title||'Asset record')));
-      add(head,'h3',asset+' · '+display(r.model));
-      const open=add(head,'button','Open asset');open.type='button';open.onclick=()=>showDetails(r,'Equipment');
-      add(card,'p',display(r.person)+' · '+display(r.location),'delta-current');
-      for(const msg of r.conflicts)add(card,'p',msg,'delta-flag');
-      const collision=r.conflicts.some(x=>/identifier|ambiguous/i.test(x));
-      const own=r.sources.map(s=>({source:s,n:normalize(s)}));
+    const cases=records.filter(r=>r.conflicts?.length).map(r=>{
+      const asset=valid(r.tag)?'Asset '+r.tag:r.imei?'IMEI '+r.imei:r.serial?'Serial '+r.serial:r.title||'Asset record';
+      const collision=r.conflicts.some(x=>/identifier|ambiguous/i.test(x)), own=r.sources.map(s=>({source:s,n:normalize(s)}));
       const related=collision?records.filter(x=>x!==r&&['tag','serial','imei'].some(k=>valid(r[k])&&valid(x[k])&&canon(r[k])===canon(x[k]))):[];
       const rows=[...own,...related.flatMap(x=>x.sources.map(s=>({source:s,n:normalize(s)})))];
       const distinct=k=>[...new Set(rows.map(x=>text(x.n[k])).filter(valid).map(canon))].length>1;
       const keys=Object.keys(fields).filter(k=>r.conflicts.some(c=>c.startsWith(k+' differs'))||(collision&&['tag','serial','imei','person','location','model'].includes(k)&&distinct(k)));
-      const table=add(card,'div','','delta-grid');
-      for(const title of ['Field','Portal today','Spreadsheet values','What should it be?'])add(table,'div',title,'delta-colhead');
-      const choice=(parent,k,candidates,customOnly=false)=>{
-        const id=rowId(r)+'|'+k;caseKeys.add(id);
-        const current=deltaChoices.get(id)||{};const select=add(parent,'select');select.setAttribute('aria-label','Decision for '+asset+' '+(fields[k]||'identifier conflict'));
-        const opt=(v,t)=>{const o=add(select,'option',t);o.value=v;};
-        opt('','Review later');
-        if(!customOnly){opt('portal','Keep portal value');candidates.forEach((v,j)=>opt('source:'+j,'Use '+display(v.value)+' ('+v.source+')'));}
-        opt('custom',customOnly?'Specify how to resolve':'Enter another value');
-        const input=add(parent,'textarea');input.rows=2;input.placeholder=customOnly?'Identify which record to retain, correct, or investigate':'Enter the correct value';input.setAttribute('aria-label','Custom decision for '+asset+' '+(fields[k]||'identifier conflict'));
-        select.value=current.option||'';input.value=current.custom||'';input.hidden=select.value!=='custom';
-        const save=()=>{const option=select.value;input.hidden=option!=='custom';const custom=input.value.trim();const value=option==='portal'?'Keep portal: '+display(r[k]):option==='custom'?custom:option.startsWith('source:')?'Use '+display(candidates[Number(option.split(':')[1])]?.value)+' ('+candidates[Number(option.split(':')[1])]?.source+')':'';deltaChoices.set(id,{option,custom,value,asset,field:fields[k]||'Identifier conflict'});update();};
-        select.onchange=save;input.oninput=save;
-      };
-      for(const k of keys){
-        const candidates=rows.map(x=>({source:label(x.source),value:text(x.n[k])}));
-        add(table,'div',fields[k],'delta-cell delta-field');add(table,'div',display(r[k]),'delta-cell delta-portal');
-        const source=add(table,'div','','delta-cell delta-source');
-        for(const v of candidates){const line=add(source,'div','','delta-source-row');add(line,'strong',display(v.value));add(line,'small',v.source);}
-        const resolution=add(table,'div','','delta-cell delta-decision');choice(resolution,k,candidates);
-      }
-      if(collision||!keys.length){
-        add(table,'div','Record identity','delta-cell delta-field');add(table,'div',asset,'delta-cell delta-portal');
-        const source=add(table,'div','','delta-cell delta-source');
-        for(const x of rows){const line=add(source,'div','','delta-source-row');add(line,'strong',[x.n.tag&&'Tag '+x.n.tag,x.n.serial&&'Serial '+x.n.serial,x.n.imei&&'IMEI '+x.n.imei,x.n.person,x.n.model].filter(Boolean).join(' · ')||'No identifier');add(line,'small',label(x.source));}
-        choice(add(table,'div','','delta-cell delta-decision'),'identity',[],true);
-      }
-    }
-    update();
+      const fieldsToReview=keys.map(k=>({label:fields[k],current:display(r[k]),sources:rows.map(x=>({source:x.source.sheet+' · row '+x.source.row,value:display(x.n[k])}))}));
+      if(collision||!keys.length)fieldsToReview.push({label:'Record identity',current:asset,sources:rows.map(x=>({source:x.source.sheet+' · row '+x.source.row,value:[x.n.tag&&'Tag '+x.n.tag,x.n.serial&&'Serial '+x.n.serial,x.n.imei&&'IMEI '+x.n.imei,x.n.person,x.n.model].filter(Boolean).join(' · ')||'No identifier'}))});
+      return {id:JSON.stringify([rowId(r),fieldsToReview,r.conflicts]),title:asset+' · '+display(r.model),subtitle:display(r.person)+' · '+display(r.location),fields:fieldsToReview,conflicts:r.conflicts};
+    });
+    const steps=add(container,'div','','asset-dashboard-actions'),first=add(steps,'button','1. Inventory source review · '+cases.length+' assets','asset-dashboard-action'),second=add(steps,'button','2. AT&T stewardship review · five categories','asset-dashboard-action');
+    first.type=second.type='button';
+    const inv=add(container,'div'),wire=add(container,'div');let mountedWireless=false;
+    function select(step){qualityStep=step;inv.hidden=step!=='inventory';wire.hidden=step!=='wireless';first.setAttribute('aria-pressed',String(step==='inventory'));second.setAttribute('aria-pressed',String(step==='wireless'));if(step==='wireless'&&!mountedWireless){mountedWireless=true;mountWirelessReview(wire,{state:wirelessReviewState,assets:records.filter(inActiveInventory).map(r=>({...r,status:currentLifecycleStatus(r)})),signal,readSheets:readWirelessSheets,reviewStore:wirelessReviewStore,actor:account,inventoryNote:sourceNotes.some(x=>/snapshot used|unavailable|failed/i.test(x))?'Inventory source notes require attention; verify freshness before reaching conclusions.':''});}}
+    first.onclick=()=>select('inventory');second.onclick=()=>{if(!inventoryQualityState.dirty||confirm('Inventory review has unsaved decisions. Continue anyway?'))select('wireless');};
+    mountInventoryQuality(inv,{state:inventoryQualityState,cases,store:inventoryReviewStore,actor:account,onContinue:()=>select('wireless')});select(qualityStep);
   }
   function getReviewCount(){return records.filter(r=>r.conflicts?.length).length;}
   function dashboard(){
@@ -3582,7 +3542,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         b.disabled=!complete;
         add(b,'span',label);add(b,'strong',complete?String(count):'—');add(b,'small',complete?description:'Waiting for verified inventory');
       };
-      if(canReviewDelta&&allowedSection(routes.indexOf('delta')))action('Reconciliation needed',complete?getReviewCount():0,'Review source conflicts',()=>go(routes.indexOf('delta')));
+      if(canReviewDelta&&allowedSection(routes.indexOf('delta')))action('Quality Review',complete?getReviewCount()+(wirelessReviewState.result?.cases.length||0):0,wirelessReviewState.result?'Review inventory and stewardship findings':'Inventory review · open to review stewardship reports',()=>go(routes.indexOf('delta')));
       if(allowedSection(3)){
         const warrantyLoaded=complete&&!!hardwareRead&&!hardwarePending&&!!dellData&&!dellData.stale;
         const b=button(actionRow,'',()=>{lifeMode='Warranty expirations';go(3);},'asset-dashboard-action');
