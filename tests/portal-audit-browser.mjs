@@ -1,5 +1,10 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const rosterSource=readFileSync(new URL('../devices/roster.mjs',import.meta.url),'utf8');
+const quickEvidence=rosterSource.slice(rosterSource.indexOf('  function attachQuickEvidence('),rosterSource.indexOf('  async function showDetails('));
+const quickStyles=rosterSource.slice(rosterSource.indexOf('.mdl-roster .asset-quick-evidence{'),rosterSource.indexOf('.mdl-roster .mdl-result small,.mdl-roster .mdl-result strong{'));
+const baseStyles=readFileSync(new URL('../devices/roster.css',import.meta.url),'utf8');
 const browser=await chromium.launch({headless:true});
 try {
  for(const [label,viewport] of [['desktop',{width:1440,height:900}],['mobile',{width:390,height:844}]]){
@@ -54,6 +59,21 @@ try {
  await page.getByText('Test saved',{exact:true}).waitFor();
  assert.equal(businessWrites,1);assert.deepEqual(journal.map(e=>e.phase),['started','succeeded']);assert.ok(!JSON.stringify(journal).includes('PRIVATE_TEST_VALUE'));assert.equal(journal[0].reason,'Fictional test reason');
  deny=true;await page.getByRole('button',{name:'Save test record'}).click();await page.getByText('Test blocked',{exact:true}).waitFor();assert.equal(businessWrites,1);
+ assert.deepEqual(errors,[]);
+ await page.setContent('<meta name="viewport" content="width=device-width,initial-scale=1"><style>'+baseStyles+'\n'+quickStyles+'</style><section class="mdl-roster night"><div class="mdl-result"><span>iPhone 16 Pro Max</span><span>Portsmouth</span><span>TEST123</span><span class="mdl-device-actions"><button>Details</button></span></div><div class="stock-device-row" style="display:flex;gap:12px"><div class="stock-info"><strong>iPhone 16 Pro Max</strong></div><button>Details</button></div></section>');
+ await page.evaluate(source=>{
+  const node=(tag,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e};
+  let admin=true,demo=false,ready=true,preview=false,loadGeneration=1,signal={aborted:false};
+  const fold=v=>v.toLowerCase(),workspaceMobile=r=>/iphone/i.test(r.model),appleAsset=workspaceMobile,displayPhone=v=>v||'',workspaceSerial=v=>v?.trim().toUpperCase()||'',normalize=r=>r;
+  const record={model:'iPhone 16 Pro Max',serial:'TEST123',imei:'123456789012345',phone:'(555) 555-0100',sources:[{sheet:'AT&T List',serial:'TEST123',imei:'123456789012345',values:new Map([['line status','Active']])}]};
+  const records=[record],result=(match)=>({data:{devices:{TEST123:match}},time:Date.now(),stale:false});
+  const readWorkspaceEvidence=()=>Promise.resolve(result({serialNumber:'TEST123',imei:record.imei,enrollmentStatus:'Enrolled'})),readAppleEvidence=()=>Promise.resolve(result({serialNumber:'TEST123',imeis:[record.imei],status:'Assigned'}));
+  eval(source+'\nattachQuickEvidence(document.querySelector(".mdl-result"),record);attachQuickEvidence(document.querySelector(".stock-info"),record);');
+ },quickEvidence);
+ await page.waitForFunction(()=>document.querySelectorAll('.asset-quick-chip.positive').length===6);
+ assert.equal(await page.locator('.asset-quick-chip').count(),6);
+ assert.equal(await page.locator('.asset-quick-chip').first().evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(23, 63, 53)');
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2||[...document.querySelectorAll('.asset-quick-chip')].some(e=>e.scrollWidth>e.clientWidth+2||e.getBoundingClientRect().right>e.parentElement.getBoundingClientRect().right+2)),false,label+' quick evidence overflow');
  assert.deepEqual(errors,[]);console.log(label+' QA passed');await page.close();
  }
 } finally {await browser.close();}
