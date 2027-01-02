@@ -13,7 +13,7 @@ test('Equipment browsing and assignment edits remain independently authorized',(
 test('legacy asset explorer route uses Equipment list and remains hidden from navigation',()=>{
  const source=readFileSync(new URL('../devices/roster.mjs',import.meta.url),'utf8');
  assert.match(source,/\{label:'Equipment Management',key:'equipment',routes:\[1\],target:4,/);
- assert.match(source,/routes:g\.routes\.filter\(i=>i>=0&&allowedSection\(i\)&&\(i!==5\|\|admin\)\)/);
+ assert.match(source,/routes:g\.routes\.filter\(i=>i>=0&&baseAllowedSection\(i\)&&\(i!==5\|\|admin\)\)/);
  assert.match(source,/route==='assets'\|\|\(route==='equipment'&&state\?\.equipmentView==='list'\)\?4/);
  assert.match(source,/equipmentView:section==='Equipment'\?\(mode==='assets'\?'list':'models'\)/);
  assert.match(source,/const selected=i===4\?1:i/);
@@ -31,9 +31,9 @@ test('grouped navigation retains route permissions and opens the active equipmen
 
 test('dashboard shows five permission-filtered groups below the existing summary widgets',()=>{
  const source=readFileSync(new URL('../devices/roster.mjs',import.meta.url),'utf8');
- const declaration=source.slice(source.indexOf('  const primaryGroups=['),source.indexOf('  let reconciliationCount=null;'));
+ const declaration=source.slice(source.indexOf('  const primaryGroups=['),source.indexOf('  for(const group of primaryGroups.filter'));
  const routes=['dashboard','equipment','locations','lifecycle','assets','sources','financials','automation','audit','delta','utilization','employee-reports'];
- const groups=(allowed,admin)=>new Function('routes','allowedSection','admin',declaration+'return primaryGroups;')(routes,i=>allowed.includes(i),admin);
+ const groups=(allowed,admin)=>new Function('routes','baseAllowedSection','admin',declaration+'return primaryGroups;')(routes,i=>allowed.includes(i),admin);
  assert.deepEqual(groups(routes.map((_,i)=>i),true).map(g=>g.key),['equipment','locations','delta','reports','admin']);
  assert.deepEqual(groups([0,1,4,9],false).map(g=>g.key),['equipment','delta']);
  assert.deepEqual(groups([0,3,6,10],true).find(g=>g.key==='reports').routes,[3,6,10]);
@@ -41,8 +41,8 @@ test('dashboard shows five permission-filtered groups below the existing summary
  assert.match(source,/nav\.hidden=i===0/);
  assert.match(source,/availableButton\.hidden=scoped\|\|section!=='Equipment'/);
  assert.ok(source.indexOf("const row=add(root,'div','','command tech-command fleet-dashboard-grid')")<source.indexOf("const grid=add(root,'section','','asset-management-widgets')"));
- assert.match(source,/Warranty review in Equipment/);
- assert.match(source,/related\.push\(recentActivityButton\)/);
+ assert.doesNotMatch(source,/asset-widget-links|Switch workspace|workspaceChoice/);
+ assert.match(source,/showRecentTimeline\('all'\)/);
  assert.match(source,/asset-management-widgets\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
 });
 
@@ -58,24 +58,25 @@ test('management cards use five distinct generated WebP photos and describe perm
  assert.equal(hashes.size,keys.length);
  assert.match(source,/picture\.src=new URL\('\.\/workspace-photos\/'\+group\.key\+'\.webp',import\.meta\.url\)\.href/);
  assert.match(source,/asset-management-widgets\{[^}]+grid-auto-rows:1fr/);
- for(const route of ['equipment','assets','locations','lifecycle','financials','utilization','delta','employee-reports','automation','audit','sources'])assert.match(source,new RegExp("^    '?"+route+"'?:\\[", 'm'));
- assert.match(source,/guide\.hidden=!details/);
- assert.match(source,/workspaceChoice\.hidden=primaryGroups\.length<2/);
+ for(const route of ['lifecycle','financials','utilization','employee-reports','automation','audit','sources'])assert.match(source,new RegExp("^    '?"+route+"'?:\\[", 'm'));
+ assert.doesNotMatch(source,/workspaceChoice|asset-workspace-guide|lifecycle-demo|sampleFleet/);
+ assert.match(source,/group\.landing=routes\.length/);
+ assert.match(source,/hub\.routes\.some\(baseAllowedSection\)/);
 });
 
 test('dashboard has one navigation control per authorized destination and informational counters',()=>{
  const source=readFileSync(new URL('../devices/roster.mjs',import.meta.url),'utf8');
  assert.match(source,/const hero=add\(row,'article','','core'\)/);
  assert.match(source,/main\.dataset\.assetDestination=routes\[target\]/);
- assert.match(source,/for\(const i of group\.routes\)if\(i!==target\)shortcut\(i\)/);
- assert.match(source,/metric\(reconciliationCount===null/);
+ assert.match(source,/group\.landing\?\?group\.target\?\?group\.routes\[0\]/);
+ assert.match(source,/task\.dataset\.assetDestination=routes\[i\]/);
  assert.match(source,/slice\.addEventListener\('click',display\)/);
 });
 
 test('employee reports navigation uses the existing administrator-only employee summary workflow',()=>{
  const source=readFileSync(new URL('../devices/roster.mjs',import.meta.url),'utf8');
  assert.match(source,/if\(admin&&!impersonatorReadOnly\)\{sections\.push\('Utilization Review','Employee Equipment Reports'\)/);
- assert.match(source,/What can I do here\?/);
+ assert.match(source,/Find an employee and prepare their equipment report/);
  assert.match(source,/function renderEmployeeReports[\s\S]*?openAssignedDevices\(record,devices\)/);
  assert.match(source,/if\(admin&&!impersonatorReadOnly&&!demo&&ready&&!loading&&!preview&&coreComplete&&active\.length\)/);
 });
