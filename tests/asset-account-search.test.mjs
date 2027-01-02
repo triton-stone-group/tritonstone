@@ -10,8 +10,8 @@ const rows=mergeAssets([
  fixture('MDL',{'name':'Current Driver','serial/ service tag':'IDEXAMPLE123','model':'iPhone Test','location':'IN'}),
  fixture('AT&T List',{'employee name':'Current Driver','serial number':'IDEXAMPLE123','vmw username':'indriver1','device model':'iPhone Test','cell number':'(555) 010-0012','imei':'123456789012345','location':'IN','prior user':'Retired Driver'}),
  fixture('AT&T List',{'employee name':'Open device staying at branch','serial number':'VAEXAMPLE123','vmw username':'vardcdriver','device model':'iPhone Test','location':'VARDC'}),
- fixture('MDL',{'name':'OSR Test - Activation Pending','serial/ service tag':'OSREXAMPLE123','model':'Test Chromebook','location':'CORP'}),
- fixture('MDL',{'name':'OSR Test - Activation Pending','serial/ service tag':'OSREXAMPLE456','model':'Test iPad','location':'CORP'}),
+ fixture('Device Inventory',{'status':'OSR Test - Activation Pending','serial/ service tag':'OSREXAMPLE123','model':'Test Chromebook','location':'CORP'}),
+ fixture('Device Inventory',{'status':'OSR Test - Activation Pending','serial/ service tag':'OSREXAMPLE456','model':'Test iPad','location':'CORP'}),
  fixture('AT&T List',{'employee name':'Another Driver','serial number':'OTHER123','vmw username':'radriver1','device model':'iPhone Test','location':'RA'})
 ]);
 const serials=(matcher)=>rows.filter(matcher).map(r=>r.serial).sort();
@@ -32,6 +32,7 @@ test('partial employee names, current device accounts, friendly aliases and iden
  assert.equal(rows[1].person,'Current Driver');
  assert.equal(rows[2].person,'Open device staying at branch');
  assert.ok(assetAccountAliases(rows[1]).includes('Indy Driver'));
+ for(const row of rows.filter(r=>r.serial.startsWith('OSREXAMPLE')))assert.equal(row.person,'');
  assert.equal(filterAssets(rows,{query:'OSR Tester',location:'CORP'}).length,2);
 });
 

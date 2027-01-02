@@ -184,6 +184,12 @@ export function assetAccountAliases(row){
   };
   for(const source of row.sources||[]){
     for(const key of accountColumns)add(source.values?.get(key));
+    // The OSR pilot's two devices are explicitly labeled in the current Device
+    // Inventory Status column (not as an assigned employee or a username).
+    // Accept only that controlled label, never arbitrary notes or old users.
+    if(fold(source.sheet)==='device inventory' &&
+       searchCompact(source.values?.get('status'))==='osrtestactivationpending')
+      add('OSR Test - Activation Pending');
     const sourceName=pick(source,'name','employee name','assigned to');
     if(sourceName&&searchCompact(sourceName)===searchCompact(row.person))add(pick(source,'work email','work contact: work email','email'));
   }
