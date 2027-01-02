@@ -25,7 +25,7 @@ const server=http.createServer((req,res)=>{
  if(u.pathname==='/workbook-worker.mjs'){res.setHeader('Content-Type','text/javascript');res.end('export async function parseOffThread(type,bytes){const list=JSON.parse(new TextDecoder().decode(bytes));for(const tab of list)for(const row of tab.records||[])row.values=new Map(row.fields.map(f=>[f.key,f.value]));return list;}');return;}
  let p=path.join(root,u.pathname);
  if(!p.startsWith(root)||!fs.existsSync(p)||fs.statSync(p).isDirectory()){res.writeHead(404);res.end();return;}
- res.setHeader('Content-Type',p.endsWith('.mjs')?'text/javascript':p.endsWith('.css')?'text/css':'application/octet-stream');res.end(fs.readFileSync(p))
+ res.setHeader('Content-Type',p.endsWith('.mjs')?'text/javascript':p.endsWith('.css')?'text/css':p.endsWith('.svg')?'image/svg+xml':'application/octet-stream');res.end(fs.readFileSync(p))
 });
 (async()=>{
 await new Promise(resolve=>server.listen(0,host,resolve));const base='http://'+host+':'+server.address().port;
@@ -98,6 +98,11 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  await chip.getByText('Enrolled',{exact:true}).waitFor();
  assert.match(await chip.getAttribute('href'),/managedDeviceId\/00000000-0000-4000-8000-000000000001$/);
  assert.match(await page.locator('.equipment-service-filters + .intune-sync-health').textContent(),/Daily snapshot current/);
+ const brands=await card.locator('.asset-integration-brand').evaluateAll(async imgs=>{await Promise.all(imgs.map(img=>img.decode()));return imgs.map(img=>({kind:img.closest('[data-integration]').dataset.integration,src:img.src,w:img.getBoundingClientRect().width,h:img.getBoundingClientRect().height,naturalWidth:img.naturalWidth,alt:img.alt}));});
+ assert.deepEqual(brands.map(b=>b.kind).sort(),['apple','cell','intune','mdm']);
+ assert.ok(brands.every(b=>b.src===base+'/assets/integration-brands/'+b.kind+'.svg'&&b.w>=28&&b.h>=28&&b.naturalWidth>0&&b.alt===''),JSON.stringify(brands));
+ assert.equal(await card.locator('[data-integration="cell"] .asset-cell-indicator').count(),1);
+ assert.equal(await card.locator('[data-integration="cell"] .asset-cell-bar').count(),4);
  const layout=await card.evaluate(e=>({row:e.clientWidth,scroll:e.scrollWidth,chips:[...e.querySelectorAll('.asset-quick-chip')].map(x=>[x.clientWidth,x.scrollWidth]),body:document.documentElement.clientWidth,bodyScroll:document.documentElement.scrollWidth}));
  assert.ok(layout.scroll<=layout.row+2&&layout.chips.every(([w,s])=>s<=w+2)&&layout.bodyScroll<=layout.body+2,JSON.stringify(layout));
  assert.deepEqual(errors,[]);

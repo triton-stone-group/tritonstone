@@ -1,11 +1,20 @@
 name: Intune responsive regression
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'devices/roster.mjs'
+      - 'devices/intune-inventory.mjs'
+      - 'assets/integration-brands/**'
+      - 'tests/intune-responsive.cjs'
+      - '.github/workflows/intune-responsive.yml'
   push:
     branches: [main]
     paths:
       - 'devices/roster.mjs'
       - 'devices/intune-inventory.mjs'
+      - 'assets/integration-brands/**'
       - 'tests/intune-responsive.cjs'
       - '.github/workflows/intune-responsive.yml'
 permissions:
