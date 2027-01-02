@@ -1,4 +1,5 @@
 import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=entra-history261231h';
+import {reconcileFleet} from './fleet-reconciliation.mjs?v=270102';
 const fetch=makeAuditedFetch("Asset Management");
 import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,currentLifecycleStatus,lifecycleStatuses} from './asset-audit.mjs?v=stock261231b';
 import {equipmentCapabilities} from '../admin/permissions.mjs?v=equipment-unified261231j';
@@ -3145,6 +3146,22 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const sync=node('a','Intune sync runs ↗');sync.href='https://github.com/triton-stone-group/triton-automation/actions/workflows/intune-sync.yml';sync.target='_blank';sync.rel='noopener noreferrer';actions.append(sync);
       const live=node('button','Check live Intune as admin');live.type='button';live.onclick=()=>{live.disabled=true;void readIntuneEvidence(true).then(value=>{if(generation!==loadGeneration||signal.aborted)return;syncQuickSnapshotGeneration();quickSnapshotResults.intune=value;render(value,workspace,apple);});};actions.append(live);content.append(actions);
       const active=records.filter(inActiveInventory),local=intunePortalIndex();
+      const current=!!result&&!result.errorCode&&Number.isFinite(result.time)&&!result.stale&&Date.now()-result.time<=36*3600000&&[workspace,apple].every(r=>r&&Number.isFinite(r.time)&&!r.stale&&Date.now()-r.time<=36*3600000);
+      content.append(node('h3','Combined asset reconciliation'));
+      if(!current){content.append(node('p','Awaiting current evidence from all three integrations. Combined coverage cannot be verified yet.'));}
+      else {
+        const audit=reconcileFleet(records,{isActive:inActiveInventory,lookups:r=>{
+          const unique=(local.serials.get(workspaceSerial(r.serial))||[]).length===1;
+          return [intuneQuickLook(r,result,local),snapshotQuickLook('mdm',r,workspace,unique,true),snapshotQuickLook('apple',r,apple,unique,appleAsset(r))];
+        }});
+        content.append(node('p',audit.active+' active assets reconciled once each · '+audit.retired+' retired / disposed excluded. Matches establish identity, not necessarily enrollment. Carrier evidence is not included.'));
+        const combined=node('div','','intune-review-grid');
+        for(const [key,label,note] of [['matched','External identity confirmed','At least one unambiguous registry or management match'],['review','Unconfirmed · needs review','No verified match; identifier or enrollment evidence requires review'],['unmatched','No external match','No exact match in the three accessible inventories; confirm applicability']]){
+          const items=audit.groups[key],b=node('button','','intune-review-tile');b.type='button';b.disabled=!items.length;b.append(node('strong',String(items.length)),node('span',label),node('small',note));b.onclick=()=>go(4,true,{title:label,items:new Set(items.map(rowId))});combined.append(b);
+        }
+        const review=audit.sourceReview,b=node('button','','intune-review-tile');b.type='button';b.disabled=!review.length;b.append(node('strong',String(review.length)),node('span','All source review flags'),node('small','Includes assets already matched in another source; not an additional asset count'));b.onclick=()=>go(4,true,{title:'All source review flags',items:new Set(review.map(rowId))});combined.append(b);
+        content.append(combined);
+      }
       const groups=intuneReviewGroups(active,result,local,r=>snapshotQuickLook('mdm',r,workspace,(local.serials.get(workspaceSerial(r.serial))||[]).length===1,true).filter==='positive');
       if(!groups){content.append(node('p','A current successful Intune read is required before comparing enrollment.'));return;}
       content.append(node('h3','Active equipment enrollment review'),node('p',active.length+' active assets · '+result.count+' devices in accessible Intune inventory. No exact match does not prove a device should be enrolled.'));
@@ -3172,7 +3189,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     box.append(title,notice);
     if(loading||preview||!driveRoot||!primaryAt){notice.textContent='Refresh inventory to load the current Dell list.';return}
     const path=sharedPath('Dell Sync')+'/';
-    const tags=[...new Set(records.filter(dellTag).map(r=>r.serial.toUpperCase()))].sort();
+    const tags=[...new Set(records.filter(r=>inActiveInventory(r)&&dellTag(r)).map(r=>r.serial.toUpperCase()))].sort();
     const when=t=>t?new Date(t).toLocaleString('en-US',{timeZone:'America/New_York',dateStyle:'medium',timeStyle:'short'})+' ET':'Awaiting first run';
     const runs='https://github.com/triton-stone-group/triton-automation/actions/';
     try{
@@ -3194,7 +3211,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       notice.textContent=cfg.enabled?'Enabled · Every 14 days':'Recurring updates paused';
       const counts=node('div');
       counts.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:16px 0';
-      for(const [label,value] of [['Unique Dell tags',tags.length],['Saved for sync',cfg.tags?.length||0],['Matched in portal',tags.filter(k=>dellData?.records.has(k)).length],['Missing or invalid',records.filter(r=>r.manufacturer==='Dell'&&!dellTag(r)).length]]){
+      for(const [label,value] of [['Unique Dell tags',tags.length],['Saved for sync',cfg.tags?.length||0],['Matched in portal',tags.filter(k=>dellData?.records.has(k)).length],['Missing or invalid',records.filter(r=>inActiveInventory(r)&&r.manufacturer==='Dell'&&!dellTag(r)).length]]){
         const tile=node('div'),num=node('strong',String(value));tile.style.cssText='background:#edf6ff;color:#12375b;padding:16px;border-radius:12px';num.style.cssText='display:block;font-size:26px';tile.append(num,node('span',label));counts.append(tile)
       }
       box.append(counts,node('p','Last successful fleet update · '+when(s.success)),node('p','Dell key expires '+expiry+' · '+Math.ceil((Date.parse(expiry)-Date.now())/86400000)+' days remaining'));
@@ -3428,7 +3445,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const container=add(root,'section','','delta-panel');container.setAttribute('aria-label','Data Reconciliation');
     add(container,'p','Review only · No inventory or carrier records are changed.','delta-current'); 
     if(!coreComplete||loading||preview){add(container,'p','Waiting for the complete current inventory…','delta-loading');return;}
-    const cases=records.filter(r=>r.conflicts?.length).map(r=>{
+    const cases=records.filter(r=>inActiveInventory(r)&&r.conflicts?.length).map(r=>{
       const asset=valid(r.tag)?'Asset '+r.tag:r.imei?'IMEI '+r.imei:r.serial?'Serial '+r.serial:r.title||'Asset record';
       const collision=r.conflicts.some(x=>/identifier|ambiguous/i.test(x)), own=r.sources.map(s=>({source:s,n:normalize(s)}));
       const related=collision?records.filter(x=>x!==r&&['tag','serial','imei'].some(k=>valid(r[k])&&valid(x[k])&&canon(r[k])===canon(x[k]))):[];
@@ -3447,7 +3464,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     first.onclick=()=>select('inventory');second.onclick=()=>{if(!inventoryQualityState.dirty||confirm('Inventory review has unsaved decisions. Continue anyway?'))select('wireless');};
     mountInventoryQuality(inv,{state:inventoryQualityState,cases,store:inventoryReviewStore,actor:account,onContinue:()=>select('wireless'),onCompare:canReadEquipment?c=>{const f=c.fields.find(x=>x.label==='Asset tag');if(!f)return;const tags=[f.current,...f.sources.map(x=>x.value)].filter(valid).map(canon);const matches=records.filter(x=>valid(x.tag)&&tags.includes(canon(x.tag)));go(4,true,{title:'Compare asset tags: '+[...new Set([f.current,...f.sources.map(x=>x.value)])].join(' / '),items:new Set(matches.map(rowId))});}:null});const initialStep=qualityStep;select('wireless');select(initialStep);
   }
-  function getReviewCount(){return records.filter(r=>r.conflicts?.length).length;}
+  function getReviewCount(){return records.filter(r=>inActiveInventory(r)&&r.conflicts?.length).length;}
   function dashboard(){
     const activeView=['Dashboard','Equipment','Locations','Lifecycle'].includes(section);
     renderDashboard(activeView?records.filter(inActiveInventory):records);
@@ -5391,7 +5408,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     batch.append(node('h2','Dell reference record'),node('p','Original example. Only exact service tag matches count toward fleet coverage.'),sample,node('h2','Warranty lookup batches'),node('p','Copy up to 100 distinct tags for each Dell lookup. Import a file with Service Tag and Warranty End Date (YYYY-MM-DD). Include additional factory columns when available.'));
     const batches=node('div','','mdl-actions');batch.append(batches);sources.append(batch,factorySection);
     const showBatches=()=>{
-      const tags=[...new Set(records.filter(dellTag).map(r=>r.serial.toUpperCase()))].sort();
+      const tags=[...new Set(records.filter(r=>inActiveInventory(r)&&dellTag(r)).map(r=>r.serial.toUpperCase()))].sort();
       batches.replaceChildren();
       for(let i=0;i<tags.length;i+=100){
         const group=tags.slice(i,i+100);
