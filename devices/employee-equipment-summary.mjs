@@ -48,9 +48,9 @@ function threeMonthUsage(record,billing,all,now=Date.now()){
 }
 export function emailText(name,items){
   const first=clean(name).split(/\s+/)[0]||'there';
-  const lines=items.map(x=>'• '+x.name+(x.tag?' (asset '+x.tag+')':'')+' — '+x.management+(x.carrier?'; '+x.carrier:'')+'; '+x.usage.label+(x.usage.cycle?' ('+x.usage.detail+')':'')+'.'+(x.last?' Last device check-in: '+x.last+'.':''));
   const low=items.filter(x=>x.usage.low).map(x=>x.name);
-  return ['Hi '+first+',','','My name is Todd Humphrey, and I work with Melissa in the IT department. We are reviewing our equipment inventory to ensure each assigned device is still needed for day-to-day operations.','','Our records currently show '+items.length+' assigned device'+(items.length===1?'':'s')+':','',...lines,'',low.length?'The carrier report indicates limited or no cellular activity for '+low.join(', ')+'. If you no longer need '+(low.length===1?'this device':'these devices')+' for your work, please let me know so we can coordinate a return to IT. If you use Wi-Fi or have another business need, please let us know.':'Please let us know whether you still need each device for your work and whether any may be returned to IT.','', 'The attached summary reflects available records. Exact 90-day totals are shown only when verified; three-month averages are labeled separately. Cellular activity does not measure Wi-Fi or screen time, and check-ins do not measure time spent using a device.','', 'Thank you for your help,','Todd Humphrey','IT Department | Triton Stone Group'].join('\r\n');
+  const request=low.length?'The '+low.join(', ')+' '+(low.length===1?'shows':'show')+' limited cellular use. If '+(low.length===1?'it is':'they are')+' no longer needed, please let me know so we can coordinate a return to IT. If '+(low.length===1?'it is':'they are')+' still needed or primarily used on Wi-Fi, please let me know.':'Please identify any equipment no longer needed so we can coordinate a return to IT.';
+  return ['Hi '+first+',','','Please confirm whether you still need the '+items.length+' assigned device'+(items.length===1?'':'s')+' shown above.','',request,'','Thank you,','Todd Humphrey | IT'].join('\r\n');
 }
 const base64=value=>{const bytes=new TextEncoder().encode(value);let s='';for(const b of bytes)s+=String.fromCharCode(b);return btoa(s);};
 const fold64=s=>s.match(/.{1,76}/g)?.join('\r\n')||'';
@@ -70,50 +70,62 @@ function contain(ctx,img,x,y,w,h){
   const scale=Math.min(w/img.naturalWidth,h/img.naturalHeight);
   ctx.drawImage(img,x+(w-img.naturalWidth*scale)/2,y+(h-img.naturalHeight*scale)/2,img.naturalWidth*scale,img.naturalHeight*scale);return true;
 }
-async function makeGraphic(name,items){
+export async function makeGraphic(name,items){
   const logo=await loadImage(new URL('../assets/triton-wordmark.png',import.meta.url).href);
   const cvs=document.createElement('canvas');cvs.width=1200;
-  const c=cvs.getContext('2d');c.font='600 30px Arial';
-  const heights=items.map(a=>Math.max(270,220+lines(c,a.name,820).length*40+lines(c,a.usage.detail,820).length*32+lines(c,a.management+(a.last?' · Last check-in '+a.last:'')+(a.carrier?' · '+a.carrier:''),820).length*30));
-  cvs.height=280+heights.reduce((a,b)=>a+b+16,0)+110;
-  const draw=(s,x,y,size=26,color='#d1deed',weight=400)=>{c.font=weight+' '+size+'px Arial';c.fillStyle=color;c.fillText(s,x,y);};
-  const wrap=(s,x,y,width,size,color,weight=400)=>{c.font=weight+' '+size+'px Arial';for(const line of lines(c,s,width)){draw(line,x,y,size,color,weight);y+=size+8;}return y;};
-  const rect=(x,y,w,h,fill,r=20)=>{c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=fill;c.fill();};
+  const c=cvs.getContext('2d');
+  const cols=Math.min(3,Math.max(1,items.length)),margin=24,gap=16,w=(1200-margin*2-gap*(cols-1))/cols,content=w-32;
+  const draw=(s,x,y,size=24,color='#d1deed',weight=400)=>{c.font=weight+' '+size+'px Arial';c.textBaseline='alphabetic';c.fillStyle=color;c.fillText(s,x,y);};
+  const measure=(s,size,weight=400,width=content)=>{c.font=weight+' '+size+'px Arial';return lines(c,s,width);};
+  const wrap=(s,x,y,width,size,color,weight=400)=>{for(const line of measure(s,size,weight,width)){draw(line,x,y,size,color,weight);y+=size+5;}return y;};
+  const rect=(x,y,w,h,fill,r=14)=>{c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=fill;c.fill();};
+  const compactUsage=a=>clean(a.usage.detail).replace(' reported voice min',' voice min').replace(' reported messages',' messages');
+  const period=a=>a.usage.cycle?(a.usage.exact90?'90-day period: ':'Report period: ')+a.usage.cycle:'';
+  const detailRows=a=>[a.management,a.last?'Check-in: '+a.last:'',period(a)].filter(Boolean);
+  const titleWidth=w-32-92;
+  const cardHeight=a=>Math.max(260,Math.max(78,measure(a.name,26,700,titleWidth).length*31+measure('Asset '+(a.tag||'not recorded')+(a.line?' · Line '+a.line:''),19,400,titleWidth).length*24)+32+measure(a.usage.label,23,700).length*28+measure(compactUsage(a),21).length*26+8+detailRows(a).reduce((n,t)=>n+measure(t,19).length*24,0)+20);
+  const rows=[];for(let i=0;i<items.length;i+=cols)rows.push(items.slice(i,i+cols));
+  const heights=rows.map(row=>Math.max(...row.map(cardHeight)));
+  const header=120,footer=74;
+  cvs.height=header+heights.reduce((n,h)=>n+h+gap,0)+footer;
   c.fillStyle='#071523';c.fillRect(0,0,cvs.width,cvs.height);
-  rect(34,30,310,88,'#ffffff',14);
-  if(!contain(c,logo,48,41,282,65))draw('TRITON STONE',50,83,30,'#163c58',700);
-  draw('IT ASSET RECONCILIATION',378,79,25,'#5fb9e8',700);
-  wrap(name,40,173,1110,46,'#ffffff',700);
-  draw(items.length+' assigned devices  •  '+new Date().toLocaleDateString('en-US'),40,223,25,'#b5c7d7');
-  draw('CELLULAR USAGE  |  DEVICE MANAGEMENT',40,260,20,'#77ccef',700);
-  let y=280;
-  for(let k=0;k<items.length;k++){
-    const a=items[k],h=heights[k],accent=a.usage.tone==='low'?'#f6b85b':a.usage.tone==='good'?'#52d4a0':'#9aacc0';
-    rect(34,y,1132,h,'#112b40');rect(34,y,7,h,accent,3);
-    rect(54,y+20,208,h-40,'#0b2031',14);
-    let pictured=false;
-    if(a.photo){try{const test=document.createElement('canvas');test.width=test.height=1;const t=test.getContext('2d');t.drawImage(a.photo,0,0,1,1);t.getImageData(0,0,1,1);pictured=contain(c,a.photo,65,y+26,186,h-52);}catch{}}
-    if(!pictured){draw(a.type||'Equipment',70,y+h/2,20,'#a1b8cc',600);}
-    let top=wrap(a.name,286,y+40,850,31,'#ffffff',700);
-    top=wrap('Asset '+(a.tag||'not recorded')+(a.line?' · Line ending '+a.line:''),286,top+4,846,22,'#a3b9cb');
-    top=wrap(a.usage.label,286,top+8,846,27,accent,700);
-    top=wrap(a.usage.detail,286,top+2,846,23,'#d7e3ee');
-    top=wrap((a.usage.cycle?'Period '+a.usage.cycle+' · ':'')+a.management+(a.last?' · Last check-in '+a.last:'')+(a.carrier?' · '+a.carrier:''),286,top+2,846,21,'#b5c7d7');
-    y+=h+16;
+  rect(24,18,212,66,'#ffffff',10);
+  if(!contain(c,logo,36,26,188,50))draw('TRITON STONE',35,59,21,'#163c58',700);
+  draw('IT EQUIPMENT REVIEW',252,44,24,'#77ccef',700);
+  wrap(name+'  ·  '+items.length+' assigned device'+(items.length===1?'':'s'),252,78,920,29,'#ffffff',700);
+  draw('Please confirm which devices you still need.',24,107,21,'#b5c7d7',400);
+  let y=header;
+  for(let r=0;r<rows.length;r++){
+    const h=heights[r];
+    for(let j=0;j<rows[r].length;j++){
+      const a=rows[r][j],x=margin+j*(w+gap),accent=a.usage.tone==='low'?'#f6b85b':a.usage.tone==='good'?'#52d4a0':'#a9bbcd';
+      rect(x,y,w,h,'#112b40');rect(x,y,w,5,accent,3);rect(x+12,y+16,78,74,'#0b2031',9);
+      let pictured=false;
+      if(a.photo){try{const test=document.createElement('canvas');test.width=test.height=1;const t=test.getContext('2d');t.drawImage(a.photo,0,0,1,1);t.getImageData(0,0,1,1);pictured=contain(c,a.photo,x+17,y+20,68,66);}catch{}}
+      if(!pictured)wrap(a.type||'Device',x+15,y+44,72,15,'#a1b8cc',600);
+      let top=wrap(a.name,x+102,y+40,titleWidth,26,'#ffffff',700);
+      top=wrap('Asset '+(a.tag||'not recorded')+(a.line?' · Line '+a.line:''),x+102,top+2,titleWidth,19,'#a3b9cb');
+      top=Math.max(y+116,top+10);
+      top=wrap(a.usage.label,x+16,top,content,23,accent,700);
+      top=wrap(compactUsage(a),x+16,top+3,content,21,'#d7e3ee');
+      top+=6;
+      for(const t of detailRows(a))top=wrap(t,x+16,top,content,19,'#b5c7d7');
+    }
+    y+=h+gap;
   }
-  wrap('90-day totals require verified historical records; averages are labeled separately. Cellular data excludes Wi-Fi and screen time. Model photos are references. Missing records do not prove non-use.',40,y+24,1110,21,'#a4b8ca');
+  wrap('Reported carrier usage excludes Wi-Fi and screen time. Device check-in is not active use. Photos are references. Missing data does not prove non-use.',24,y+24,1152,19,'#a4b8ca');
   return cvs.toDataURL('image/png');
 }
 export async function renderEmployeeSummary(root,{name,email,items,createOutlookDraft}){
   const el=(tag,txt='')=>{const e=document.createElement(tag);e.textContent=txt;return e;};
-  const subject='IT equipment reconciliation — '+name;
+  const subject='Action requested: IT equipment review — '+name;
   const draft=emailText(name,items),png=await makeGraphic(name,items);
   if(!root.isConnected)return;
   root.replaceChildren();root.style.cssText='padding:16px;border:1px solid #416581;border-radius:12px;margin:12px 0;background:#102438;color:#e4eef7';
   const h=el('h3','Employee equipment summary');root.append(h);
-  const image=el('img');image.src=png;image.alt='Equipment summary for '+name;image.style.cssText='display:block;width:100%;max-width:850px;height:auto;margin:12px auto;border-radius:8px';root.append(image);
+  const image=el('img');image.src=png;image.alt='Equipment summary for '+name;image.style.cssText='display:block;width:100%;max-width:680px;height:auto;margin:8px auto;border-radius:8px';root.append(image);
   const lbl=el('label','To (verify before opening Outlook)');const address=el('input');address.type='email';address.value=safeRecipient(email);address.placeholder='Enter verified Triton employee email';address.style.cssText='width:100%;box-sizing:border-box;margin:6px 0';lbl.append(address);root.append(lbl);
-  const bodyLabel=el('label','Email draft (editable)');const body=el('textarea');body.value=draft;body.rows=10;body.style.cssText='width:100%;box-sizing:border-box;resize:vertical;margin:6px 0';bodyLabel.append(body);root.append(bodyLabel);
+  const bodyLabel=el('label','Email draft (editable)');const body=el('textarea');body.value=draft;body.rows=5;body.style.cssText='width:100%;box-sizing:border-box;resize:vertical;margin:6px 0';bodyLabel.append(body);root.append(bodyLabel);
   const actions=el('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:8px';
   const button=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=fn;actions.append(b);return b;};
   button('Download summary PNG',()=>{const a=el('a');a.href=png;a.download='equipment-summary.png';a.click();});
@@ -141,7 +153,7 @@ export function outlookDraftPayload({to,subject,body,png}){
   if(!safeRecipient(to)||!clean(subject)||!clean(body)||!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(png))throw Error('Valid recipient, message and PNG are required.');
   const encoded=png.split(',')[1];if(encoded.length>3500000)throw Error('Summary image is too large for a single Outlook draft.');
   const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-  return {subject:clean(subject).replace(/[\r\n]/g,' '),body:{contentType:'HTML',content:esc(body).replace(/\r?\n/g,'<br>')+'<br><br><img src="cid:triton-equipment-summary" alt="Equipment summary" style="max-width:850px;width:100%;height:auto;">'},toRecipients:[{emailAddress:{address:safeRecipient(to)}}],attachments:[{'@odata.type':'#microsoft.graph.fileAttachment',name:'equipment-summary.png',contentType:'image/png',contentId:'triton-equipment-summary',isInline:true,contentBytes:encoded}]};
+  return {subject:clean(subject).replace(/[\r\n]/g,' '),body:{contentType:'HTML',content:'<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;"><img src="cid:triton-equipment-summary" alt="Equipment summary" width="680" style="display:block;width:100%;max-width:680px;height:auto;margin:0 0 16px 0;"><div>'+esc(body).replace(/\r?\n/g,'<br>')+'</div></div>'},toRecipients:[{emailAddress:{address:safeRecipient(to)}}],attachments:[{'@odata.type':'#microsoft.graph.fileAttachment',name:'equipment-summary.png',contentType:'image/png',contentId:'triton-equipment-summary',isInline:true,contentBytes:encoded}]};
 }
 export async function saveOutlookDraft({input,token,fetcher=fetch,signal}){
   const payload=outlookDraftPayload(input),headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
