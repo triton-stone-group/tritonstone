@@ -174,3 +174,17 @@ test('Intune non-match is not evidence of confirmed non-enrollment',()=>{
  assert.equal(intuneQuickLook(a,snapshot(),local).tone,'attention');
  assert.equal(intuneQuickLook(a,snapshot(),local).filter,'unmatched');
 });
+
+
+test('Surface numeric serial candidate is review only, never confirmed or linked',()=>{
+ const asset={serial:'123456788',manufacturer:'Microsoft',model:'Surface Laptop 4'};
+ const candidate={...device,serialNumber:'000123456788',manufacturer:'Microsoft Corporation',model:'Surface Laptop 4',imei:''};
+ const result=snapshot(candidate),loc=indexPortalIdentifiers([asset]);
+ const evidence=intuneQuickLook(asset,result,loc);
+ assert.equal(evidence.value,'Possible leading-zero serial match');assert.equal(evidence.filter,'review');assert.equal(evidence.match,null);
+ assert.equal(intuneQuickLook(asset,snapshot({...candidate,model:'Surface Go 2'}),loc).filter,'unmatched');
+ assert.equal(intuneQuickLook(asset,snapshot(candidate,{...candidate,id:other.id}),loc).filter,'unmatched');
+ assert.equal(intuneQuickLook(asset,result,indexPortalIdentifiers([asset,{...asset,serial:candidate.serialNumber}])).filter,'unmatched');
+ assert.equal(intuneQuickLook({...asset,manufacturer:'Dell'},result,loc).filter,'unmatched');
+ assert.equal(intuneQuickLook({...asset,imei:a.imei},snapshot({...candidate,imei:b.imei}),indexPortalIdentifiers([{...asset,imei:a.imei}])).filter,'unmatched');
+});
