@@ -1,3 +1,4 @@
+import {assetThemeStyles} from './asset-theme.mjs?v=triton-unified-270102';
 import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=entra-history261231h';
 import {consolidateReconciliation,apiReviewCases,readApiDecisions,buildInventoryCases} from './reconciliation-center.mjs?v=verified-270102b';
 import {reconcileFleet} from './fleet-reconciliation.mjs?v=270102';
@@ -1273,7 +1274,7 @@ export async function mountRoster(view, signal, {
   getToken,
   getIntuneToken, createEmployeeOutlookDraft, getPersonalToken, getWorkbookWriteToken, account, userId, loadBranches, manageLocations, locationDocuments, assetOperator=false, impersonatorReadOnly=false, assetGrants, initialQuery='',initialDetail='',exactTag=false,portalRoot,initialNavigation=null,onAssetNavigate,registerNavigation,loadRecentShipments,openRecentShipment
 }) {
-  const ui = node('section', '', 'mdl-roster night');
+  const ui = node('section', '', 'mdl-roster night triton-asset-theme');
   const header = node('header', '', 'mdl-header');
   const heading = node('div');
   heading.append(node('h1', 'Asset Management'), node('p', 'Hardware, mobile devices, and cellular assets in one workspace.'));
@@ -3333,7 +3334,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     close.type='button';close.onclick=()=>dialog.close();head.append(node('h2',title+' equipment'),close);
     const body=node('div','','mdl-detail-body'),input=node('input');input.type='search';input.placeholder='Search these devices';input.setAttribute('aria-label','Search these devices');
     const count=node('p'),list=node('div','','workspace-equipment-list');
-    const render=()=>{const matches=filterAssets(items,{query:input.value,sort:'title'});count.textContent=matches.length+' devices';list.replaceChildren();
+    const render=()=>{const matches=filterAssets(items,{query:input.value,sort:'title'});count.textContent=matches.length+' devices';list.replaceChildren();if(!matches.length)list.append(node('p','No matching equipment.','workspace-empty'));
       for(const r of matches){const row=node('article','','workspace-equipment-row'),info=node('div');info.append(node('strong',r.model||r.device||r.title||r.type),node('small',[r.person||'Unassigned',r.tag?'Asset '+r.tag:'',r.serial?'Serial '+r.serial:''].filter(Boolean).join(' · ')));
         const b=node('button','Details','mdl-open');b.type='button';b.setAttribute('aria-label','Details for '+r.title);b.onclick=()=>{dialog.close();void showDetails(r);};row.append(info,b);list.append(row);}
     };
@@ -3709,7 +3710,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       el(result,'p','Asset-specific review as of '+shownDay+' (Eastern). Verified device activity prevents inactivity alerts; missing evidence is not zero use. Day 90 is eligible for draft-only staging, not sending.');
       list.replaceChildren();
       const visible=rows.filter(({a})=>!query||employeeNameKey([a.employeeName,a.person,a.tag,a.type,a.model,a.serial].join(' ')).includes(employeeNameKey(query))).filter(x=>filter==='all'||filter==='due'&&due(x)||filter==='low'&&low(x)||x.x.state===filter).sort((a,b)=>(b.x.days??-1)-(a.x.days??-1));
-      if(!visible.length){el(list,'p','No assets match this view.');return;}
+      if(!visible.length){el(list,'p','No assets match this view.','workspace-empty');return;}
       for(const {a,x,u} of visible){
         const name=a.employeeName||a.person,card=el(list,'article','','rc-card'),head=el(card,'div','','rc-finding-head');
         el(head,'h3',name+' · '+[a.type,a.model].filter(Boolean).join(' '));el(head,'span',x.label,'rc-pill');
@@ -3957,7 +3958,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       if(full&&directoryState==='ready'){
         // Map only locations with actual matched equipment, not empty directory entries.
         const entries=confirmedLocations.filter(group=>group.items.length>0).map(({branch,items})=>({branch,items,count:items.length}));
-        const map=add(panel,'details','','location-map-toggle');add(map,'summary','Show location map');let mounted=false;map.ontoggle=()=>{if(map.open&&!mounted){mounted=true;mountBranchMap(map,entries,{node,onSelect:jumpToCard});}};
+        mountBranchMap(panel,entries,{node,onSelect:jumpToCard});
       }
       const grid=add(panel,'div','',full&&directoryReady?'sites location-sites':'sites');
       const displayGroups=directoryReady?confirmedLocations:groupedLocations;
@@ -4045,7 +4046,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
             blocks.push([row,compact([key,...labels,suggested?'VA RDC Inventory Portsmouth Virginia':''].join(' '))]);
           }
         }
-        const empty=add(panel,'p','No matching locations.');
+        const empty=add(panel,'p','No matching locations.','workspace-empty');
         input.oninput=(event)=>{
           locationQuery=input.value;if(event)saveNavigation(false);const query=compact(locationQuery);
           for(const [block,terms] of blocks)block.hidden=!terms.includes(query);
@@ -4389,8 +4390,6 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 #view .mdl-roster .workspace-equipment-list{display:grid;gap:8px}
 #view .mdl-roster .workspace-equipment-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #a5bfd9;border-radius:8px;padding:10px}
 #view .mdl-roster .workspace-equipment-row>div{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
-#view .mdl-roster .location-map-toggle{margin:8px 0;border:1px solid #52769c;border-radius:8px;padding:10px}
-#view .mdl-roster .location-map-toggle>summary{cursor:pointer;font-weight:700}
 #view .mdl-roster .advanced-filter .equipment-service-filters{margin-top:8px}
 @container(max-width:680px){#view .mdl-roster .workspace-task-grid{grid-template-columns:minmax(0,1fr)}}
 /* Equipment Intelligence: same data and permissions, denser read-only presentation. */
@@ -4563,6 +4562,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
  #view .mdl-roster dialog.stock-finder .stock-finder-filters button{grid-column:auto;justify-self:stretch;min-height:36px}
 }
 `;
+  style.textContent+=assetThemeStyles;
   function recordQuickStatus(r){return !inActiveInventory(r)?'historical':available(r)?'stock':hasAssignee(r)?'assigned':'unassigned';}
   let quickSnapshotGeneration=-1,quickSnapshotResults={},quickSnapshotPending=new Set();
   function syncQuickSnapshotGeneration(){

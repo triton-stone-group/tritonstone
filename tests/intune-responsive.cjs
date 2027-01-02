@@ -17,7 +17,7 @@ import {configureAudit} from '/portal-audit.mjs?v=audit261222c';
 const admin=!new URLSearchParams(location.search).has('viewer');
 configureAudit(()=>({id:'local-fixture',privatePilot:true,isOwner:admin,getAppendToken:async()=> 'fixture-only',getReadToken:async()=> 'fixture-only'}));
 const node=(tag,txt='',cls='')=>{const e=document.createElement(tag);if(txt)e.textContent=txt;if(cls)e.className=cls;return e};
-await mountRoster(document.getElementById('view'),new AbortController().signal,{node,account:admin?'thumphrey@tritonstone.com':'viewer@example.invalid',userId:'fictional',getToken:async()=> 'fixture-only',getIntuneToken:async()=>{throw Error('Unexpected direct Intune authentication')},getPersonalToken:async()=> 'fixture-only',getWorkbookWriteToken:async()=> 'fixture-only',loadBranches:async()=>[{code:'BRANCH-A',branchName:'Test Branch A',values:{},directions:()=>null},{code:'BRANCH-B',branchName:'Test Branch B',values:{},directions:()=>null}]});
+await mountRoster(document.getElementById('view'),new AbortController().signal,{node,account:admin?'thumphrey@tritonstone.com':'viewer@example.invalid',userId:'fictional',getToken:async()=> 'fixture-only',getIntuneToken:async()=>{throw Error('Unexpected direct Intune authentication')},getPersonalToken:async()=> 'fixture-only',getWorkbookWriteToken:async()=> 'fixture-only',loadBranches:async()=>[{code:'BRANCH-A',branchName:'Test Branch A',values:{Latitude:'36.8',Longitude:'-76.3'},directions:()=>null},{code:'BRANCH-B',branchName:'Test Branch B',values:{Latitude:'35.7',Longitude:'-78.6'},directions:()=>null}]});
 </script></body></html>`;
 const server=http.createServer((req,res)=>{
  const u=new URL(req.url,'http://localhost');
@@ -40,6 +40,7 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
   const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,PUT,OPTIONS','access-control-allow-headers':'*'};
   const json=(data,status=200)=>route.fulfill({status,headers:cors,contentType:'application/json',body:JSON.stringify(data)});
   assert.ok(['GET','HEAD','OPTIONS'].includes(method),'No mutation allowed in read-only fixture');
+  if(url.hostname==='tile.openstreetmap.org')return route.fulfill({status:200,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Xf2sAAAAASUVORK5CYII=','base64')});
   if(method==='OPTIONS')return route.fulfill({status:204,headers:cors});
   if(url.hostname==='fixture.invalid'&&p==='/workbook')return json([{name:'MDL',records:rows},{name:'AT&T List',records:carrierRows},{name:'Portal Asset Changes',records:[],changes:edits}]);
   if(url.hostname==='fixture.invalid'&&p==='/people')return json({});
@@ -177,25 +178,44 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  assert.equal(new Set(cards.map(c=>c.image)).size,5,'every workspace uses a distinct photo');
  assert.ok(cards.every(c=>c.description.length>20&&Math.abs(c.width-cards[0].width)<=2&&Math.abs(c.height-cards[0].height)<=2),JSON.stringify(cards));
  if(process.env.ASSET_WIDGET_SCREENSHOTS)await widgets.screenshot({path:process.env.ASSET_WIDGET_SCREENSHOTS+'/widgets-'+size.width+'.png'});
+ const theme=async(selector)=>page.locator(selector).first().evaluate(e=>{const c=getComputedStyle(e);return {bg:c.backgroundColor,ink:c.color,border:c.borderTopColor,radius:c.borderTopLeftRadius};});
+ const whitePanel=async(selector)=>{const c=await theme(selector);assert.equal(c.bg,'rgb(255, 255, 255)',selector);assert.equal(c.ink,'rgb(23, 46, 73)',selector);assert.equal(c.border,'rgb(170, 190, 212)',selector);};
+ const researchSearch=async(selector)=>{const c=await theme(selector);assert.deepEqual(c,{bg:'rgb(255, 255, 255)',ink:'rgb(23, 46, 73)',border:'rgb(170, 190, 212)',radius:'8px'},selector);};
  const back=page.getByRole('button',{name:'Asset dashboard',exact:true});
  for(const [name,selector] of [['Equipment Management','.mdl-result'],['Location Management','[aria-label="Filter locations"]'],['Data Reconciliation','.rc-controls'],['Reports & Planning','[aria-label="Reports & Planning tasks"]'],['Administration','[aria-label="Administration tasks"]']]){
   await widgets.getByRole('button',{name:new RegExp('^'+name)}).click();
   await page.locator(selector).first().waitFor();
   assert.equal(await page.getByRole('combobox',{name:'Asset management workspace'}).count(),0);
   assert.equal(await page.getByRole('complementary',{name:'Workspace guidance'}).count(),0);
+  if(name==='Equipment Management'){await whitePanel('.equipment-intel-row');await researchSearch('.inventory-search input');}
+  if(name==='Location Management'){
+    await page.locator('.branch-map-panel .branch-map-pin').first().waitFor();
+    assert.ok(await page.locator('.branch-map-viewport').isVisible(),'map is visible without expanding anything');
+    await whitePanel('.directory-card');await whitePanel('.branch-map-panel');await researchSearch('[aria-label="Filter locations"]');
+    await page.locator('.branch-map-pin').first().click();
+    await page.locator('.directory-card.is-location-selected').waitFor();
+    await page.getByRole('searchbox',{name:'Filter locations'}).fill('no such fictional branch');
+    assert.ok(await page.getByText('No matching locations.',{exact:true}).isVisible());
+    await page.getByRole('searchbox',{name:'Filter locations'}).fill('');
+    assert.ok(await page.locator('.branch-map-viewport').isVisible());
+  }
+  if(name==='Data Reconciliation'){await whitePanel('.rc-card');await researchSearch('[aria-label="Search reconciliation findings"]');}
+  if(name==='Reports & Planning'||name==='Administration')await whitePanel('.workspace-task');
   await back.click();
  }
  await widgets.getByRole('button',{name:/^Reports & Planning/}).click();
  const tasks=page.getByRole('region',{name:'Reports & Planning tasks'});
  assert.deepEqual(await tasks.locator('[data-asset-destination]').evaluateAll(es=>es.map(e=>e.dataset.assetDestination)),['lifecycle','employee-reports','financials','utilization']);
  await tasks.getByRole('button',{name:/^Replacement & warranty planning/}).click();
- await page.locator('.life-report').waitFor();
+ await page.locator('.life-report').waitFor();await whitePanel('.life-report article');
  assert.equal(await page.getByRole('button',{name:'Demo',exact:true}).count(),0);
  await page.getByRole('button',{name:'Back to Reports & Planning'}).click();
  await tasks.getByRole('button',{name:/^Employee Equipment Reports/}).click();
  const reports=page.getByRole('region',{name:'Employee Equipment Reports'});
+ await whitePanel('.employee-reports-panel');await researchSearch('[aria-label="Find employee for equipment report"]');
+ await reports.getByRole('searchbox',{name:'Find employee for equipment report'}).fill('no such fictional person');await reports.getByText('No employees with active assigned equipment match this search.').waitFor();
  await reports.getByRole('searchbox',{name:'Find employee for equipment report'}).fill('Example Pers');
- await reports.getByRole('button',{name:'Open assigned equipment for Example Person A'}).click();
+ await whitePanel('.employee-report-person');await reports.getByRole('button',{name:'Open assigned equipment for Example Person A'}).click();
  const employeeDialog=page.getByRole('dialog',{name:'Example Person A · Assigned devices'});
  await employeeDialog.getByRole('button',{name:'Generate Employee Equipment Summary'}).click();
  await employeeDialog.getByRole('heading',{name:'Employee equipment summary',exact:true}).waitFor({timeout:20000});
@@ -208,14 +228,14 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  const adminTasks=page.getByRole('region',{name:'Administration tasks'});
  assert.equal(await adminTasks.locator('[data-asset-destination]').count(),4);
  await adminTasks.getByRole('button',{name:/^Integrations & automated updates/}).click();
- await page.getByRole('heading',{name:'Device integration health'}).waitFor();
+ await page.getByRole('heading',{name:'Device integration health'}).waitFor();await whitePanel('.intune-health-panel');
  await page.getByRole('button',{name:'Back to Administration'}).click();
  await adminTasks.getByRole('button',{name:/^Audit log/}).click();
  await page.getByRole('heading',{name:'Global asset audit log'}).waitFor();
  await page.getByRole('button',{name:'Back to Administration'}).click();
  await adminTasks.getByRole('button',{name:/^Sources & specifications/}).click();
  await back.click();
- console.log('PASS simplified dashboard and actionable task workspaces',size.width,widgetLayout,cards);
+ console.log('PASS unified Triton research palette, visible interactive map and task workspaces',size.width,widgetLayout,cards);
  assert.deepEqual(errors,[]);
  console.log('PASS Intune health and exact-device card',size.width,bounds,layout);
  await context.close();
