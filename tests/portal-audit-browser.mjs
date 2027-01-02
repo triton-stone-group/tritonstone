@@ -61,18 +61,39 @@ try {
  deny=true;await page.getByRole('button',{name:'Save test record'}).click();await page.getByText('Test blocked',{exact:true}).waitFor();assert.equal(businessWrites,1);
  assert.deepEqual(errors,[]);
  await page.setContent('<meta name="viewport" content="width=device-width,initial-scale=1"><style>'+baseStyles+'\n'+quickStyles+'</style><section class="mdl-roster night"><div class="mdl-result"><span>iPhone 16 Pro Max</span><span>Portsmouth</span><span>TEST123</span><span class="mdl-device-actions"><button>Details</button></span></div><div class="stock-device-row" style="display:flex;gap:12px"><div class="stock-info"><strong>iPhone 16 Pro Max</strong></div><button>Details</button></div></section>');
- await page.evaluate(source=>{
+ await page.evaluate(async source=>{
+  const {snapshotQuickLook,consoleShortcut}=await import('/devices/quick-look.mjs');
+  const {attQuickLook,parseAttSnapshot,indexAttPortalIdentifiers}=await import('/devices/att-inventory.mjs');
+  const {intuneQuickLook,intuneDeviceHref,indexIntuneDevices,indexPortalIdentifiers}=await import('/devices/intune-inventory.mjs');
   const node=(tag,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e};
   let admin=true,demo=false,ready=true,preview=false,loadGeneration=1,signal={aborted:false};
-  const fold=v=>v.toLowerCase(),workspaceMobile=r=>/iphone/i.test(r.model),appleAsset=workspaceMobile,displayPhone=v=>v||'',workspaceSerial=v=>v?.trim().toUpperCase()||'',normalize=r=>r;
-  const record={model:'iPhone 16 Pro Max',serial:'TEST123',imei:'123456789012345',phone:'(555) 555-0100',sources:[{sheet:'AT&T List',serial:'TEST123',imei:'123456789012345',values:new Map([['line status','Active']])}]};
-  const records=[record],result=(match)=>({data:{devices:{TEST123:match}},time:Date.now(),stale:false});
-  const readWorkspaceEvidence=()=>Promise.resolve(result({serialNumber:'TEST123',imei:record.imei,enrollmentStatus:'Enrolled'})),readAppleEvidence=()=>Promise.resolve(result({serialNumber:'TEST123',imeis:[record.imei],status:'Assigned'}));
+  const appleAsset=r=>/iphone/i.test(r.model),displayPhone=v=>v||'',workspaceSerial=v=>v?.trim().toUpperCase()||'';
+  const record={model:'iPhone 16 Pro Max',serial:'TEST123',imei:'123456789012345',phone:'(555) 555-0100',sources:[]};
+  const records=[record],now=new Date().toISOString(),result=match=>({data:{devices:{TEST123:match}},time:Date.now(),stale:false});
+  const attPortalIndex=()=>indexAttPortalIdentifiers(records),intunePortalIndex=()=>indexPortalIdentifiers(records);
+  const getIntuneToken=async()=> 'fixture-only';
+  const quickSnapshotResults={
+   carrier:parseAttSnapshot({schema:1,source:'att-mobility-ebonding',complete:true,refreshedUtc:now,lines:[{phone:record.phone,serialNumber:record.serial,imei:record.imei,status:'active',statusVerifiedUtc:now}]}),
+   mdm:result({serialNumber:'TEST123',imei:record.imei,enrollmentStatus:'Enrolled'}),
+   abm:result({serialNumber:'TEST123',imeis:[record.imei],status:'Assigned'}),
+   intune:{...indexIntuneDevices([{id:'00000000-0000-4000-8000-000000000001',serialNumber:'TEST123',imei:record.imei,managementAgent:'mdm',deviceRegistrationState:'registered',enrolledDateTime:now,lastSyncDateTime:now,complianceState:'compliant'}]),time:Date.now()}
+  };
+  const syncQuickSnapshotGeneration=()=>{};
+  const quickRead=async kind=>quickSnapshotResults[kind];
   eval(source+'\nattachQuickEvidence(document.querySelector(".mdl-result"),record);attachQuickEvidence(document.querySelector(".stock-info"),record);');
  },quickEvidence);
- await page.waitForFunction(()=>document.querySelectorAll('.asset-quick-chip.positive').length===6);
- assert.equal(await page.locator('.asset-quick-chip').count(),6);
- assert.equal(await page.locator('.asset-quick-chip').first().evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(23, 63, 53)');
+ await page.waitForFunction(()=>document.querySelectorAll('.asset-quick-chip.asset-quick-tone-positive').length===8);
+ assert.equal(await page.locator('.asset-quick-chip').count(),8);
+ for(const [kind,value] of [['mdm','Enrolled'],['intune','Enrolled'],['apple','Assigned']]){
+  const chips=page.locator('.asset-quick-chip[data-integration="'+kind+'"]');
+  assert.equal(await chips.count(),2);
+  for(const chip of await chips.all()){
+   assert.equal(await chip.locator('b').innerText(),value);
+   assert.ok(await chip.locator('.asset-quick-note').isVisible());
+   assert.equal(await chip.locator('b').evaluate(e=>getComputedStyle(e).color),'rgb(72, 245, 140)');
+  }
+ }
+ assert.equal(await page.locator('[data-integration="intune"][data-exact-device="1"]').count(),2);
  const quickOverflow=await page.evaluate(()=>({page:document.documentElement.scrollWidth-innerWidth,chips:[...document.querySelectorAll('.asset-quick-chip')].filter(e=>e.scrollWidth>e.clientWidth+2||e.getBoundingClientRect().right>e.parentElement.getBoundingClientRect().right+2).map(e=>({text:e.textContent,scroll:e.scrollWidth,client:e.clientWidth,right:e.getBoundingClientRect().right,parent:e.parentElement.getBoundingClientRect().right}))}));
  assert.ok(quickOverflow.page<=2&&!quickOverflow.chips.length,label+' quick evidence overflow: '+JSON.stringify(quickOverflow));
  assert.deepEqual(errors,[]);console.log(label+' QA passed');await page.close();
