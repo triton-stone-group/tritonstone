@@ -248,3 +248,62 @@ export function findVerifiedRecipient(name,items,evidence,now=Date.now()){
  const matches=evidence.entries.filter(e=>normalize(e.name)===normalize(name)&&safeRecipient(e.email)&&Array.isArray(e.serials)&&JSON.stringify(e.serials.map(serial).sort())===JSON.stringify(ids)&&e.accountEnabled===true&&Number.isFinite(Date.parse(e.verifiedAt))&&now-Date.parse(e.verifiedAt)<30*86400000&&Date.parse(e.verifiedAt)<=now+300000);
  return matches.length===1?matches[0]:null;
 }
+
+/* Asset-specific inactivity policy. Dates in Eastern; missing data fails closed. */
+export function assetReviewState(raw){
+  if(raw==null)return {schema:'triton-asset-inactivity-v2',entries:{}};
+  if(raw.schema!=='triton-asset-inactivity-v2'||!raw.entries||typeof raw.entries!=='object'||Array.isArray(raw.entries))throw Error('Invalid asset review checkpoint.');
+  return raw;
+}
+export function assetAssignmentKey(a,all){
+  const s=serial(a.serial),i=imei(a.imei),owner=clean(a.employeeKey);
+  if(!owner||a.employeeReview||(!s&&!i))return '';
+  if(s&&all.filter(x=>serial(x.serial)===s).length!==1||i&&all.filter(x=>imei(x.imei)===i).length!==1)return '';
+  return JSON.stringify([s?'serial:'+s:'imei:'+i,owner]);
+}
+export function recordAssetReview(raw,key,day,actor,kind,now=Date.now()){
+  const state=assetReviewState(raw),n=dayNumber(day);
+  if(!key||!actor||n===null||n>dayNumber(reviewDay(now)))throw Error('Verified asset, actor and nonfuture date required.');
+  const old=state.entries[key]||{};
+  if(kind==='received')return {...state,entries:{...state.entries,[key]:{received:day,actor}}};
+  if(kind!=='completed'||!old.received||n<dayNumber(old.received))throw Error('Confirm placement before completing the review.');
+  return {...state,entries:{...state.entries,[key]:{...old,completed:day,actor}}};
+}
+function validActivityTime(value,now){
+  if(typeof value!=='string'||!/(Z|[+-]\d{2}:\d{2})$/i.test(value))return null;
+  const t=Date.parse(value);return Number.isFinite(t)&&t<=now? t:null;
+}
+export function matchedActivity(a,raw,now=Date.now()){
+  const s=serial(a.serial),i=imei(a.imei);
+  if(!raw||raw.stale||raw.errorCode||raw.complete===false)return null;
+  const d=raw.data||raw, stamp=raw.time??Date.parse(d.refreshedUtc);
+  if(!Number.isFinite(stamp)||stamp>now||now-stamp>2*DAY)return null;
+  const rows=raw.serials instanceof Map?(s?(raw.serials.get(s)||[]):[]):Array.isArray(d.devices)?d.devices:Object.values(d.devices||{});
+  const hits=rows.filter(x=>s?serial(x.serialNumber)===s:i&&imei(x.imei)===i);
+  if(hits.length!==1)return null;
+  const x=hits[0];if(i&&imei(x.imei)&&imei(x.imei)!==i)return null;
+  return validActivityTime(x.lastSyncDateTime||x.lastSeen,now);
+}
+export function assetInactivity({asset,all,checkpoint,assignment,report,intune,workspace,now=Date.now()}){
+  const key=assetAssignmentKey(asset,all),today=reviewDay(now),gap=(reason)=>({key,state:'evidence',label:'Evidence needed',reason,days:null});
+  if(!key)return gap('Unique asset and verified assignee required.');
+  const rec=assetReviewState(checkpoint).entries[key]||{};
+  const a=dayNumber(assignment),r=dayNumber(rec.received),n=dayNumber(today);
+  if(r===null||r>n||a!==null&&r<a)return gap('Confirm receipt or placement in service for this assignment.');
+  const c=dayNumber(rec.completed),base=Math.max(r,c!==null&&c>=r&&c<=n?c:r);
+  const checks=[matchedActivity(asset,intune,now),matchedActivity(asset,workspace,now)].filter(x=>x!==null);
+  const last=checks.length?Math.max(...checks):null,lastDay=last===null?null:reviewDay(last);
+  const activityDay=dayNumber(lastDay);
+  const schedule=reviewSchedule({assignment:dayString(Math.max(base,activityDay??base)),now});
+  const use=usageFor(asset,null,all,now,report);
+  const cellular=!!(phone(asset.phone)||imei(asset.imei));
+  if(use.exact90&&use.dataGB>0){
+    const start=dayNumber(use.cycle.split(' to ')[0]);
+    if(start!==null&&start>=r)return {key,state:'active',label:'Cellular activity reported',days:null,lastDay,usage:use};
+    return gap('Positive cellular data spans a previous assignment; exact current-assignment usage is not verified.');
+  }
+  if(schedule.state==='current')return {...schedule,key,lastDay,usage:use};
+  if(last===null)return gap('Fresh matched device check-in evidence is unavailable.');
+  if(cellular&&(!use.exact90||use.dataGB!==0))return gap('Exact current 90-day cellular usage is unavailable.');
+  return {...schedule,key,lastDay,usage:use,cycle:JSON.stringify([key,rec.received,dayString(base),schedule.due])};
+}
