@@ -1,6 +1,7 @@
 import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=entra-history261231h';
 import {reconcileFleet} from './fleet-reconciliation.mjs?v=270102';
 const fetch=makeAuditedFetch("Asset Management");
+const integrationBrandBase=new URL('../assets/integration-brands/',import.meta.url);
 import {auditKey,makeAssetEvent,readAssetEvents,assetRow,assetRowsSignature,renderAssetAudit,renderDeviceHistory,sourceLifecycleStatus,currentLifecycleStatus,lifecycleStatuses} from './asset-audit.mjs?v=stock261231b';
 import {equipmentCapabilities} from '../admin/permissions.mjs?v=equipment-unified261231j';
 import {isUnassignedStock,availableInventory} from './stock-classification.mjs?v=stock261231b';
@@ -4750,7 +4751,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       chip.href=shortcut.href;chip.target='_blank';chip.rel='noopener noreferrer';chip.referrerPolicy='no-referrer';
       chip.dataset.integration=kind;chip.dataset.bars=bars;
       const brand=node('img','','asset-integration-brand');
-      brand.src=new URL('../assets/integration-brands/'+kind+'.svg',import.meta.url).href;
+      brand.src=new URL(kind+'.svg',integrationBrandBase).href;
       brand.alt='';brand.width=30;brand.height=30;brand.decoding='async';
       const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
       icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
