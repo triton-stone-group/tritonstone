@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readIntuneInventory,readIntuneSnapshot,parseIntuneSnapshot,indexIntuneDevices,indexPortalIdentifiers,intuneQuickLook,intuneDeviceHref,intuneReadError} from '../devices/intune-inventory.mjs';
+import {readIntuneInventory,readIntuneSnapshot,parseIntuneSnapshot,indexIntuneDevices,indexPortalIdentifiers,intuneQuickLook,intuneDeviceHref,intuneReadError,intuneEvidenceHealth,intuneReviewGroups,INTUNE_MAX_AGE_MS} from '../devices/intune-inventory.mjs';
 const date='2026-12-01T12:00:00Z';
 const id='00000000-0000-4000-8000-000000000001';
 const a={serial:'TEST-123',imei:'123456789012345'};
@@ -138,4 +138,33 @@ test('snapshot download refuses unexpected hosts, broken metadata and embedded c
  for(const url of ['https://evil.sharepoint.com/x','https://tritonstonela.sharepoint.com.evil.invalid/x','http://tritonstonela.sharepoint.com/x','https://fake@tritonstonela.sharepoint.com/x']){
   await assert.rejects(readIntuneSnapshot({getMetadata:async()=>response({name:'intune-snapshot.json','@microsoft.graph.downloadUrl':url}),fetcher:async()=>assert.fail('Unsafe download attempted')}));
  }
+});
+
+test('private scheduled evidence validates complete inventory and prioritizes freshness',()=>{
+ const fields=['manufacturer','model','operatingSystem','osVersion','managedDeviceOwnerType'];
+ const fixture={...Object.fromEntries(fields.map(k=>[k,''])),...device};
+ const now=Date.now(),data={schema:1,source:'intune',complete:true,total:1,refreshedUtc:new Date(now-3000).toISOString(),devices:[fixture]};
+ const current=parseIntuneSnapshot(data,now);
+ assert.equal(current.source,'snapshot');assert.equal(current.count,1);
+ assert.equal(intuneEvidenceHealth(current,now).label,'Daily snapshot current');
+ assert.equal(intuneQuickLook(a,current,local).filter,'positive');
+ assert.equal(intuneQuickLook(b,current,local).filter,'unmatched');
+ const stale=parseIntuneSnapshot({...data,refreshedUtc:new Date(now-INTUNE_MAX_AGE_MS-1).toISOString()},now);
+ assert.equal(intuneQuickLook(a,stale,local).tone,'attention');
+ assert.equal(intuneQuickLook(b,stale,local).filter,'review');
+ assert.equal(intuneEvidenceHealth(stale,now).label,'Daily sync overdue');
+ for(const bad of [{...data,complete:false},{...data,total:2},{...data,devices:[]},{...data,devices:[{...fixture,id:'invalid'}]},{...data,refreshedUtc:new Date(now+600000).toISOString()}]){
+  assert.throws(()=>parseIntuneSnapshot(bad,now));
+ }
+ assert.equal(intuneReviewGroups([a,b],stale,local),null);
+});
+test('review groups do not infer unenrolled from missing Intune evidence or other MDM',()=>{
+ const managed={...a,category:'Laptops'},otherMdm={...b,category:'Phones'};
+ const pc={serial:'TEST-789',category:'Desktops',model:'Windows workstation'},chrome={serial:'TEST-Chrome',category:'Laptops',model:'Chromebook'};
+ const missing={serial:'UNKNOWN',category:'Other'},negative={serial:'NEG-123',category:'Laptops'};
+ const all=[managed,otherMdm,pc,chrome,missing,negative];
+ const suspect={...device,id:'00000000-0000-4000-8000-000000000003',serialNumber:negative.serial,imei:'',managementAgent:'eas'};
+ const result=intuneReviewGroups(all,snapshot(device,suspect),indexPortalIdentifiers(all),r=>r===otherMdm);
+ assert.deepEqual(Object.values(result).map(rows=>rows.length),[1,1,1,1,1,1]);
+ assert.equal(result.computerReview[0],pc);assert.equal(result.otherNoMatch[0],chrome);
 });

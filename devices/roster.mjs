@@ -14,7 +14,7 @@ import {showProductPhoto} from './product-photo-render.mjs?v=applepairs1';
 import {quickMetadata,snapshotQuickLook,consoleShortcut} from './quick-look.mjs?v=270101x';
 import {parseAttSnapshot,indexAttPortalIdentifiers,attQuickLook} from './att-inventory.mjs?v=270101a';
 import {recentAssetTitle,recentAssetSummary,recentShipmentSummary,makeRecentShipmentMatcher} from './recent-activity.mjs?v=270101a';
-import {readIntuneInventory,readIntuneSnapshot,indexPortalIdentifiers,intuneQuickLook,intuneDeviceHref,intuneReadError} from './intune-inventory.mjs?v=270101c';
+import {readIntuneInventory,readIntuneSnapshot,indexPortalIdentifiers,intuneQuickLook,intuneDeviceHref,intuneReadError,intuneEvidenceHealth,intuneReviewGroups} from './intune-inventory.mjs?v=270101-sync1';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {renderDeviceConfiguration,verifiedModelDocumentation} from './device-configuration.mjs?v=verifieddocs261231';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
@@ -1448,7 +1448,8 @@ export async function mountRoster(view, signal, {
   }
   const quickClear=node('button','Clear filters');quickClear.type='button';quickClear.onclick=()=>clear.click();quickFilters.append(quickClear);
   const intuneConnect=node('button','Connect Intune as admin');intuneConnect.type='button';intuneConnect.hidden=true;quickFilters.append(intuneConnect);
-  quickToolbar.append(quickToolbarHead,quickFilters);quickToolbar.hidden=true;
+  const intuneHealth=node('p','','intune-sync-health');intuneHealth.hidden=true;intuneHealth.setAttribute('role','status');
+  quickToolbar.append(quickToolbarHead,quickFilters,intuneHealth);quickToolbar.hidden=true;
   const advanced=node('details','','advanced-filter');
   advanced.append(node('summary','Filters and sorting'),controls);
   ui.append(header,stickyControls,equipmentViews,quickToolbar,advanced,status,manager,overview,explorer,sources);
@@ -3128,9 +3129,44 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     content.append(dl);modal.append(head,content);ui.append(modal);
     modal.onclose=()=>modal.remove();modal.showModal();
   }
+  function renderIntegrationHealth(root){
+    const box=node('article','','it-panel intune-health-panel');root.prepend(box);
+    box.append(node('h2','Device integration health'));
+    const content=node('div','Checking private Intune evidence…');content.setAttribute('role','status');box.append(content);
+    if(!ready||loading||preview||demo){content.textContent='Refresh inventory to check integration evidence.';return;}
+    const generation=loadGeneration;
+    const render=(result,workspace,apple)=>{
+      if(!box.isConnected||signal.aborted||generation!==loadGeneration||!admin||preview)return;
+      content.replaceChildren();
+      const health=intuneEvidenceHealth(result),line=node('p',health.label+' · '+health.note,'intune-sync-health');line.dataset.tone=health.tone;content.append(line);
+      const otherStatus=(name,r)=>node('p',name+' · '+(!r?'Snapshot unavailable':(r.stale?'Refresh overdue':'Snapshot current')+' · '+new Date(r.time).toLocaleString('en-US',{timeZone:'America/New_York',dateStyle:'medium',timeStyle:'short'})+' ET'));
+      content.append(otherStatus('Workspace ONE',workspace),otherStatus('Apple Business Manager',apple));
+      const actions=node('div','','mdl-actions');
+      const sync=node('a','Intune sync runs ↗');sync.href='https://github.com/triton-stone-group/triton-automation/actions/workflows/intune-sync.yml';sync.target='_blank';sync.rel='noopener noreferrer';actions.append(sync);
+      const live=node('button','Check live Intune as admin');live.type='button';live.onclick=()=>{live.disabled=true;void readIntuneEvidence(true).then(value=>{if(generation!==loadGeneration||signal.aborted)return;syncQuickSnapshotGeneration();quickSnapshotResults.intune=value;render(value,workspace,apple);});};actions.append(live);content.append(actions);
+      const active=records.filter(inActiveInventory),local=intunePortalIndex();
+      const groups=intuneReviewGroups(active,result,local,r=>snapshotQuickLook('mdm',r,workspace,(local.serials.get(workspaceSerial(r.serial))||[]).length===1,true).filter==='positive');
+      if(!groups){content.append(node('p','A current successful Intune read is required before comparing enrollment.'));return;}
+      content.append(node('h3','Active equipment enrollment review'),node('p',active.length+' active assets · '+result.count+' devices in accessible Intune inventory. No exact match does not prove a device should be enrolled.'));
+      const grid=node('div','','intune-review-grid');
+      for(const [key,label,note] of [
+        ['enrolled','Enrolled','Exact device match'],
+        ['explicitNegative','Not managed / revoked','Explicit Intune evidence'],
+        ['identifierReview','Needs identifier / enrollment review','Missing, ambiguous, mismatched or pending'],
+        ['otherMdm','Workspace ONE enrolled','No Intune match; alternative management recorded'],
+        ['computerReview','Computer enrollment review','No Intune match; confirm intended management'],
+        ['otherNoMatch','Other no-match equipment','Confirm applicability or intended management']
+      ]){
+        const items=groups[key],b=node('button','','intune-review-tile');b.type='button';b.disabled=!items.length;b.append(node('strong',String(items.length)),node('span',label),node('small',note));b.onclick=()=>go(4,true,{title:label,items:new Set(items.map(rowId))});grid.append(b);
+      }
+      content.append(grid,node('p','Review only. No enrollment, assignment or asset records are changed.'));
+    };
+    void Promise.all([quickRead('intune'),quickRead('mdm'),quickRead('abm')]).then(args=>render(...args));
+  }
   async function automation(root){
     const box=node('article','','it-panel');
     root.append(box);
+    if(admin)renderIntegrationHealth(root);
     const title=node('h2','Dell inventory'),notice=node('p','Reading private settings…');
     notice.setAttribute('role','status');
     box.append(title,notice);
@@ -4101,6 +4137,14 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 #view .mdl-roster .employee-card-identity{background:#12344e;padding:12px;border-bottom:1px solid #376b98}
 #view .mdl-roster .employee-card-identity :is(button,small,b){color:#e5f5ff}
 #view .mdl-roster .employee-card-devices{border:0}
+#view .mdl-roster .intune-sync-health{margin:7px 0 2px;font-size:12px;line-height:1.5;overflow-wrap:anywhere;color:#d9e7fb}
+#view .mdl-roster .intune-sync-health[data-tone="positive"]{color:#81e8ae}
+#view .mdl-roster .intune-sync-health[data-tone="attention"]{color:#ffcf71}
+#view .mdl-roster .intune-review-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:10px;margin:12px 0}
+#view .mdl-roster .intune-review-tile{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;padding:12px;text-align:left;background:#123151;color:#e6f3ff;border:1px solid #527a9c;border-radius:10px;white-space:normal;overflow-wrap:anywhere}
+#view .mdl-roster .intune-review-tile strong{font-size:23px;color:#72c6ff}
+#view .mdl-roster .intune-review-tile small{font-size:12px;color:#c3d8ea}
+#view .mdl-roster .intune-health-panel .mdl-actions{display:flex;gap:10px;flex-wrap:wrap}
 #view .mdl-roster .asset-quick-chip[data-integration="intune"]{--brand:#72a8ff;--surface:#162f59;--border:#487de0}
 #view .mdl-roster .asset-quick-chip[data-integration="intune"] svg path{fill:currentColor;stroke:none}
 #view .mdl-roster .asset-quick-chip[data-integration="cell"] .asset-quick-label::before{content:"";display:inline-block;width:13px;height:13px;vertical-align:-2px;margin-right:4px;border-radius:50%;background:repeating-linear-gradient(170deg,#35c9ff 0 2px,#0b314a 2px 3.3px);box-shadow:0 0 5px #35c9ff55}
@@ -4173,7 +4217,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   function recordQuickStatus(r){return !inActiveInventory(r)?'historical':available(r)?'stock':hasAssignee(r)?'assigned':'unassigned';}
   let quickSnapshotGeneration=-1,quickSnapshotResults={},quickSnapshotPending=new Set();
   function syncQuickSnapshotGeneration(){
-    if(quickSnapshotGeneration!==loadGeneration){quickSnapshotGeneration=loadGeneration;quickSnapshotResults={};quickSnapshotPending=new Set();}
+    if(quickSnapshotGeneration!==loadGeneration){quickSnapshotGeneration=loadGeneration;quickSnapshotResults={};quickSnapshotPending=new Set();intuneHealth.hidden=true;intuneHealth.textContent='';}
   }
   function quickRead(kind){
     syncQuickSnapshotGeneration();
@@ -4284,6 +4328,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     quickToolbar.hidden=!quickView;quickLegend.hidden=!results;
     list.classList.toggle('equipment-quick-list',results);list.classList.toggle('equipment-card-layout',quickView&&quickLayout==='cards');
     for(const field of evidenceFields)field.hidden=!admin;
+    if(!admin||preview||loading)intuneHealth.hidden=true;
     if(quickView){const fleet=scope?.historical?records.filter(r=>!inActiveInventory(r)):scoped?equipmentScope():records.filter(inActiveInventory);quickTitle.textContent='Equipment inventory ('+fleet.length.toLocaleString()+')';for(const [value,b] of categoryBtns){const n=!value?fleet.length:fleet.filter(r=>value==='__other__'?!regularCategories.includes(r.category):r.category===value).length;const label=!value?'All equipment':value==='__other__'?'Other':value;b.textContent=label+' ('+n.toLocaleString()+')';b.setAttribute('aria-pressed',String(selectors.category.value===value));}for(const [value,b] of layoutBtns)b.setAttribute('aria-pressed',String(quickLayout===value));}
     manager.hidden=section!=='Locations'||searching||!manageLocations;
     controls.hidden=mode!=='assets';
@@ -4613,22 +4658,27 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(intuneEvidenceGeneration!==generation){intuneConnect.disabled=false;intuneConnect.textContent='Connect Intune as admin';}
     intuneEvidenceGeneration=generation;intuneConnect.hidden=true;
     intuneEvidenceRead=(async()=>{
+      let scheduled=null;
       if(!interactive){
         try{
-          const snapshot=await readIntuneSnapshot({fetcher:fetch,signal,getMetadata:async()=>graph(sharedPath('Dell Sync')+'/intune-snapshot.json',await getToken(false))});
-          if(signal.aborted||generation!==loadGeneration||!admin||preview)return null;
-          return snapshot;
-        }catch{signal.throwIfAborted();if(generation!==loadGeneration||!admin||preview)return null;}
+          scheduled=await readIntuneSnapshot({fetcher:fetch,signal,getMetadata:async()=>graph(sharedPath('Dell Sync')+'/intune-snapshot.json',await getToken(false))});
+        }catch{ /* preserve existing interactive read-only fallback */ }
+        if(signal.aborted||generation!==loadGeneration||!admin||preview)return null;
+        if(scheduled){intuneConnect.hidden=!scheduled.stale;return scheduled;}
       }
-      // Backward-compatible live lookup if the protected snapshot is missing, or
-      // the owner explicitly requests an administrator verification.
-      return readIntuneInventory({fetcher:fetch,getToken:getIntuneToken,signal,interactive});
+      try{
+        const result=await readIntuneInventory({fetcher:fetch,getToken:getIntuneToken,signal,interactive});
+        if(signal.aborted||generation!==loadGeneration||!admin||preview)return null;
+        intuneConnect.hidden=true;return result;
+      }catch(error){
+        if(signal.aborted||generation!==loadGeneration||!admin||preview)return null;
+        intuneConnect.hidden=false;return intuneReadError(error);
+      }
     })().then(result=>{
-      if(signal.aborted||generation!==loadGeneration||!admin||preview)return null;
-      intuneConnect.hidden=!!result&&!result.stale;return result;
-    }).catch(error=>{
-      if(signal.aborted||generation!==loadGeneration||!admin||preview)return null;
-      intuneConnect.hidden=false;return intuneReadError(error);
+      if(!signal.aborted&&generation===loadGeneration&&admin&&!preview){
+        const h=intuneEvidenceHealth(result);intuneHealth.textContent='Intune · '+h.label+' · '+h.note;intuneHealth.dataset.tone=h.tone;intuneHealth.hidden=false;
+      }
+      return result;
     });
     return intuneEvidenceRead;
   }
@@ -4643,7 +4693,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   };
   function attachIntuneEvidence(panel,record){
     if(!admin||!getIntuneToken||demo||!ready||preview||signal.aborted)return;
-    const evidence=node('div');evidence.append(node('p','Microsoft Intune · checking protected inventory evidence…'));panel.append(evidence);
+    const evidence=node('div');evidence.append(node('p','Microsoft Intune · checking private read-only evidence…'));panel.append(evidence);
     const generation=loadGeneration;
     const paint=result=>{
       if(!evidence.isConnected||signal.aborted||generation!==loadGeneration||!admin||preview)return;
@@ -4651,6 +4701,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       evidence.replaceChildren();
       const status=node('p','Microsoft Intune · '+lookup.value);evidence.append(status);
       if(lookup.note)evidence.append(node('p',lookup.note));
+      const health=intuneEvidenceHealth(result);evidence.append(node('p',health.label+' · '+health.note));
       const exact=intuneDeviceHref(d?.id);
       if(exact){const link=node('a','Open exact device in Microsoft Intune ↗');link.href=exact;link.target='_blank';link.rel='noopener noreferrer';link.referrerPolicy='no-referrer';evidence.append(link);}
       if(!result||result.errorCode||result.stale){

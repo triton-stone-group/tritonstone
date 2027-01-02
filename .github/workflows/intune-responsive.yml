@@ -1,0 +1,26 @@
+name: Intune responsive regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'devices/roster.mjs'
+      - 'devices/intune-inventory.mjs'
+      - 'tests/intune-responsive.cjs'
+      - '.github/workflows/intune-responsive.yml'
+permissions:
+  contents: read
+jobs:
+  responsive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install browser
+        run: |
+          npm install --no-save --no-package-lock playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Test desktop and mobile with fictional devices
+        run: node tests/intune-responsive.cjs

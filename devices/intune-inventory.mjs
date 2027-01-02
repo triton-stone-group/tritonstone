@@ -72,9 +72,10 @@ export async function readIntuneInventory({fetcher=fetch,getToken,signal,interac
     next=link||'';
   }
   // A complete accessible inventory is required for a "no match" result.
-  return {...indexIntuneDevices(devices),time:Date.now()};
+  return {...indexIntuneDevices(devices),time:Date.now(),source:'live'};
 }
 
+export const INTUNE_MAX_AGE_MS=36*3600000;
 export function parseIntuneSnapshot(data,now=Date.now()){
   const time=Date.parse(data?.refreshedUtc);
   if(data?.schema!==1||data.source!=='intune'||data.complete!==true||!Number.isFinite(time)||
@@ -88,7 +89,7 @@ export function parseIntuneSnapshot(data,now=Date.now()){
       throw fail('invalid-response','Invalid Intune snapshot record');
     ids.add(d.id.toLowerCase());
   }
-  return {...indexIntuneDevices(data.devices),time,stale:now-time>48*3600000,source:'snapshot'};
+  return {...indexIntuneDevices(data.devices),time,stale:now-time>INTUNE_MAX_AGE_MS,source:'snapshot'};
 }
 export async function readIntuneSnapshot({getMetadata,fetcher=fetch,signal}){
   signal?.throwIfAborted();
@@ -106,13 +107,36 @@ export async function readIntuneSnapshot({getMetadata,fetcher=fetch,signal}){
   return parseIntuneSnapshot(data);
 }
 
+export function intuneEvidenceHealth(result,now=Date.now()){
+  if(!result||result.errorCode||!Number.isFinite(result.time))return {tone:'attention',label:'Unavailable',note:result?.note||'No successful Intune read'};
+  const stamp=new Date(result.time).toLocaleString('en-US',{timeZone:'America/New_York',dateStyle:'medium',timeStyle:'short'})+' ET';
+  if(result.source==='snapshot'){
+    const stale=result.stale||now-result.time>INTUNE_MAX_AGE_MS;
+    return {tone:stale?'attention':'positive',label:stale?'Daily sync overdue':'Daily snapshot current',note:'Last successful sync · '+stamp};
+  }
+  return {tone:'positive',label:'Live session connected',note:'Last successful lookup · '+stamp+' · Daily sync not verified'};
+}
+export function intuneReviewGroups(records,result,local,hasOtherMdm=()=>false){
+  if(!result||result.errorCode||result.stale||result.source==='snapshot'&&Date.now()-result.time>INTUNE_MAX_AGE_MS)return null;
+  const groups={enrolled:[],explicitNegative:[],identifierReview:[],otherMdm:[],computerReview:[],otherNoMatch:[]};
+  for(const record of records){
+    const lookup=intuneQuickLook(record,result,local);
+    if(lookup.filter==='positive')groups.enrolled.push(record);
+    else if(lookup.filter==='negative')groups.explicitNegative.push(record);
+    else if(lookup.filter==='review')groups.identifierReview.push(record);
+    else if(hasOtherMdm(record))groups.otherMdm.push(record);
+    else if(/^(Laptops|Desktops)$/i.test(record.category||'')&&!/chromebook|chrome\s*os|macbook|\bimac\b|mac mini/i.test([record.model,record.type,record.os,record.title].join(' ')))groups.computerReview.push(record);
+    else groups.otherNoMatch.push(record);
+  }
+  return groups;
+}
 const positiveAgents=new Set(['mdm','easmdm','intuneclient','configurationmanagerclientmdm','configurationmanagerclientmdmeas','googleclouddevicepolicycontroller']);
 const nonMdmAgents=new Set(['eas','configurationmanagerclient','configurationmanagerclienteas']);
 export function intuneQuickLook(record,result,local){
   const verified=result?.source==='snapshot'&&Number.isFinite(result.time)?' · Verified '+date(new Date(result.time).toISOString()):'';
   const make=(value,tone,note,filter='review',match=null)=>({value,tone,note:note+verified,filter,match});
   if(!result||result.errorCode)return make('Intune lookup unavailable','attention',result?.note||'Could not verify enrollment');
-  if(result.source==='snapshot'&&(result.stale||Date.now()-result.time>48*3600000))return make('Intune snapshot overdue','attention','Daily verification overdue');
+  if(result.source==='snapshot'&&(result.stale||Date.now()-result.time>INTUNE_MAX_AGE_MS))return make('Intune snapshot overdue','attention','Daily verification overdue');
   const s=serial(record.serial),i=imei(record.imei);
   if(!s&&!i)return make('No usable device ID','attention','Serial / IMEI required');
   if(s&&(local.serials.get(s)||[]).length>1||i&&(local.imeis.get(i)||[]).length>1)return make('Device ID needs review','attention','Duplicate portal identifier');
