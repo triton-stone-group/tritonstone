@@ -8,7 +8,7 @@ import {equipmentCapabilities} from '../admin/permissions.mjs?v=equipment-unifie
 import {isUnassignedStock,availableInventory} from './stock-classification.mjs?v=stock261231b';
 import {mountStockReturn,canReturnToStock,verifyStockReturnRows} from './return-to-stock.mjs?v=stock261229a';
 import {mountBranchMap} from './branch-map.mjs?v=card-jump261229';
-import {makeWirelessState,mountWirelessReview,makeInventoryReviewState,mountInventoryQuality,validateReportManifest,findingCategory} from './wireless-reconciliation.mjs?v=reconciliation-center-270102';
+import {makeWirelessState,mountWirelessReview,makeInventoryReviewState,mountInventoryQuality,validateReportManifest,findingCategory,readBilling} from './wireless-reconciliation.mjs?v=reconciliation-center-270102';
 import {financials,portfolioMetrics} from './financials.mjs?v=universal261231a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
@@ -2029,6 +2029,56 @@ export async function mountRoster(view, signal, {
     const body=node('div','','mdl-detail-body employee-quick-body');
     const all=[...new Map([...devices,...devicesForPerson(record)].map(r=>[rowId(r),r])).values()];
     const active=all.filter(inActiveInventory),historical=all.filter(r=>!inActiveInventory(r));
+    // Employee-facing export is available only from a complete, private, admin inventory.
+    if(admin&&!impersonatorReadOnly&&!demo&&ready&&!loading&&!preview&&coreComplete&&active.length){
+      const generate=node('button','Generate Employee Equipment Summary','mdl-open');
+      generate.type='button';
+      const summary=node('section');summary.hidden=true;
+      generate.onclick=async()=>{
+        if(signal.aborted||!dialog.open||!ready||loading||preview||demo||impersonatorReadOnly)return;
+        generate.disabled=true;summary.hidden=false;summary.replaceChildren(node('p','Preparing equipment summary from saved evidence…'));
+        const generation=loadGeneration;
+        const stillCurrent=()=>!signal.aborted&&dialog.open&&generation===loadGeneration&&ready&&!loading&&!preview&&!demo&&!impersonatorReadOnly;
+        try{
+          const {renderEmployeeSummary,usageFor,safeRecipient}=await import('./employee-equipment-summary.mjs?v=270102');
+          const phones=active.some(r=>displayPhone(r.phone)||/^\d{15}$/.test(String(r.imei||'')));
+          const [billing,mdm,intune,carrier]=await Promise.all([
+            phones?readEmployeeSummaryBilling().catch(()=>null):null,
+            active.some(workspaceMobile)?quickRead('mdm').catch(()=>null):null,
+            active.some(r=>!workspaceMobile(r))?quickRead('intune').catch(()=>null):null,
+            phones?quickRead('carrier').catch(()=>null):null
+          ]);
+          if(!stillCurrent())return;
+          const serialCounts=new Map();
+          for(const r of records){const id=workspaceSerial(r.serial);serialCounts.set(id,(serialCounts.get(id)||0)+1);}
+          const entries=await Promise.all(active.map(async r=>{
+            const id=workspaceSerial(r.serial),unique=/^[A-Z0-9-]{4,64}$/.test(id)&&serialCounts.get(id)===1;
+            const mobile=workspaceMobile(r),e=mobile?snapshotQuickLook('mdm',r,mdm,unique,true):intuneQuickLook(r,intune,intunePortalIndex());
+            const last=mobile?(e.note.match(/^Last reported ([^·]+)/)?.[1]?.trim()||''):(e.match?.lastSyncDateTime?new Date(e.match.lastSyncDateTime).toLocaleDateString('en-US'):'');
+            const checked=last?Date.parse(last):NaN,stale=Number.isFinite(checked)&&Date.now()-checked>30*86400000;
+            const product=detailProduct(r);
+            let photo=null;
+            if(product&&!equipmentModelConflict(r)){
+              const img=node('img');img.style.cssText='position:absolute;width:1px;height:1px;opacity:0;pointer-events:none';summary.append(img);
+              photo=await new Promise(resolve=>{
+                let done=false;const finish=v=>{if(done)return;done=true;clearInterval(timer);clearTimeout(timeout);resolve(v);};
+                const timer=setInterval(()=>{if(img.complete&&img.naturalWidth&&img.src)finish(img);},100);
+                const timeout=setTimeout(()=>finish(null),3500);
+                showProductPhoto(img,product,()=>finish(null));
+              });
+            }
+            return {name:r.model||r.device||r.type||'Equipment',tag:valid(r.tag)?String(r.tag):'',type:r.type||'Equipment',line:String(displayPhone(r.phone)||'').replace(/\D/g,'').slice(-4),carrier:displayPhone(r.phone)?attQuickLook(r,displayPhone(r.phone),carrier,attPortalIndex()).value:'',usage:usageFor(r,billing,records),management:(mobile?'Workspace ONE: ':'Intune: ')+e.value+(stale?' · check-in overdue':''),last,photo};
+          }));
+          if(!stillCurrent())return;
+          const emails=[...new Set(active.map(r=>safeRecipient(r.employeeDirectoryEmail)).filter(Boolean))];
+          const email=emails.length===1&&!active.some(r=>r.employeeReview)?emails[0]:'';
+          await renderEmployeeSummary(summary,{name,email,items:entries});
+          if(!stillCurrent())summary.replaceChildren();
+        }catch{if(stillCurrent())summary.replaceChildren(node('p','Unable to prepare the summary. Please refresh and try again. No records were changed.'));}
+        finally{generate.disabled=false;}
+      };
+      body.append(generate,summary);
+    }
     const appendGroup=(label,items)=>{
       body.append(node('h3',label+' ('+items.length+')'));
       if(!items.length){body.append(node('p','No devices in this group.'));return;}
@@ -3444,10 +3494,10 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   const inventoryReviewStore=qualityReviewStore('inventory-quality-review-current.json');
   const reportIndexStore=qualityReviewStore('wireless-report-current.json');
   const reportStore={
-    read:async()=>{
+    read:async(kinds=['stewardship','billing'])=>{
       const pointer=await reportIndexStore.read();if(!pointer)return null;
       const manifest=validateReportManifest(pointer.data),token=await getToken(false),files={};
-      for(const kind of ['stewardship','billing']){
+      for(const kind of kinds){
         const ref=manifest[kind];if(!ref)continue;
         const path=sharedPath(ref.name),response=await graph(path,token);
         if(!response.ok)throw Error('Archived '+kind+' report unavailable ('+response.status+').');
@@ -3476,6 +3526,17 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       try{await reportIndexStore.write(validateReportManifest(next),existing?.etag||null);}catch(e){throw Error('Workbook archived, but the current report index could not be updated. Reload and try again. '+e.message);}
     }}:{})
   };
+  let employeeSummaryBillingRead=null,employeeSummaryBillingGeneration=-1;
+  function readEmployeeSummaryBilling(){
+    if(!employeeSummaryBillingRead||employeeSummaryBillingGeneration!==loadGeneration){
+      employeeSummaryBillingGeneration=loadGeneration;
+      employeeSummaryBillingRead=(async()=>{
+        const saved=await reportStore.read(['billing']);
+        return saved?.files.billing?readBilling(await readWirelessSheets(saved.files.billing,signal)):null;
+      })().catch(error=>{employeeSummaryBillingRead=null;throw error;});
+    }
+    return employeeSummaryBillingRead;
+  }
   async function readWirelessSheets(file,abortSignal){
     try{const {parseOffThread}=await import('../workbook-worker.mjs?v=1');return await parseOffThread('training',file,abortSignal);}
     catch{abortSignal.throwIfAborted();const lib=await import(parserUrl);const book=lib.read(await file.arrayBuffer(),{type:'array',raw:true,cellHTML:false});abortSignal.throwIfAborted();return book.SheetNames.map(name=>[name,lib.utils.sheet_to_json(book.Sheets[name],{header:1,raw:true,blankrows:true})]);}
