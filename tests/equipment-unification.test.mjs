@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {equipmentCapabilities,normalizeGrants,assetTabs} from '../admin/permissions.mjs';
 test('Equipment browsing and assignment edits remain independently authorized',()=>{
  assert.deepEqual(equipmentCapabilities(['asset:equipment']),{browse:true,edit:false});
@@ -40,7 +41,33 @@ test('dashboard shows five permission-filtered groups below the existing summary
  assert.match(source,/nav\.hidden=i===0/);
  assert.match(source,/availableButton\.hidden=scoped\|\|section!=='Equipment'/);
  assert.ok(source.indexOf("const row=add(root,'div','','command tech-command fleet-dashboard-grid')")<source.indexOf("const grid=add(root,'section','','asset-management-widgets')"));
- assert.match(source,/selectors\.warranty\.value='expired'/);
- assert.match(source,/shortcut\('Recent activity'/);
+ assert.match(source,/Warranty review in Equipment/);
+ assert.match(source,/related\.push\(recentActivityButton\)/);
  assert.match(source,/asset-management-widgets\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
+});
+
+test('management cards use five distinct generated WebP photos and describe permitted destinations',()=>{
+ const source=readFileSync(new URL('../devices/roster.mjs',import.meta.url),'utf8');
+ const keys=['equipment','locations','delta','reports','admin'];
+ const hashes=new Set();
+ for(const key of keys){
+  const image=readFileSync(new URL('../devices/workspace-photos/'+key+'.webp',import.meta.url));
+  assert.equal(image.toString('ascii',0,4),'RIFF');assert.equal(image.toString('ascii',8,12),'WEBP');
+  assert.ok(image.length<100000,'optimized module image');hashes.add(createHash('sha256').update(image).digest('hex'));
+ }
+ assert.equal(hashes.size,keys.length);
+ assert.match(source,/picture\.src=new URL\('\.\/workspace-photos\/'\+group\.key\+'\.webp',import\.meta\.url\)\.href/);
+ assert.match(source,/asset-management-widgets\{[^}]+grid-auto-rows:1fr/);
+ for(const route of ['equipment','assets','locations','lifecycle','financials','utilization','delta','automation','audit','sources'])assert.match(source,new RegExp('^    '+route+':\\[', 'm'));
+ assert.match(source,/guide\.hidden=!details/);
+ assert.match(source,/workspaceChoice\.hidden=primaryGroups\.length<2/);
+});
+
+test('dashboard has one navigation control per authorized destination and informational counters',()=>{
+ const source=readFileSync(new URL('../devices/roster.mjs',import.meta.url),'utf8');
+ assert.match(source,/const hero=add\(row,'article','','core'\)/);
+ assert.match(source,/main\.dataset\.assetDestination=routes\[target\]/);
+ assert.match(source,/for\(const i of group\.routes\)if\(i!==target\)shortcut\(i\)/);
+ assert.match(source,/metric\(reconciliationCount===null/);
+ assert.match(source,/slice\.addEventListener\('click',display\)/);
 });
