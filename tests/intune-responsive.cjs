@@ -168,7 +168,7 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  assert.equal(await widgets.getByRole('button',{name:'4 findings to review'}).count(),0);
  const destinations=await widgets.locator('button[data-asset-destination]').evaluateAll(els=>els.map(e=>e.dataset.assetDestination));
  assert.equal(new Set(destinations).size,destinations.length,JSON.stringify(destinations));
- assert.deepEqual([...destinations].sort(),['assets','locations','delta','lifecycle','financials','utilization','automation','audit','sources'].sort());
+ assert.deepEqual([...destinations].sort(),['assets','locations','delta','lifecycle','employee-reports','financials','utilization','automation','audit','sources'].sort());
  const widgetLayout=await widgets.evaluate(e=>({columns:getComputedStyle(e).gridTemplateColumns.split(' ').length,width:e.clientWidth,scroll:e.scrollWidth}));
  assert.equal(widgetLayout.columns,size.width>=1000?3:2);
  assert.ok(widgetLayout.scroll<=widgetLayout.width+2,JSON.stringify(widgetLayout));
@@ -181,12 +181,22 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  const guide=page.getByRole('complementary',{name:'Workspace guidance'});
  for(const [name,expected] of [['Equipment Management','Search by employee'],['Location Management','location search'],['Data Reconciliation','All findings'],['Reports & Planning','year range'],['Administration','integration status']]){
   await widgets.getByRole('button',{name:new RegExp('^'+name)}).click();
-  assert.ok(await guide.isVisible());assert.ok((await guide.innerText()).includes(expected),await guide.innerText());
+  assert.ok(await guide.isVisible());assert.ok((await guide.innerText()).includes('What can I do here?'));assert.ok((await guide.innerText()).includes(expected),await guide.innerText());
   await page.getByRole('button',{name:'Asset dashboard',exact:true}).click();
  }
  await widgets.getByRole('button',{name:/^Reports & Planning/}).click();
  const related=page.getByRole('navigation',{name:'Related asset management views'});
  assert.ok(await related.getByRole('button',{name:'Utilization Review'}).isVisible());
+ await related.getByRole('button',{name:'Employee Equipment Reports',exact:true}).click();
+ assert.ok((await guide.innerText()).includes('generate the equipment summary'));
+ const reports=page.getByRole('region',{name:'Employee Equipment Reports'});
+ await reports.getByRole('searchbox',{name:'Find employee for equipment report'}).fill('Example Pers');
+ await reports.getByRole('button',{name:'Open assigned equipment for Example Person A'}).click();
+ const employeeDialog=page.getByRole('dialog',{name:'Example Person A · Assigned devices'});
+ await employeeDialog.getByRole('button',{name:'Generate Employee Equipment Summary'}).click();
+ await employeeDialog.getByRole('heading',{name:'Employee equipment summary',exact:true}).waitFor({timeout:20000});
+ assert.ok(await employeeDialog.getByRole('button',{name:'Create and open Outlook draft'}).isVisible());
+ await employeeDialog.getByRole('button',{name:'Close',exact:true}).click();
  await related.getByRole('button',{name:'Financials',exact:true}).click();
  assert.ok((await guide.innerText()).includes('purchase costs'));
  await page.getByRole('combobox',{name:'Asset management workspace'}).selectOption('admin');
@@ -194,7 +204,7 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  await related.getByRole('button',{name:'Audit log',exact:true}).click();
  assert.ok((await guide.innerText()).includes('Filter activity'));
  await related.getByRole('button',{name:'Sources & specifications',exact:true}).click();
- assert.ok((await guide.innerText()).includes('inventory workbooks'));
+ assert.ok((await guide.innerText()).includes('inventory files'));
  await page.getByRole('button',{name:'Asset dashboard',exact:true}).click();
  console.log('PASS consolidated dashboard widgets and workspace guidance',size.width,widgetLayout,cards);
  assert.deepEqual(errors,[]);
