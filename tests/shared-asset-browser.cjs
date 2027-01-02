@@ -185,6 +185,10 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  await page.screenshot({path:'.audit-local/shared-global-'+size.width+'.png'});
  assert.deepEqual(errors,[]);
  console.log('PASS',size,dimensions,'transfer/retirement saved, reopened; global and empty history');
+ await page.goto(base+'/?inventory=employee-reports&viewer=1');
+ await page.getByRole('group',{name:'Equipment view'}).waitFor();
+ assert.equal(await page.getByRole('region',{name:'Employee Equipment Reports'}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'Employee Equipment Reports',exact:true}).count(),0);
  await page.goto(base+'/?inventory=audit&viewer=1');
  const equipmentViews=page.getByRole('group',{name:'Equipment view'});await equipmentViews.waitFor();
  assert.equal(await page.getByRole('button',{name:'Audit log',exact:true}).count(),0);

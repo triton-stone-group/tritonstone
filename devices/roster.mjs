@@ -1573,7 +1573,7 @@ export async function mountRoster(view, signal, {
   if(canViewAutomation){sections.push('Automation Center');routes.push('automation');}
   if(admin){sections.push('Audit log');routes.push('audit');}
   if(canReviewDelta){sections.push('Delta');routes.push('delta');}
-  if(admin&&!impersonatorReadOnly){sections.push('Utilization Review');routes.push('utilization');}
+  if(admin&&!impersonatorReadOnly){sections.push('Utilization Review','Employee Equipment Reports');routes.push('utilization','employee-reports');}
   const allowedSection=i=>i===1||i===4?canReadEquipment:admin||(assetOperator&&permissions.includes('asset:'+routes[i]));
   const firstAllowed=()=>routes.findIndex((_,i)=>allowedSection(i));
   const navButtons=sections.map((name,i)=>{
@@ -1581,29 +1581,31 @@ export async function mountRoster(view, signal, {
     btn.type='button';btn.onclick=()=>go(i);return btn;
   });
   const primaryGroups=[
-    {label:'Equipment Management',key:'equipment',routes:[1],target:4,description:'Find devices, check assignments, stock and warranties.',action:'Find equipment',icon:'▣',accent:'#79d4ff'},
-    {label:'Location Management',key:'locations',routes:[2],description:'See where equipment is assigned and review unmatched locations.',action:'Browse locations',icon:'⌖',accent:'#6ee7b7'},
-    {label:'Data Reconciliation',key:'delta',routes:[routes.indexOf('delta')],reconciliation:true,description:'Compare inventory, carrier and API records; save review decisions.',action:'Open review queue',icon:'◎',accent:'#fbbf24'},
-    {label:'Reports & Planning',key:'reports',routes:['lifecycle','financials','utilization'].map(r=>routes.indexOf(r)),group:true,description:'Review warranty coverage, replacement budgets and device usage.',action:'Open reports',icon:'▥',accent:'#c4b5fd'},
-    {label:'Administration',key:'admin',routes:['automation','audit','sources'].map(r=>routes.indexOf(r)),group:true,description:'Monitor syncs, manage source files and review activity.',action:'Open administration',icon:'⚙',accent:'#cbd5e1'}
+    {label:'Equipment Management',key:'equipment',routes:[1],target:4,description:'Find equipment, see who it is assigned to, check available inventory and manage device records.',action:'Find equipment',icon:'▣',accent:'#79d4ff'},
+    {label:'Location Management',key:'locations',routes:[2],description:'View equipment by branch and see where company assets are located.',action:'Browse locations',icon:'⌖',accent:'#6ee7b7'},
+    {label:'Data Reconciliation',key:'delta',routes:[routes.indexOf('delta')],reconciliation:true,description:'Identify, investigate and resolve differences between our equipment records and connected systems.',action:'Open review queue',icon:'◎',accent:'#fbbf24'},
+    {label:'Reports & Planning',key:'reports',routes:['lifecycle','employee-reports','financials','utilization'].map(r=>routes.indexOf(r)),group:true,description:'Create employee equipment reports, review equipment costs, monitor usage and plan replacements.',action:'Open reports',icon:'▥',accent:'#c4b5fd'},
+    {label:'Administration',key:'admin',routes:['automation','audit','sources'].map(r=>routes.indexOf(r)),group:true,description:'Manage system integrations, automated processes, data sources and audit history.',action:'Open administration',icon:'⚙',accent:'#cbd5e1'}
   ].map(g=>({...g,routes:g.routes.filter(i=>i>=0&&allowedSection(i)&&(i!==5||admin))})).filter(g=>g.routes.length);
   let reconciliationCount=null;
+  let employeeReportQuery='';
   // Route-specific guidance is presentation-only. Existing access checks, actions,
   // stored records and source requests remain the authority for each workflow.
   const workspaceGuide={
-    equipment:['Equipment Management','Search by employee, device name, asset tag, serial or IMEI. Browse models for an overview, or select a device for assignments, service status and history.'],
-    assets:['Equipment Management','Search by employee, device name, asset tag, serial or IMEI. Use Available inventory for stock, Filters and sorting for warranty status, or open a device for details.'],
-    locations:['Location Management','Use the location search or select a map pin to find a branch. Open its equipment list or review unmatched location records.'],
-    lifecycle:['Reports & Planning · Lifecycle','Choose a year range and report type to see warranty expirations and planned replacements. Select a count to inspect the underlying devices.'],
-    financials:['Reports & Planning · Financials','Review recorded purchase costs and replacement estimates. Open linked invoices and drill into device groups where available.'],
-    utilization:['Reports & Planning · Utilization Review','Start with due or overdue reviews, inspect the available activity evidence, then record a completed review or confirm placement in service.'],
-    delta:['Data Reconciliation','Start in All findings, search for an asset, and compare the displayed sources. Save an evidence-based review decision; this does not change asset or carrier records.'],
-    automation:['Administration · Automation Center','Check the latest integration status and scheduled updates. Review exceptions and use the available sync controls only when needed.'],
-    audit:['Administration · Audit log','Filter activity to research an asset or change. Open its equipment record for the full history, or choose Recent activity for equipment and shipments.'],
-    sources:['Administration · Sources & specifications','Inspect inventory workbooks and Dell specification imports. Review source status before performing any authorized import.']
+    equipment:['Equipment Management','Search by employee, device name or asset number. Browse equipment models, select a device to see its details, or check available stock.'],
+    assets:['Equipment Management','Search by employee, device name or asset number. Use Available inventory for stock, Filters and sorting for warranty status, or open a device to view or manage its record.'],
+    locations:['Location Management','Use the location search or select a map pin to find a branch. Open the equipment list to see assigned devices or check unmatched locations.'],
+    lifecycle:['Reports & Planning · Lifecycle','Choose a year range to see expiring warranties and equipment due for replacement. Select a total to see which devices are included.'],
+    'employee-reports':['Reports & Planning · Employee Equipment Reports','Search for an employee, open their assigned equipment, then generate the equipment summary. Review the report, download it or create an unsent Outlook draft when available.'],
+    financials:['Reports & Planning · Financials','Review purchase costs and replacement estimates. Open invoices or select an equipment group to see its costs.'],
+    utilization:['Reports & Planning · Utilization Review','See equipment due for a 90-day review. Check the recorded activity and confirm the review or placement date when appropriate. Missing evidence does not mean the device was unused.'],
+    delta:['Data Reconciliation','Start in All findings. Choose a discrepancy, compare the available records and save your review decision. Saving a review does not change the original equipment or carrier records.'],
+    automation:['Administration · Automation Center','Check integration status and scheduled updates. Review errors and use the available update controls only when needed.'],
+    audit:['Administration · Audit log','Filter activity by equipment or search for a change. Open a device to see its full history, or choose Recent activity to see equipment and shipments.'],
+    sources:['Administration · Sources & specifications','Check which files supply the equipment records, including inventory files and Dell specifications. Review their status before importing an authorized file.']
   };
   const guide=node('aside','','asset-workspace-guide');guide.hidden=true;guide.setAttribute('aria-label','Workspace guidance');
-  const guideTitle=node('strong'),guideText=node('p');guide.append(guideTitle,guideText);
+  const guideTitle=node('strong'),guidePrompt=node('span','What can I do here?','asset-guide-prompt'),guideText=node('p');guide.append(guideTitle,guidePrompt,guideText);
   stickyControls.after(guide);
   function displayReconciliationCount(n){reconciliationCount=n;for(const el of ui.querySelectorAll('[data-rc-count]')){el.textContent=n===null?'':String(n);el.hidden=n===null;} }
   const backToDashboard=node('button','Asset dashboard');backToDashboard.type='button';backToDashboard.onclick=()=>go(0);
@@ -1657,6 +1659,7 @@ export async function mountRoster(view, signal, {
     if(demo)setDemo(false);
     demoButton.hidden=sections[i]!=='Lifecycle';
     if(i!==2)locationQuery='';
+    if(sections[i]!=='Employee Equipment Reports')employeeReportQuery='';
     section=sections[i];ui.classList.toggle('reconciliation-view',section==='Delta');scope=subset;equipmentPath=i===1?selectedEquipment:null;limit=8;
     search.hidden=false;
     if(save)startCategory=null;
@@ -1667,6 +1670,7 @@ export async function mountRoster(view, signal, {
     if(section==='Audit log')heading.lastChild.textContent='Administrator view · all equipment activity';
     if(section==='Delta')heading.lastChild.textContent='Source and carrier reconciliation · review only';
     if(section==='Utilization Review')heading.lastChild.textContent='90-day review calendar · drafts only';
+    if(section==='Employee Equipment Reports')heading.lastChild.textContent='Find an employee and prepare their equipment report';
     overview.hidden=mode!=='overview';explorer.hidden=mode!=='assets';sources.hidden=mode!=='sources';
     updateNavigation(i);
     search.value='';for(const [key,input] of Object.entries(selectors))input.value=key==='sort'?'title':'';
@@ -3730,6 +3734,32 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       carrierEvidence=carrier;apiLookup=lookups;apiCases=apiReviewCases(active,{rowId,lookups,evidence});apiDecisions=readApiDecisions(saved?.data);apiETag=saved?.etag||null;apiState='ready';refresh();
     }).catch(e=>{if(!signal.aborted){apiState='unavailable';apiError=e.message||'API reconciliation could not be opened.';refresh();}});
   }
+  function renderEmployeeReports(root){
+    const add=(parent,tag,text='',cls='')=>{const e=node(tag,text,cls);parent.append(e);return e;};
+    const panel=add(root,'section','','employee-reports-panel');panel.setAttribute('aria-label','Employee Equipment Reports');
+    add(panel,'h2','Employee Equipment Reports');
+    if(!admin||impersonatorReadOnly||demo||!ready||loading||preview||!coreComplete){add(panel,'p','Refresh inventory to prepare a report from current equipment records.');return;}
+    const assignees=records.filter(r=>inActiveInventory(r)&&hasAssignee(r));
+    const field=add(panel,'label','Employee name or username'),input=add(field,'input');input.type='search';input.placeholder='Search by employee name or username';input.value=employeeReportQuery;input.setAttribute('aria-label','Find employee for equipment report');
+    const result=add(panel,'p','','employee-report-result');result.setAttribute('role','status');
+    const list=add(panel,'div','','employee-report-list');
+    const render=()=>{
+      list.replaceChildren();const query=input.value.trim();
+      if(!query){result.textContent='Enter an employee name to find their assigned equipment.';return;}
+      const byName=employeeSearchMatcher(assignees,query),byAccount=accountSearchMatcher(assignees,query);
+      const groups=new Map();
+      for(const r of assignees){if(!byName?.(r)&&!byAccount?.(r))continue;const key=r.employeeKey||'observed:'+employeeNameKey(r.person);if(!groups.has(key))groups.set(key,r);}
+      const matches=[...groups.values()].sort((a,b)=>(a.employeeName||a.person).localeCompare(b.employeeName||b.person));
+      result.textContent=matches.length?matches.length+' matching employee'+(matches.length===1?'':'s'):'No employees with active assigned equipment match this search.';
+      for(const record of matches){
+        const devices=devicesForPerson(record),active=devices.filter(inActiveInventory);const name=record.employeeName||record.person;
+        const item=add(list,'article','','employee-report-person');const detail=add(item,'div');add(detail,'strong',name);add(detail,'small',active.length+' active device'+(active.length===1?'':'s')+(record.employeeLocation||record.location?' · '+(record.employeeLocation||record.location):''));
+        if(record.employeeReview)add(detail,'small','Check employee identity before creating a report.');
+        const open=add(item,'button','Open assigned equipment','mdl-open');open.type='button';open.setAttribute('aria-label','Open assigned equipment for '+name);open.onclick=()=>{if(admin&&!impersonatorReadOnly&&ready&&!loading&&!preview&&coreComplete)openAssignedDevices(record,devices);};
+      }
+    };
+    input.oninput=()=>{employeeReportQuery=input.value;render();};render();
+  }
   async function renderUtilization(root){
     const el=(p,t,v='',c='')=>{const e=node(t,v,c);p.append(e);return e;};
     const box=el(root,'section','','delta-panel reconciliation-center');
@@ -3799,6 +3829,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     overview.replaceChildren(root);
     if(canReviewDelta&&!demo&&section==='Delta'){renderDelta(root);return}
     if(admin&&!impersonatorReadOnly&&!demo&&section==='Utilization Review'){void renderUtilization(root);return}
+    if(admin&&!impersonatorReadOnly&&!demo&&section==='Employee Equipment Reports'){renderEmployeeReports(root);return}
     if(canViewAutomation&&!demo&&section==='Automation Center'){automation(root);return}
     const add=(parent,tag,txt='',cls='')=>{const el=node(tag,txt,cls);parent.append(el);return el};
     const button=(parent,label,fn,cls='')=>{const b=add(parent,'button',label,cls);b.onclick=fn;return b};
@@ -4151,7 +4182,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
           const target=group.target??group.routes[0];
           const main=button(card,'',()=>go(target),'asset-widget-main');main.type='button';main.dataset.assetDestination=routes[target];
           const picture=add(main,'img','','asset-widget-picture');picture.src=new URL('./workspace-photos/'+group.key+'.webp',import.meta.url).href;picture.alt='';picture.loading='lazy';picture.decoding='async';
-          const copy=add(main,'span','','asset-widget-copy');add(copy,'strong',group.label);add(copy,'small',group.description);
+          const copy=add(main,'span','','asset-widget-copy');add(copy,'strong',group.label);add(copy,'small',group.key==='reports'&&!group.routes.includes(routes.indexOf('employee-reports'))?'Review equipment costs, monitor usage and plan replacements as permitted.':group.description);
           add(copy,'span',group.group?'Open '+sections[target]:group.action,'asset-widget-open');
           const links=add(card,'div','','asset-widget-links');
           const shortcut=(i)=>{const b=button(links,sections[i],()=>go(i),'asset-widget-shortcut');b.type='button';b.dataset.assetDestination=routes[i];return b;};
@@ -4437,6 +4468,16 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 #view .mdl-roster .asset-workspace-guide{display:grid;gap:4px;padding:12px 14px;border:1px solid #41688d;border-left:3px solid #78c9f8;border-radius:9px;background:#142c46;min-width:0}
 #view .mdl-roster .asset-workspace-guide[hidden]{display:none!important}
 #view .mdl-roster .asset-workspace-guide strong{font-size:14px;color:#e9f5ff}
+#view .mdl-roster .asset-guide-prompt{color:#a8d7ff;font-size:12px;font-weight:700}
+#view .mdl-roster .employee-reports-panel{display:grid;gap:12px;min-width:0;padding:16px;border:1px solid #41688d;border-radius:12px;background:#142c46;color:#e9f5ff}
+#view .mdl-roster .employee-reports-panel h2,#view .mdl-roster .employee-reports-panel p{margin:0}
+#view .mdl-roster .employee-reports-panel label{display:grid;gap:6px;font-weight:700}
+#view .mdl-roster .employee-reports-panel input{width:100%;min-width:0;min-height:44px;box-sizing:border-box;padding:10px;border:1px solid #6b8eaf;border-radius:8px;background:#102438;color:#e9f5ff}
+#view .mdl-roster .employee-report-list{display:grid;gap:8px}
+#view .mdl-roster .employee-report-person{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;padding:12px;background:#203e5e;border:1px solid #426488;border-radius:8px;flex-wrap:wrap}
+#view .mdl-roster .employee-report-person>div{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+#view .mdl-roster .employee-report-person small{color:#d2e4f4}
+#view .mdl-roster .employee-report-person button{min-height:44px;max-width:100%;white-space:normal}
 #view .mdl-roster .asset-workspace-guide p{margin:0;color:#cddff0;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 #view .mdl-roster .asset-workspace-guide[data-workspace="locations"]{border-left-color:#6ee7b7}
 #view .mdl-roster .asset-workspace-guide[data-workspace="delta"]{border-left-color:#fbbf24}
@@ -4722,7 +4763,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     advanced.firstChild.textContent='Filters and sorting'+(activeFilters?' · '+activeFilters+' active':'');
     quickToolbar.hidden=true;quickColumns.hidden=true;quickLegend.hidden=true;
     if(demo){availableButton.hidden=true;quickAccess.classList.add('asset-search-only');overview.hidden=false;explorer.hidden=controls.hidden=manager.hidden=sources.hidden=true;status.textContent='';dashboard();return}
-    if((canReviewDelta&&section==='Delta')||(admin&&!impersonatorReadOnly&&section==='Utilization Review')){overview.hidden=false;explorer.hidden=controls.hidden=manager.hidden=sources.hidden=true;search.hidden=true;availableButton.hidden=true;status.textContent='';dashboard();return;}
+    if((canReviewDelta&&section==='Delta')||(admin&&!impersonatorReadOnly&&['Utilization Review','Employee Equipment Reports'].includes(section))){overview.hidden=false;explorer.hidden=controls.hidden=manager.hidden=sources.hidden=true;search.hidden=true;availableButton.hidden=true;status.textContent='';dashboard();if(section==='Employee Equipment Reports')void ensureEmployees();return;}
     const searching=!!search.value.trim(),scoped=section==='Equipment'&&!!equipmentPath,results=searching||mode==='assets'||(scoped&&!!equipmentPath.model);
     overview.hidden=(!scoped&&searching)||mode!=='overview';
     search.placeholder=scope?.historical?'Search retired and disposed devices…':scoped?'Search within selected equipment…':section==='Equipment'||section==='Dashboard'?'Search IT assets…':'Search IT assets across locations…';
