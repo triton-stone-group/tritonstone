@@ -15,6 +15,8 @@ visible alongside the images and status evidence stays independent.
   https://cdn-dynmedia-1.microsoft.com/is/content/microsoftcorp/3421301-Microsoft-Intune
 - `apple.svg`: Apple corporate mark from https://www.apple.com/ navigation;
   its viewBox is cropped to remove navigation padding, with the original path unchanged.
+  White monochrome fill provides contrast on the dark integration cards; the other
+  three brand marks retain their original colors. All four have transparent backgrounds.
 
 All images are served locally with the portal; no third-party image requests
 are made when viewing asset records.
