@@ -66,6 +66,7 @@ try {
   const {attQuickLook,parseAttSnapshot,indexAttPortalIdentifiers}=await import('/devices/att-inventory.mjs');
   const {intuneQuickLook,intuneDeviceHref,parseIntuneSnapshot,indexPortalIdentifiers}=await import('/devices/intune-inventory.mjs');
   const node=(tag,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e};
+  const integrationBrandBase=new URL('/assets/integration-brands/',location.href);
   let admin=true,demo=false,ready=true,preview=false,loadGeneration=1,signal={aborted:false};
   const appleAsset=r=>/iphone/i.test(r.model),displayPhone=v=>v||'',workspaceSerial=v=>v?.trim().toUpperCase()||'';
   const record={model:'iPhone 16 Pro Max',serial:'TEST123',imei:'123456789012345',phone:'(555) 555-0100',sources:[]};
@@ -84,6 +85,8 @@ try {
  },quickEvidence);
  await page.waitForFunction(()=>document.querySelectorAll('.asset-quick-chip.asset-quick-tone-positive').length===8);
  assert.equal(await page.locator('.asset-quick-chip').count(),8);
+ assert.equal(await page.locator('.asset-integration-brand').count(),8);
+ assert.ok(await page.locator('.asset-integration-brand').evaluateAll(async imgs=>{await Promise.all(imgs.map(img=>img.decode()));return imgs.every(img=>img.naturalWidth>0);}));
  for(const [kind,value] of [['mdm','Enrolled'],['intune','Enrolled'],['apple','Assigned']]){
   const chips=page.locator('.asset-quick-chip[data-integration="'+kind+'"]');
   assert.equal(await chips.count(),2);
