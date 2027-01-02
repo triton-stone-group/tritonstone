@@ -134,7 +134,7 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  await center.getByRole('heading',{name:'Data Reconciliation Center'}).waitFor();
  await center.getByText('Outstanding work items',{exact:false}).waitFor({timeout:20000});
  assert.equal(await center.locator('.rc-count strong').innerText(),'4');
- assert.match(await center.locator('.rc-summary').innerText(),/5 source findings · 1 grouped/);
+ assert.match(await center.locator('.rc-summary').innerText(),/5 source findings across 4 identity-grouped work items; 1 related findings grouped/);
  assert.equal(await center.locator('.rc-card').count(),4);
  await center.getByRole('button',{name:/^API reconciliation \(/}).click();
  assert.equal(await center.locator('.rc-card').count(),4);
