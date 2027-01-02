@@ -2042,7 +2042,7 @@ export async function mountRoster(view, signal, {
         const generation=loadGeneration;
         const stillCurrent=()=>!signal.aborted&&dialog.open&&generation===loadGeneration&&ready&&!loading&&!preview&&!demo&&!impersonatorReadOnly;
         try{
-          const {renderEmployeeSummary,usageFor,safeRecipient,findVerifiedRecipient}=await import('./employee-equipment-summary.mjs?v=verified-270102');
+          const {renderEmployeeSummary,usageFor,safeRecipient,findVerifiedRecipient}=await import('./employee-equipment-summary.mjs?v=outlook-verified-270102d');
           const phones=active.some(r=>displayPhone(r.phone)||/^\d{15}$/.test(String(r.imei||'')));
           const [billing,mdm,intune,carrier,report90,recipientEvidence]=await Promise.all([
             phones?readEmployeeSummaryBilling().catch(()=>null):null,
@@ -3625,14 +3625,14 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         const file=input.files?.[0];if(!file)return;save.disabled=true;info.textContent='Validating report…';
         try{
           if(file.size>5*1024*1024)throw Error('Report exceeds the maximum size.');
-          const {validate90DayReport,parse90DaySheets}=await import('./employee-equipment-summary.mjs?v=verified-270102');
+          const {validate90DayReport,parse90DaySheets}=await import('./employee-equipment-summary.mjs?v=outlook-verified-270102d');
           const data=/\.json$/i.test(file.name)?JSON.parse(await file.text()):parse90DaySheets(await readWirelessSheets(file,signal),file.name);const validReport=validate90DayReport(data);
           const prior=await usage90Store.read();await usage90Store.write(data,prior?.etag||null);
           usage90Read=Promise.resolve(data);usage90Generation=loadGeneration;
           info.textContent='Saved '+validReport.lines.length+' verified line totals · '+validReport.start+' to '+validReport.end+'.';input.value='';
         }catch(e){info.textContent=e.message||'Usage report was not saved.';}finally{save.disabled=!input.files?.[0];}
       };
-      void read90DayUsage().then(async data=>{if(!data||!info.isConnected)return;const {validate90DayReport}=await import('./employee-equipment-summary.mjs?v=verified-270102');const v=validate90DayReport(data);info.textContent='Saved 90-day source: '+v.source+' · '+v.start+' to '+v.end+' · '+v.lines.length+' verified line totals.';}).catch(()=>{});
+      void read90DayUsage().then(async data=>{if(!data||!info.isConnected)return;const {validate90DayReport}=await import('./employee-equipment-summary.mjs?v=outlook-verified-270102d');const v=validate90DayReport(data);info.textContent='Saved 90-day source: '+v.source+' · '+v.start+' to '+v.end+' · '+v.lines.length+' verified line totals.';}).catch(()=>{});
     }
     const prev=add(navRow,'button','Previous'),pos=add(navRow,'span'),next=add(navRow,'button','Next');prev.type=next.type='button';
     const select=step=>{qualityStep=currentStep=step;sourceFilter=step;legacy=null;overview.hidden=false;inv.hidden=wire.hidden=true;back.hidden=true;for(const [k,b] of [['all',all],['inventory',first],['wireless',second],['api',third]])b.setAttribute('aria-pressed',String(k===step));page=0;refresh();};
@@ -3706,7 +3706,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     select(currentStep);
     if(!admin||!ready||demo||impersonatorReadOnly){apiState='unavailable';refresh();return;}
     const generation=loadGeneration;
-    void Promise.all([read90DayUsage(),import('./employee-equipment-summary.mjs?v=verified-270102')]).then(([data,module])=>{if(container.isConnected&&!signal.aborted&&generation===loadGeneration){usage90Evidence=data;usage90Assess=module.usageFor;refresh();}}).catch(()=>{});
+    void Promise.all([read90DayUsage(),import('./employee-equipment-summary.mjs?v=outlook-verified-270102d')]).then(([data,module])=>{if(container.isConnected&&!signal.aborted&&generation===loadGeneration){usage90Evidence=data;usage90Assess=module.usageFor;refresh();}}).catch(()=>{});
     void Promise.all([quickRead('intune'),quickRead('mdm'),quickRead('abm'),apiStore.read(),quickRead('carrier').catch(()=>null)]).then(([result,workspace,apple,saved,carrier])=>{
       if(!container.isConnected||signal.aborted||generation!==loadGeneration)return;
       if(!result||result.errorCode||[result,workspace,apple].some(r=>!r||r.stale||!Number.isFinite(r.time)||Date.now()-r.time>36*3600000))throw Error('A current successful snapshot from all three APIs is required.');
