@@ -41,12 +41,14 @@ export function normalizeReviewAssets({mdl,carrier,directory,utils}){
 export function planAssetDrafts({records,events=[],checkpoint,report,intune,workspace,recipients,claims=[],now=Date.now()}){
   assetReviewState(checkpoint);
   if(!Array.isArray(records)||!records.length||!Array.isArray(claims))throw Error('Complete asset inventory and claim history required');
-  const claimed=new Set(claims),groups=new Map(),counts={assigned:0,current:0,active:0,upcoming:0,due:0,overdue:0,evidence:0,recipientGap:0,alreadyClaimed:0,drafts:0};
+  const claimed=new Set(claims),groups=new Map(),evidenceReasons={},assessments=[],counts={assigned:0,current:0,active:0,upcoming:0,due:0,overdue:0,evidence:0,recipientGap:0,alreadyClaimed:0,drafts:0};
   for(const a of records){
     if(!isActive(a)||isUnassignedStock(a.person))continue;
     counts.assigned++;
     const x=assetInactivity({asset:a,all:records,checkpoint,assignment:assignmentBaseline([a],events,nameKey),report,intune,workspace,now});
     counts[x.state]=(counts[x.state]||0)+1;
+    if(x.state==='evidence')evidenceReasons[x.reason]=(evidenceReasons[x.reason]||0)+1;
+    assessments.push({asset:a,review:x});
     const k=a.employeeKey;
     if(!k||a.employeeReview)continue;
     if(!groups.has(k))groups.set(k,{assets:[],due:[]});const g=groups.get(k);g.assets.push(a);
@@ -68,5 +70,5 @@ export function planAssetDrafts({records,events=[],checkpoint,report,intune,work
     plans.push({id,cycles,to:email,cc:EQUIPMENT_REVIEW_CC,subject:'IT equipment review — '+name,name,items,body:emailText(name,items)});
   }
   counts.drafts=plans.length;
-  return {counts,plans};
+  return {counts,plans,evidenceReasons,assessments};
 }
