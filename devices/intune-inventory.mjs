@@ -2,6 +2,30 @@
 // or written back to the asset inventory. Request only the fields needed by the UI.
 const endpoint='https://graph.microsoft.com/v1.0/deviceManagement/managedDevices';
 const fields=['id','serialNumber','imei','manufacturer','model','operatingSystem','osVersion','managementAgent','deviceRegistrationState','enrolledDateTime','lastSyncDateTime','complianceState','managedDeviceOwnerType'];
+export function intuneReadError(error){
+  const code=typeof error?.intuneCode==='string'?error.intuneCode:'unknown';
+  const notes={
+    'session':'Portal owner session changed; sign in again',
+    'auth-account':'Microsoft returned an unexpected organization/account',
+    'auth-scope':'Microsoft did not issue the required Intune scope',
+    'auth-interaction':'Microsoft needs an interactive administrator sign-in',
+    'auth-cancel':'Microsoft sign-in was cancelled',
+    'auth-popup':'Microsoft sign-in popup was blocked or interrupted',
+    'auth-network':'Microsoft authentication was unreachable',
+    'auth-other':'Microsoft authentication failed',
+    'graph-400':'Microsoft Graph rejected the inventory query (400)',
+    'graph-401':'Microsoft Graph rejected the access token (401)',
+    'graph-403':'Microsoft Graph denied this account access (403)',
+    'graph-429':'Microsoft Graph is throttling requests (429)',
+    'graph-other':'Microsoft Graph inventory request failed',
+    'invalid-response':'Microsoft Graph returned an incomplete or invalid inventory',
+    'network':'Microsoft Graph could not be reached',
+    'unknown':'Could not verify enrollment'
+  };
+  const microsoftCode=/^AADSTS\d{4,10}$/.test(error?.microsoftCode||'')?' · '+error.microsoftCode:'';
+  return {errorCode:Object.hasOwn(notes,code)?code:'unknown',note:(notes[code]||notes.unknown)+microsoftCode};
+}
+const fail=(code,message)=>Object.assign(Error(message),{intuneCode:code});
 const txt=value=>typeof value==='string'?value.trim().slice(0,150):'';
 const serial=value=>{const s=txt(value).toUpperCase();return /^[A-Z0-9-]{4,64}$/.test(s)&&! /^(?:UNKNOWN|NOT-AVAILABLE|NONE|NULL|N-A|UNSPECIFIED|0+|123456789|DEFAULTSTRING|TOBEFILLEDBYOEM)$/.test(s)?s:'';};
 const imei=value=>{const i=txt(value);return /^\d{14,16}$/.test(i)&&!/^0+$/.test(i)?i:'';};
@@ -16,7 +40,7 @@ export function indexPortalIdentifiers(records){
 export function indexIntuneDevices(devices){
   const serials=new Map(),imeis=new Map(),ids=new Set();
   for(const raw of devices){
-    if(!raw||typeof raw!=='object'||Array.isArray(raw)||!txt(raw.id)||ids.has(txt(raw.id)))throw Error('Invalid or duplicated Intune device record');
+    if(!raw||typeof raw!=='object'||Array.isArray(raw)||!txt(raw.id)||ids.has(txt(raw.id)))throw fail('invalid-response','Invalid or duplicated Intune device record');
     const d=Object.fromEntries(fields.map(k=>[k,txt(raw[k])]));
     ids.add(d.id);add(serials,serial(d.serialNumber),d);add(imeis,imei(d.imei),d);
   }
@@ -24,25 +48,27 @@ export function indexIntuneDevices(devices){
 }
 export async function readIntuneInventory({fetcher=fetch,getToken,signal,interactive=false}){
   const token=await getToken(interactive);
-  if(typeof token!=='string'||!token)throw Error('Intune authorization unavailable');
+  if(typeof token!=='string'||!token)throw fail('auth-scope','Intune authorization unavailable');
   signal?.throwIfAborted();
   let next=endpoint+'?'+new URLSearchParams({'$select':fields.join(','),'$top':'100'});
   const visited=new Set(),devices=[];
   while(next){
     signal?.throwIfAborted();
     const url=new URL(next);
-    if(url.origin!=='https://graph.microsoft.com'||url.pathname.toLowerCase()!=='/v1.0/devicemanagement/manageddevices'||url.username||url.password||url.hash||visited.has(url.href)||visited.size>=100)throw Error('Invalid Intune pagination');
+    if(url.origin!=='https://graph.microsoft.com'||url.pathname.toLowerCase()!=='/v1.0/devicemanagement/manageddevices'||url.username||url.password||url.hash||visited.has(url.href)||visited.size>=100)throw fail('invalid-response','Invalid Intune pagination');
     visited.add(url.href);
-    const reply=await fetcher(url.href,{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json'},cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal});
-    if(!reply.ok)throw Error('Intune read failed ('+reply.status+')');
-    const body=await reply.json();signal?.throwIfAborted();
-    if(!Array.isArray(body?.value)||devices.length+body.value.length>10000)throw Error('Invalid Intune inventory result');
+    let reply;
+    try{reply=await fetcher(url.href,{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json'},cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal});}
+    catch(error){signal?.throwIfAborted();throw fail('network','Intune network request failed');}
+    if(!reply.ok)throw fail([400,401,403,429].includes(reply.status)?'graph-'+reply.status:'graph-other','Intune read failed');
+    let body;try{body=await reply.json();}catch{throw fail('invalid-response','Invalid Intune JSON');}signal?.throwIfAborted();
+    if(!Array.isArray(body?.value)||devices.length+body.value.length>10000)throw fail('invalid-response','Invalid Intune inventory result');
     for(const raw of body.value){
-      if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Invalid Intune device record');
+      if(!raw||typeof raw!=='object'||Array.isArray(raw))throw fail('invalid-response','Invalid Intune device record');
       devices.push(Object.fromEntries(fields.map(k=>[k,txt(raw[k])])));
     }
     const link=body['@odata.nextLink'];
-    if(link!=null&&typeof link!=='string')throw Error('Invalid Intune pagination');
+    if(link!=null&&typeof link!=='string')throw fail('invalid-response','Invalid Intune pagination');
     next=link||'';
   }
   // A complete accessible inventory is required for a "no match" result.
@@ -52,7 +78,7 @@ const positiveAgents=new Set(['mdm','easmdm','intuneclient','configurationmanage
 const nonMdmAgents=new Set(['eas','configurationmanagerclient','configurationmanagerclienteas']);
 export function intuneQuickLook(record,result,local){
   const make=(value,tone,note,filter='review',match=null)=>({value,tone,note,filter,match});
-  if(!result)return make('Intune lookup unavailable','attention','Could not verify enrollment');
+  if(!result||result.errorCode)return make('Intune lookup unavailable','attention',result?.note||'Could not verify enrollment');
   const s=serial(record.serial),i=imei(record.imei);
   if(!s&&!i)return make('No usable device ID','attention','Serial / IMEI required');
   if(s&&(local.serials.get(s)||[]).length>1||i&&(local.imeis.get(i)||[]).length>1)return make('Device ID needs review','attention','Duplicate portal identifier');

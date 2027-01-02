@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readIntuneInventory,indexIntuneDevices,indexPortalIdentifiers,intuneQuickLook,intuneDeviceHref} from '../devices/intune-inventory.mjs';
+import {readIntuneInventory,indexIntuneDevices,indexPortalIdentifiers,intuneQuickLook,intuneDeviceHref,intuneReadError} from '../devices/intune-inventory.mjs';
 const date='2026-12-01T12:00:00Z';
 const id='00000000-0000-4000-8000-000000000001';
 const a={serial:'TEST-123',imei:'123456789012345'};
@@ -60,4 +60,51 @@ test('exact link uses verified console route and only an actual GUID, not serial
  assert.equal(intuneDeviceHref(id),'https://intune.microsoft.com/?ref=AdminCenter#view/Microsoft_Intune_ManagedDevices/ManagedDeviceMenu.MenuView/~/overview/managedDeviceId/'+id);
  assert.equal(intuneDeviceHref('TEST-123'),'');
  assert.equal(intuneDeviceHref('https://other.invalid'),'');
+});
+
+test('safe diagnostic separates permissions, token, query and network failures without exposing response details',async()=>{
+ const errors=[];
+ for(const status of [400,401,403,429,500]){
+   await assert.rejects(readIntuneInventory({getToken:async()=> 'fixture-only',fetcher:async()=>response({error:{message:'Sensitive fixture text'}},status)}),error=>{
+     const diagnostic=intuneReadError(error);errors.push(diagnostic.errorCode);
+     assert.doesNotMatch(diagnostic.note,/Sensitive fixture text|fixture-only/);
+     assert.equal(intuneQuickLook(a,diagnostic,local).filter,'review');return true;
+   });
+ }
+ assert.deepEqual(errors,['graph-400','graph-401','graph-403','graph-429','graph-other']);
+ assert.match(intuneReadError({intuneCode:'auth-interaction',message:'do not copy',microsoftCode:'AADSTS65001'}).note,/AADSTS65001/);
+ assert.doesNotMatch(intuneReadError({intuneCode:'auth-other',message:'do not copy',microsoftCode:'secret-token'}).note,/secret-token|do not copy/);
+});
+
+test('optional admin token stays separate from the portal identity and cannot escape the tenant',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const source=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ const section=source.slice(source.indexOf('let intuneMemoryClient=null'),source.indexOf('function renderRockItHub(view)',source.indexOf('let intuneMemoryClient=null')));
+ const make=new Function('fixture',`
+   const {owner,adminClient,normalClient}=fixture;
+   const oneDriveConfig={tenantId:'tenant-fixture'};
+   let microsoftAccount=owner,portalAccessMode='owner',sessionExpires=Date.now()+60000,portalSessionClosing=false;
+   let impersonating=false;
+   const employeeMode=()=>impersonating,foldAccessOwner=x=>x===owner;
+   const microsoft=normalClient;
+   ${section}
+   intuneMemoryClient=Promise.resolve(adminClient);
+   return {getIntuneInventoryToken,clearIntuneConnection,impersonate:()=>{impersonating=true;}};
+ `);
+ const owner={homeAccountId:'fixture-owner',tenantId:'tenant-fixture',username:'fixture-owner@tritonstone.com'};
+ const admin={homeAccountId:'fixture-admin',tenantId:'tenant-fixture',username:'fixture-admin@tritonstone.com'};
+ const scope='DeviceManagementManagedDevices.Read.All';
+ let ownerCalls=0,adminCalls=0,popups=0;
+ const normalClient={acquireTokenSilent:async req=>{ownerCalls++;assert.equal(req.account,owner);assert.deepEqual(req.scopes,[scope]);return {account:owner,accessToken:'fixture-owner-token',scopes:[scope]}}};
+ const adminClient={acquireTokenPopup:async req=>{popups++;assert.equal(req.prompt,'select_account');assert.deepEqual(req.scopes,[scope]);return {account:admin,accessToken:'fixture-admin-token',scopes:[scope]}},acquireTokenSilent:async req=>{adminCalls++;assert.equal(req.account,admin);return {account:admin,accessToken:'fixture-admin-token',scopes:[scope]}}};
+ const session=make({owner,normalClient,adminClient});
+ assert.equal(await session.getIntuneInventoryToken(false),'fixture-owner-token');assert.equal(ownerCalls,1);assert.equal(popups,0);
+ assert.equal(await session.getIntuneInventoryToken(true),'fixture-admin-token');assert.equal(popups,1);
+ assert.equal(await session.getIntuneInventoryToken(false),'fixture-admin-token');assert.equal(adminCalls,1);
+ session.clearIntuneConnection();
+ assert.equal(await session.getIntuneInventoryToken(false),'fixture-owner-token');
+ session.impersonate();
+ await assert.rejects(session.getIntuneInventoryToken(false),e=>e.intuneCode==='session');
+ const wrong=make({owner,normalClient,adminClient:{acquireTokenPopup:async()=>({account:{...admin,tenantId:'wrong-tenant'},accessToken:'fixture-other',scopes:[scope]})}});
+ await assert.rejects(wrong.getIntuneInventoryToken(true),e=>e.intuneCode==='auth-account');
 });

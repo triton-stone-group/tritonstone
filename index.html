@@ -2246,7 +2246,7 @@ function renderOperationsDashboard(view) {
     const key=add(training,'div','','ops-key');
     for(const [name,n,color] of parts)if(n||name!=='Unknown'){const label=add(key,'span');add(label,'i').style.backgroundColor=color;add(label,'span',name+' '+n)}
   },failed(training,trainingStat));
-  track(after(350,()=>import(new URL('devices/roster.mjs?v=equipment-att-ready-270101a',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
+  track(after(350,()=>import(new URL('devices/roster.mjs?v=equipment-intune-connect-270101a',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
     fleet.replaceChildren();deviceStat(data.total,'MDL · '+data.locations+' inventory labels');
     const top=data.families;
     for(const [name,n] of top){
@@ -2525,7 +2525,7 @@ async function beginImpersonator(details,isCurrent){
   const normalized=policy.normalizeGrants(grants);
   const safeSources=Object.fromEntries(Object.entries(sources||{}).filter(([key,id])=>normalized.includes(key)&&Object.hasOwn(policy.sharedFiles,key)&&typeof id==='string'&&id));
   portalPermissionPolicy=policy;
-  impersonator={person:{name:person.name,email:person.email,id:person.id},grants:normalized,sources:safeSources,cacheId:crypto.randomUUID()};
+  clearIntuneConnection();impersonator={person:{name:person.name,email:person.email,id:person.id},grants:normalized,sources:safeSources,cacheId:crypto.randomUUID()};
   stopSpeedShipAlerts?.();closePortalSearch(true);operationsReadCache.clear();contractTextCache.clear();portalDestinationQuery=null;
   go(operatorRoutes()[0]||'Asset Management');
 }
@@ -2631,18 +2631,56 @@ async function getSharePointToken(interactive) {
           return result.accessToken;
         }
 
-// Intune is a separate, on-demand delegated scope. Never request it for sign-in,
- // employee views, impersonation, or ordinary background dashboard loads.
+// Intune is an on-demand delegated scope. A separate, memory-only administrator
+// connection can be selected explicitly without replacing the portal sign-in.
+let intuneMemoryClient=null,intuneConnectedAccount=null;
+function clearIntuneConnection(){intuneMemoryClient=null;intuneConnectedAccount=null;}
+const intuneAuthError=(intuneCode,error)=>Object.assign(Error('Intune authorization failed'),{
+  intuneCode,microsoftCode:/\bAADSTS\d{4,10}\b/.exec(error?.message||'')?.[0]||''
+});
+function classifyIntuneAuth(error){
+  if(error?.intuneCode)return error;
+  const code=String(error?.errorCode||'').toLowerCase();
+  const type=error?.name==='InteractionRequiredAuthError'||/interaction_required|consent_required|login_required|no_tokens_found|silent_sso_error/.test(code)?'auth-interaction':
+    /user_cancelled|user_canceled/.test(code)?'auth-cancel':
+    /popup|monitor_window_timeout|block_nested_popups/.test(code)?'auth-popup':
+    /network|endpoints_resolution/.test(code)?'auth-network':'auth-other';
+  return intuneAuthError(type,error);
+}
+async function getIntuneMemoryClient(){
+  if(!intuneMemoryClient)intuneMemoryClient=(async()=>{
+    const {PublicClientApplication}=await import('https://cdn.jsdelivr.net/npm/@azure/msal-browser@4.25.0/+esm');
+    const client=new PublicClientApplication({
+      auth:{clientId:oneDriveConfig.clientId,authority:'https://login.microsoftonline.com/'+oneDriveConfig.tenantId,redirectUri:new URL('microsoft-auth.html',portalRoot).href},
+      cache:{cacheLocation:'memoryStorage'}
+    });
+    await client.initialize();return client;
+  })();
+  return intuneMemoryClient;
+}
 async function getIntuneInventoryToken(interactive,signal) {
   const account=microsoftAccount,tenant=oneDriveConfig.tenantId.toLowerCase();
-  const active=()=>{signal?.throwIfAborted();if(!account||microsoftAccount!==account||portalAccessMode!=='owner'||employeeMode()||!foldAccessOwner(account)||account.tenantId?.toLowerCase()!==tenant||!sessionExpires||Date.now()>=sessionExpires||portalSessionClosing)throw Error('A current Triton owner session is required.');};
+  const active=()=>{signal?.throwIfAborted();if(!account||microsoftAccount!==account||portalAccessMode!=='owner'||employeeMode()||!foldAccessOwner(account)||account.tenantId?.toLowerCase()!==tenant||!sessionExpires||Date.now()>=sessionExpires||portalSessionClosing)throw intuneAuthError('session');};
   active();
-  const scope='DeviceManagementManagedDevices.Read.All',request={scopes:[scope],account};
+  const scope='DeviceManagementManagedDevices.Read.All',scopes=[scope];
   let result;
-  try{result=await microsoft.acquireTokenSilent(request);}
-  catch(error){active();if(!interactive||error.name!=='InteractionRequiredAuthError')throw error;result=await microsoft.acquireTokenPopup(request);}
+  try{
+    if(interactive){
+      // The owner chooses the already-authorized Intune admin account. Its token
+      // is kept only in a separate in-memory MSAL client, never in portal storage.
+      const client=await getIntuneMemoryClient();active();
+      result=await client.acquireTokenPopup({scopes,prompt:'select_account'});
+    }else if(intuneConnectedAccount&&intuneConnectedAccount.owner===account.homeAccountId){
+      const client=await getIntuneMemoryClient();active();
+      result=await client.acquireTokenSilent({scopes,account:intuneConnectedAccount.account});
+    }else result=await microsoft.acquireTokenSilent({scopes,account});
+  }catch(error){active();throw classifyIntuneAuth(error);}
   active();
-  if(result.account?.homeAccountId!==account.homeAccountId||result.account?.tenantId?.toLowerCase()!==tenant||!result.scopes?.some(s=>s.toLowerCase().split('/').at(-1)===scope.toLowerCase()))throw Error('Intune permission or account could not be verified.');
+  const selected=result.account;
+  if(!selected||selected.tenantId?.toLowerCase()!==tenant||!/@tritonstone\.com$/i.test(selected.username||'')||!selected.homeAccountId||
+      (!interactive&&selected.homeAccountId!==(intuneConnectedAccount?.owner===account.homeAccountId?intuneConnectedAccount.account.homeAccountId:account.homeAccountId)))throw intuneAuthError('auth-account');
+  if(!result.accessToken||(Array.isArray(result.scopes)&&result.scopes.length&&!result.scopes.some(s=>s.toLowerCase().split('/').at(-1)===scope.toLowerCase())))throw intuneAuthError('auth-scope');
+  if(interactive)intuneConnectedAccount={owner:account.homeAccountId,account:selected};
   return result.accessToken;
 }
 
@@ -3869,7 +3907,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount,key=current;
     const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('operations/workspace.css?v=alerts261223',portalRoot).href;view.append(stylesheet);
     const scopedRead=async(name,signal,file)=>{const token=await operationsToken(false,false);signal.throwIfAborted();const r=await readOperations(name,token,signal,file);if(!r.etag&&!r.notCreated)throw Error('Source unavailable');return r.records;};
-    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=equipment-att-ready-270101a',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
+    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=equipment-intune-connect-270101a',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
     const getDirectoryToken=async interactive=>{
       if(account!==microsoftAccount||!await approvedAccount(account))throw Error('Owner account required');
       const request={scopes:['User.ReadBasic.All'],account};
@@ -3963,7 +4001,7 @@ function render() {
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=equipment-att-ready-270101a', portalRoot))
+    import(new URL('devices/roster.mjs?v=equipment-intune-connect-270101a', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
         let term=portalQueryFor('Device Inventory');
@@ -4019,7 +4057,7 @@ function render() {
       .then(({mountEmployeeSetup})=>{if(signal.aborted)return;mountEmployeeSetup(view,signal,{
         node,loadTrainingVideo,
         loadEquipment:(!assetViewer||portalCan('asset:assets')||portalCan('asset:equipment'))?async childSignal=>{
-          const m=await import(new URL('devices/roster.mjs?v=equipment-att-ready-270101a',portalRoot));
+          const m=await import(new URL('devices/roster.mjs?v=equipment-intune-connect-270101a',portalRoot));
           childSignal.throwIfAborted();
           return m.employeeEquipmentFleet({...previewIdentity(),getToken:getSharePointToken},childSignal);
         }:undefined,
@@ -5218,7 +5256,7 @@ async function runPortalSearch(term){
  }
  async function searchAssets(){
   try{
-   const {searchFleet}=await import(new URL('devices/roster.mjs?v=equipment-att-ready-270101a',portalRoot));
+   const {searchFleet}=await import(new URL('devices/roster.mjs?v=equipment-intune-connect-270101a',portalRoot));
    const result=await searchFleet({...previewIdentity(),getToken:getSharePointToken},term,signal);
    if(!active())return;
    if(result.total>result.matches.length)limited=true;
@@ -5278,6 +5316,7 @@ async function approvedAccount(account) {
 }
 
 function endSession(message = '') {
+  clearIntuneConnection();
   dashboardRecent=[];dashboardSessionStart=0;
   portalActivityPending=null;portalActivityState=null;portalActivityAttemptAt=0;portalSessionClosing=false;portalActivityDismissed=false;
   document.getElementById('portal-access-confirmation')?.remove();

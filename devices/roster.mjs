@@ -14,7 +14,7 @@ import {showProductPhoto} from './product-photo-render.mjs?v=applepairs1';
 import {quickMetadata,snapshotQuickLook,consoleShortcut} from './quick-look.mjs?v=270101x';
 import {parseAttSnapshot,indexAttPortalIdentifiers,attQuickLook} from './att-inventory.mjs?v=270101a';
 import {recentAssetTitle,recentAssetSummary,recentShipmentSummary,makeRecentShipmentMatcher} from './recent-activity.mjs?v=270101a';
-import {readIntuneInventory,indexPortalIdentifiers,intuneQuickLook,intuneDeviceHref} from './intune-inventory.mjs?v=270101a';
+import {readIntuneInventory,indexPortalIdentifiers,intuneQuickLook,intuneDeviceHref,intuneReadError} from './intune-inventory.mjs?v=270101b';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {renderDeviceConfiguration,verifiedModelDocumentation} from './device-configuration.mjs?v=verifieddocs261231';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
@@ -1446,7 +1446,7 @@ export async function mountRoster(view, signal, {
     const field=node('label','','quick-filter-field');field.append(node('span',label,'quick-sr-label'),select);select.setAttribute('aria-label',label);quickFilters.append(field);if(select!==selectors.assignmentStatus)evidenceFields.push(field);
   }
   const quickClear=node('button','Clear filters');quickClear.type='button';quickClear.onclick=()=>clear.click();quickFilters.append(quickClear);
-  const intuneConnect=node('button','Connect Intune');intuneConnect.type='button';intuneConnect.hidden=true;quickFilters.append(intuneConnect);
+  const intuneConnect=node('button','Connect Intune as admin');intuneConnect.type='button';intuneConnect.hidden=true;quickFilters.append(intuneConnect);
   quickToolbar.append(quickToolbarHead,quickFilters);quickToolbar.hidden=true;
   const advanced=node('details','','advanced-filter');
   advanced.append(node('summary','Filters and sorting'),controls);
@@ -4189,7 +4189,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     for(const kind of ['carrier','mdm','intune','abm']){
       if(!match[kind])continue;
       if(loading){pending=true;continue;}if(!ready||preview){unavailable=true;continue;}
-      if(Object.hasOwn(quickSnapshotResults,kind)){unavailable ||= !quickSnapshotResults[kind];continue;}
+      if(Object.hasOwn(quickSnapshotResults,kind)){unavailable ||= !quickSnapshotResults[kind]||!!quickSnapshotResults[kind]?.errorCode;continue;}
       pending=true;
       if(quickSnapshotPending.has(kind))continue;
       quickSnapshotPending.add(kind);const generation=loadGeneration;
@@ -4609,14 +4609,14 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(!admin||!getIntuneToken||demo||!ready||loading||preview||signal.aborted)return Promise.resolve(null);
     const generation=loadGeneration;
     if(!interactive&&intuneEvidenceRead&&intuneEvidenceGeneration===generation)return intuneEvidenceRead;
-    if(intuneEvidenceGeneration!==generation){intuneConnect.disabled=false;intuneConnect.textContent='Connect Intune';}
+    if(intuneEvidenceGeneration!==generation){intuneConnect.disabled=false;intuneConnect.textContent='Connect Intune as admin';}
     intuneEvidenceGeneration=generation;intuneConnect.hidden=true;
     intuneEvidenceRead=readIntuneInventory({fetcher:fetch,getToken:getIntuneToken,signal,interactive}).then(result=>{
       if(signal.aborted||generation!==loadGeneration||!admin||preview)return null;
       intuneConnect.hidden=true;return result;
-    }).catch(()=>{
-      if(!signal.aborted&&generation===loadGeneration&&admin&&!preview)intuneConnect.hidden=false;
-      return null;
+    }).catch(error=>{
+      if(signal.aborted||generation!==loadGeneration||!admin||preview)return null;
+      intuneConnect.hidden=false;return intuneReadError(error);
     });
     return intuneEvidenceRead;
   }
@@ -4626,7 +4626,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     void readIntuneEvidence(true).then(result=>{
       if(signal.aborted||generation!==loadGeneration)return;
       syncQuickSnapshotGeneration();quickSnapshotResults.intune=result;
-      intuneConnect.textContent='Connect Intune';intuneConnect.disabled=false;intuneConnect.hidden=!!result;draw();
+      intuneConnect.textContent='Connect Intune as admin';intuneConnect.disabled=false;intuneConnect.hidden=!!result&&!result.errorCode;draw();
     });
   };
   function attachIntuneEvidence(panel,record){
@@ -4641,8 +4641,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       if(lookup.note)evidence.append(node('p',lookup.note));
       const exact=intuneDeviceHref(d?.id);
       if(exact){const link=node('a','Open exact device in Microsoft Intune ↗');link.href=exact;link.target='_blank';link.rel='noopener noreferrer';link.referrerPolicy='no-referrer';evidence.append(link);}
-      if(!result){
-        const connect=node('button','Connect Intune');connect.type='button';connect.onclick=()=>{
+      if(!result||result.errorCode){
+        const connect=node('button','Connect Intune as admin');connect.type='button';connect.onclick=()=>{
           connect.disabled=true;
           void readIntuneEvidence(true).then(updated=>{if(signal.aborted||generation!==loadGeneration)return;syncQuickSnapshotGeneration();quickSnapshotResults.intune=updated;paint(updated);});
         };evidence.append(connect);
