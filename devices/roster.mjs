@@ -4242,10 +4242,10 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 #view .mdl-roster .asset-quick-chip[data-integration="intune"]{--brand:#72a8ff;--surface:#162f59;--border:#487de0}
 #view .mdl-roster .asset-quick-chip[data-integration="intune"] svg path{fill:currentColor;stroke:none}
 /* Vendor marks are independent of integration evidence status. */
-#view .mdl-roster .asset-integration-brand{display:block;width:34px;height:34px;flex:0 0 34px;object-fit:contain;box-sizing:border-box;background:#fff;border-radius:7px;padding:4px;margin:0;align-self:start}
+#view .mdl-roster .asset-integration-brand{display:block;width:34px;height:34px;flex:0 0 34px;object-fit:contain;box-sizing:border-box;background:transparent;border:0;border-radius:0;box-shadow:none;padding:0;margin:0;align-self:start}
 #view .mdl-roster .asset-quick-chip[data-integration="cell"] .asset-cell-indicator{display:inline-block;width:20px;height:16px;vertical-align:-3px;margin:0 0 0 5px;color:var(--state)}
 #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row .asset-quick-chip .asset-integration-brand{justify-self:center}
-@media(max-width:560px){#view .mdl-roster .asset-integration-brand{width:30px;height:30px;flex-basis:30px;padding:3px}}
+@media(max-width:560px){#view .mdl-roster .asset-integration-brand{width:30px;height:30px;flex-basis:30px}}
 #view .mdl-roster .asset-quick-chip.asset-quick-tone-muted{--surface:#202b3a;--border:#526273;--state:#c2cbd6}
 #view .mdl-roster a.asset-quick-chip{cursor:pointer;text-decoration:none;color:#f4f8ff;transition:border-color .15s,box-shadow .15s}
 #view .mdl-roster a.asset-quick-chip:hover,#view .mdl-roster a.asset-quick-chip:focus-visible{border-color:var(--brand);box-shadow:0 0 12px color-mix(in srgb,var(--brand) 28%,transparent);outline:2px solid var(--brand);outline-offset:1px}
@@ -4827,7 +4827,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       chip.href=shortcut.href;chip.target='_blank';chip.rel='noopener noreferrer';chip.referrerPolicy='no-referrer';
       chip.dataset.integration=kind;chip.dataset.bars=bars;
       const brand=node('img','','asset-integration-brand');
-      brand.src=new URL(kind+'.svg',integrationBrandBase).href;
+      brand.src=new URL(kind+'.svg?v=transparent-270102',integrationBrandBase).href;
       brand.alt='';brand.width=30;brand.height=30;brand.decoding='async';
       const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
       icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
