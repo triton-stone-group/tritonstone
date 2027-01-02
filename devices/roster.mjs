@@ -25,7 +25,7 @@ import {
   deviceType,
   validEid,
   valid
-} from './inventory-model.mjs?v=account-search-270101b';
+} from './inventory-model.mjs?v=account-search-270101c';
 
 const easternDayFormatter=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
 const recentDay = at => easternDayFormatter.format(new Date(at));
