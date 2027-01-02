@@ -2045,7 +2045,7 @@ export async function mountRoster(view, signal, {
         const generation=loadGeneration;
         const stillCurrent=()=>!signal.aborted&&dialog.open&&generation===loadGeneration&&ready&&!loading&&!preview&&!demo&&!impersonatorReadOnly;
         try{
-          const {renderEmployeeSummary,usageFor,safeRecipient,findVerifiedRecipient}=await import('./employee-equipment-summary.mjs?v=utilization-review-270102h');
+          const {renderEmployeeSummary,usageFor,safeRecipient,findVerifiedRecipient}=await import('./employee-equipment-summary.mjs?v=asset-inactivity-270102i');
           const phones=active.some(r=>displayPhone(r.phone)||/^\d{15}$/.test(String(r.imei||'')));
           const [billing,report90,recipientEvidence]=await Promise.all([
             phones?readEmployeeSummaryBilling().catch(()=>null):null,
@@ -3565,7 +3565,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   let usage90Read=null,usage90Generation=-1;
   const usage90Store=qualityReviewStore('att-90-day-usage-current.json');
   const employeeRecipientStore=qualityReviewStore('employee-recipient-verifications.json');
-  const utilizationStore=qualityReviewStore('asset-utilization-reviews-current.json');
+  const utilizationStore=qualityReviewStore('asset-utilization-reviews-assets-v2.json');
   function read90DayUsage(){
     if(!usage90Read||usage90Generation!==loadGeneration){
       usage90Generation=loadGeneration;usage90Read=usage90Store.read().then(saved=>saved?.data||null).catch(e=>{usage90Read=null;throw e;});
@@ -3620,14 +3620,14 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         const file=input.files?.[0];if(!file)return;save.disabled=true;info.textContent='Validating report…';
         try{
           if(file.size>5*1024*1024)throw Error('Report exceeds the maximum size.');
-          const {validate90DayReport,parse90DaySheets}=await import('./employee-equipment-summary.mjs?v=utilization-review-270102h');
+          const {validate90DayReport,parse90DaySheets}=await import('./employee-equipment-summary.mjs?v=asset-inactivity-270102i');
           const data=/\.json$/i.test(file.name)?JSON.parse(await file.text()):parse90DaySheets(await readWirelessSheets(file,signal),file.name);const validReport=validate90DayReport(data);
           const prior=await usage90Store.read();await usage90Store.write(data,prior?.etag||null);
           usage90Read=Promise.resolve(data);usage90Generation=loadGeneration;
           info.textContent='Saved '+validReport.lines.length+' verified line totals · '+validReport.start+' to '+validReport.end+'.';input.value='';
         }catch(e){info.textContent=e.message||'Usage report was not saved.';}finally{save.disabled=!input.files?.[0];}
       };
-      void read90DayUsage().then(async data=>{if(!data||!info.isConnected)return;const {validate90DayReport}=await import('./employee-equipment-summary.mjs?v=utilization-review-270102h');const v=validate90DayReport(data);info.textContent='Saved 90-day source: '+v.source+' · '+v.start+' to '+v.end+' · '+v.lines.length+' verified line totals.';}).catch(()=>{});
+      void read90DayUsage().then(async data=>{if(!data||!info.isConnected)return;const {validate90DayReport}=await import('./employee-equipment-summary.mjs?v=asset-inactivity-270102i');const v=validate90DayReport(data);info.textContent='Saved 90-day source: '+v.source+' · '+v.start+' to '+v.end+' · '+v.lines.length+' verified line totals.';}).catch(()=>{});
     }
     const prev=add(navRow,'button','Previous'),pos=add(navRow,'span'),next=add(navRow,'button','Next');prev.type=next.type='button';
     const select=step=>{qualityStep=currentStep=step;sourceFilter=step;legacy=null;overview.hidden=false;inv.hidden=wire.hidden=true;back.hidden=true;for(const [k,b] of [['all',all],['inventory',first],['wireless',second],['api',third]])b.setAttribute('aria-pressed',String(k===step));page=0;refresh();};
@@ -3701,7 +3701,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     select(currentStep);
     if(!admin||!ready||demo||impersonatorReadOnly){apiState='unavailable';refresh();return;}
     const generation=loadGeneration;
-    void Promise.all([read90DayUsage(),import('./employee-equipment-summary.mjs?v=utilization-review-270102h')]).then(([data,module])=>{if(container.isConnected&&!signal.aborted&&generation===loadGeneration){usage90Evidence=data;usage90Assess=module.usageFor;refresh();}}).catch(()=>{});
+    void Promise.all([read90DayUsage(),import('./employee-equipment-summary.mjs?v=asset-inactivity-270102i')]).then(([data,module])=>{if(container.isConnected&&!signal.aborted&&generation===loadGeneration){usage90Evidence=data;usage90Assess=module.usageFor;refresh();}}).catch(()=>{});
     void Promise.all([quickRead('intune'),quickRead('mdm'),quickRead('abm'),apiStore.read(),quickRead('carrier').catch(()=>null)]).then(([result,workspace,apple,saved,carrier])=>{
       if(!container.isConnected||signal.aborted||generation!==loadGeneration)return;
       if(!result||result.errorCode||[result,workspace,apple].some(r=>!r||r.stale||!Number.isFinite(r.time)||Date.now()-r.time>36*3600000))throw Error('A current successful snapshot from all three APIs is required.');
@@ -3711,79 +3711,61 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     }).catch(e=>{if(!signal.aborted){apiState='unavailable';apiError=e.message||'API reconciliation could not be opened.';refresh();}});
   }
   async function renderUtilization(root){
-    const el=(parent,tag,txt='',cls='')=>{const e=node(tag,txt,cls);parent.append(e);return e;};
-    const box=el(root,'section','','delta-panel reconciliation-center');box.setAttribute('aria-label','IT Asset Utilization Review');
+    const el=(p,t,v='',c='')=>{const e=node(t,v,c);p.append(e);return e;};
+    const box=el(root,'section','','delta-panel reconciliation-center');
     el(box,'h2','IT Asset Utilization Review');
-    const status=el(box,'p','Loading assigned equipment and saved review dates…');status.setAttribute('role','status');
-    if(!admin||impersonatorReadOnly||!ready||loading||preview||!coreComplete||demo){status.textContent='Refresh complete inventory before reviewing employees.';return;}
-    const generation=loadGeneration,alive=()=>box.isConnected&&!signal.aborted&&generation===loadGeneration&&section==='Utilization Review';
-    let checkpoint,report,billing,assessment;
-    try{
-      [assessment,checkpoint,report,billing]=await Promise.all([import('./employee-equipment-summary.mjs?v=utilization-review-270102h'),utilizationStore.read(),read90DayUsage().catch(()=>null),readEmployeeSummaryBilling().catch(()=>null)]);
-      if(!alive())return;
-    }catch(e){if(alive())status.textContent='Review dates unavailable. No dates have been assumed or changed. '+(e.message||'');return;}
-    let saved;try{saved=assessment.reviewState(checkpoint?.data);}catch(e){status.textContent=e.message;return;}
+    const status=el(box,'p','Loading asset activity evidence…');status.setAttribute('role','status');
+    if(!admin||impersonatorReadOnly||!ready||loading||preview||!coreComplete||demo){status.textContent='Refresh complete inventory before reviewing assets.';return;}
+    const gen=loadGeneration,alive=()=>box.isConnected&&!signal.aborted&&gen===loadGeneration&&section==='Utilization Review';
+    let assessment,checkpoint,report,intune,workspace,billing;
+    try{[assessment,checkpoint,report,intune,workspace,billing]=await Promise.all([import('./employee-equipment-summary.mjs?v=asset-inactivity-270102i'),utilizationStore.read(),read90DayUsage().catch(()=>null),quickRead('intune').catch(()=>null),quickRead('mdm').catch(()=>null),readEmployeeSummaryBilling().catch(()=>null)]);}catch(e){status.textContent='Review evidence unavailable. '+e.message;return;}
+    if(!alive())return;
+    let saved;try{saved=assessment.assetReviewState(checkpoint?.data);}catch(e){status.textContent=e.message;return;}
     let etag=checkpoint?.etag||null,busy=false,filter='due',query='';
-    const group=new Map();
-    for(const a of records.filter(inActiveInventory)){
-      if(!hasAssignee(a))continue;
-      const key=a.employeeKey||'raw:'+employeeNameKey(a.person);
-      if(!key||key==='raw:')continue;
-      if(!group.has(key))group.set(key,[]);group.get(key).push(a);
-    }
-    const search=el(box,'input');search.type='search';search.placeholder='Find an employee…';search.setAttribute('aria-label','Find an employee in utilization review');
+    const assets=records.filter(a=>inActiveInventory(a)&&hasAssignee(a));
+    const assignment=new Map(assets.map(a=>[a,assessment.assignmentBaseline([a],assetEvents,employeeNameKey)]));
+    const search=el(box,'input');search.type='search';search.placeholder='Find employee, device or asset…';
     const filters=el(box,'div','','rc-actions');
-    const selectors=[['due','Due / initial / overdue'],['upcoming','Upcoming (7 days)'],['low','Low or zero data'],['all','All employees']];
-    const buttons=selectors.map(([k,label])=>{const b=el(filters,'button',label);b.type='button';b.onclick=()=>{filter=k;draw();};return [k,b];});
-    const result=el(box,'div','','rc-summary');
-    const list=el(box,'div','','rc-queue');
-    let shownDay='',usageDay='',usageCache=new Map();
-    const assignmentDates=new Map([...group].map(([key,assets])=>[key,assessment.assignmentBaseline(assets,assetEvents,employeeNameKey)]));
+    const options=[['due','Due / overdue'],['upcoming','Days 83–89'],['low','Low or zero cellular data'],['evidence','Evidence needed'],['all','All assigned assets']];
+    const buttons=options.map(([k,label])=>{const b=el(filters,'button',label);b.type='button';b.onclick=()=>{filter=k;draw();};return [k,b];});
+    const result=el(box,'div','','rc-summary'),list=el(box,'div','','rc-queue');
+    let shownDay='';
     function draw(){
       if(!alive())return;
       const now=Date.now();shownDay=assessment.reviewDay(now);
-      if(usageDay!==shownDay){usageDay=shownDay;usageCache=new Map([...group].map(([key,assets])=>[key,assets.map(a=>assessment.employeeActivity(assessment.usageFor(a,billing,records,now,report)))]));}
       for(const [k,b] of buttons)b.setAttribute('aria-pressed',String(k===filter));
-      const rows=[...group].map(([key,assets])=>{
-        const first=assets[0],name=first.employeeName||first.person;
-        const completed=Object.hasOwn(saved.entries,key)?saved.entries[key]?.completed:null;
-        const assignment=assignmentDates.get(key);
-        const schedule=assessment.reviewSchedule({completed,assignment,now});
-        const identity=assets.some(a=>a.employeeReview)||!first.employeeKey;
-        const usage=usageCache.get(key)||[];
-        const low=usage.filter(u=>u.tone==='low'||u.tone==='zero').length,unknown=usage.filter(u=>u.label==='Data usage unavailable').length;
-        return {key,assets,first,name,completed,assignment,schedule,identity,low,unknown};
-      }).sort((a,b)=>(a.schedule.remaining-b.schedule.remaining)||(b.low-a.low)||a.name.localeCompare(b.name));
-      const due=rows.filter(x=>['initial','due','overdue'].includes(x.schedule.state)).length,upcoming=rows.filter(x=>x.schedule.state==='upcoming').length,low=rows.filter(x=>x.low>0).length;
-      result.replaceChildren();el(result,'strong',rows.length+' employees · '+due+' due / initial / overdue · '+upcoming+' upcoming · '+low+' with low or zero data');
-      el(result,'p','Review calendar as of '+shownDay+' (Eastern). Initial reviews have no verified baseline. No emails are sent or drafted automatically; open a profile to review and create an Outlook draft.');
+      const rows=assets.map(a=>({a,x:assessment.assetInactivity({asset:a,all:records,checkpoint:saved,assignment:assignment.get(a),report,intune,workspace,now}),u:assessment.usageFor(a,billing,records,now,report)}));
+      const due=x=>['due','overdue'].includes(x.x.state),low=x=>['low','zero'].includes(x.u.tone);
+      result.replaceChildren();el(result,'strong',rows.length+' assigned assets · '+rows.filter(due).length+' due / overdue · '+rows.filter(x=>x.x.state==='upcoming').length+' upcoming · '+rows.filter(x=>x.x.state==='evidence').length+' evidence needed');
+      el(result,'p','Asset-specific review as of '+shownDay+' (Eastern). Verified device activity prevents inactivity alerts; missing evidence is not zero use. Day 90 is eligible for draft-only staging, not sending.');
       list.replaceChildren();
-      const visible=rows.filter(x=>!query||employeeNameKey(x.name).includes(employeeNameKey(query))).filter(x=>filter==='all'||filter==='due'&&['initial','due','overdue'].includes(x.schedule.state)||filter==='upcoming'&&x.schedule.state==='upcoming'||filter==='low'&&x.low>0);
-      if(!visible.length){el(list,'p','No employees match this view.');return;}
-      for(const x of visible){
-        const card=el(list,'article','','rc-card');const head=el(card,'div','','rc-finding-head');
-        el(head,'h3',x.name);el(head,'span',x.schedule.label,'rc-pill');
-        const details=el(card,'div','','rc-evidence-grid');
-        el(details,'span',x.assets.length+' assigned device'+(x.assets.length===1?'':'s'));
-        el(details,'span',x.schedule.due?'Due '+x.schedule.due+' · day '+x.schedule.days:'No documented review or assignment baseline');
-        el(details,'span',x.low+' low/zero data device'+(x.low===1?'':'s'));
-        if(x.unknown)el(details,'span',x.unknown+' data unavailable');
-        if(x.identity)el(details,'span','Identity needs verification');
+      const visible=rows.filter(({a})=>!query||employeeNameKey([a.employeeName,a.person,a.tag,a.type,a.model,a.serial].join(' ')).includes(employeeNameKey(query))).filter(x=>filter==='all'||filter==='due'&&due(x)||filter==='low'&&low(x)||x.x.state===filter).sort((a,b)=>(b.x.days??-1)-(a.x.days??-1));
+      if(!visible.length){el(list,'p','No assets match this view.');return;}
+      for(const {a,x,u} of visible){
+        const name=a.employeeName||a.person,card=el(list,'article','','rc-card'),head=el(card,'div','','rc-finding-head');
+        el(head,'h3',name+' · '+[a.type,a.model].filter(Boolean).join(' '));el(head,'span',x.label,'rc-pill');
+        const d=el(card,'div','','rc-evidence-grid');
+        if(a.tag)el(d,'span','Asset '+a.tag);
+        if(x.due)el(d,'span','Day '+x.days+' · due '+x.due);
+        if(x.lastDay)el(d,'span','Last verified check-in '+x.lastDay);
+        el(d,'span',assessment.employeeActivity(u).label+(assessment.employeeActivity(u).detail?' · '+assessment.employeeActivity(u).detail:''));
+        if(x.reason)el(d,'span',x.reason);
+        const entry=saved.entries[x.key];if(entry?.received)el(d,'span','Placed in service '+entry.received);
         const actions=el(card,'div','','rc-actions');
-        const open=el(actions,'button','Open employee profile');open.type='button';open.onclick=()=>openAssignedDevices(x.first,x.assets);
-        const done=el(actions,'button','Record completed review');done.type='button';done.disabled=busy||x.identity||!utilizationStore.write;
-        done.onclick=async()=>{
-          if(busy||!alive()||!window.confirm('Record a completed utilization review for '+x.name+' on '+assessment.reviewDay()+'? This starts their next 90-day review cycle. Only do this after the review is complete.'))return;
-          busy=true;draw();status.textContent='Saving completed review…';
-          try{const next=assessment.completeReview(saved,x.key,assessment.reviewDay(),account);etag=await utilizationStore.write(next,etag);saved=next;status.textContent='Review date saved. No email was sent.';}
-          catch(e){status.textContent=e.message||'Review date could not be saved.';}finally{busy=false;draw();}
-        };
+        const open=el(actions,'button','Open employee profile');open.type='button';open.onclick=()=>openAssignedDevices(a,assets.filter(b=>b.employeeKey===a.employeeKey&&!!a.employeeKey));
+        const date=el(actions,'input');date.type='date';date.max=shownDay;date.setAttribute('aria-label','Confirmed receipt date for '+name);date.value=entry?.received||'';date.disabled=busy||!x.key;
+        const receipt=el(actions,'button','Confirm placement');receipt.type='button';receipt.disabled=busy||!x.key||!utilizationStore.write;
+        const done=el(actions,'button','Record completed review');done.type='button';done.disabled=busy||!x.key||!entry?.received||!utilizationStore.write;
+        async function save(kind,day){
+          if(busy||!alive()||!day)return;
+          if(kind==='received'&&assignment.get(a)&&day<assignment.get(a)){status.textContent='Receipt cannot precede the latest assignment.';return;}
+          if(!window.confirm((kind==='received'?'Confirm actual receipt / placement in service on ':'Record completed review on ')+day+' for this asset only?'))return;
+          busy=true;draw();try{const next=assessment.recordAssetReview(saved,x.key,day,account,kind);etag=await utilizationStore.write(next,etag);saved=next;status.textContent='Asset review record saved. No email sent.';}catch(e){status.textContent=e.message;}finally{busy=false;draw();}
+        }
+        receipt.onclick=()=>save('received',date.value);done.onclick=()=>save('completed',shownDay);
       }
     }
-    search.oninput=()=>{query=search.value;draw();};
-    status.textContent='Review list is calculated from active assigned equipment and saved review records.';
-    draw();
-    // Update the calendar while open across midnight without background API reads.
+    search.oninput=()=>{query=search.value;draw();};status.textContent='Activity evidence loaded. Review and placement records are private; inventory is unchanged.';draw();
     const timer=setInterval(()=>{if(!alive()){clearInterval(timer);return;}if(assessment.reviewDay()!==shownDay)draw();},60000);
     signal.addEventListener('abort',()=>clearInterval(timer),{once:true});
   }
