@@ -25,7 +25,7 @@ export function usageFor(record,billing,all,now=Date.now(),report90=null){
       const distinct=all.filter(x=>phone(x.phone)===p).every(x=>imei(x.imei)===i)&&all.filter(x=>imei(x.imei)===i).every(x=>phone(x.phone)===p);
       if(matches.length===1&&distinct){
         const [d,v,m]=matches[0].usage,zero=d===0&&v===0&&m===0,low=d<1.5&&v<=3&&m<=3;
-        return {label:zero?'No reported cellular use':low?'Low cellular utilization':'Cellular activity reported',tone:low?'low':'good',low,detail:(d<0.001?(d*1024*1024).toFixed(0)+' KB':d.toFixed(2)+' GB')+' · '+v+' reported voice min · '+m+' reported messages / 90 days',cycle:report.start+' to '+report.end,exact90:true};
+        return {label:zero?'No reported cellular use':low?'Low cellular utilization':'Cellular activity reported',tone:zero?'zero':low?'low':'good',low,detail:(d<0.001?(d*1024*1024).toFixed(0)+' KB':d.toFixed(2)+' GB')+' · '+v+' reported voice min · '+m+' reported messages / 90 days',cycle:report.start+' to '+report.end,exact90:true};
       }
     }catch{}
   }
@@ -44,13 +44,19 @@ function threeMonthUsage(record,billing,all,now=Date.now()){
   const [d,v,m]=l.usage;
   if(![d,v,m].every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0))return unavailable('One or more usage metrics are missing.');
   const zero=d===0&&v===0&&m===0,low=d<0.5&&v<=1&&m<=1;
-  return {label:zero?'No reported cellular use (3-month average)':low?'Low cellular utilization (3-month average)':'Cellular activity reported (3-month average)',tone:low?'low':'good',low,detail:d.toFixed(2)+' GB · '+v+' voice min · '+m+' texts / month',cycle:l.cycle,exact90:false};
+  return {label:zero?'No reported cellular use (3-month average)':low?'Low cellular utilization (3-month average)':'Cellular activity reported (3-month average)',tone:zero?'zero':low?'low':'good',low,detail:d.toFixed(2)+' GB · '+v+' voice min · '+m+' texts / month',cycle:l.cycle,exact90:false};
 }
 export function emailText(name,items){
   const first=clean(name).split(/\s+/)[0]||'there';
-  const low=items.filter(x=>x.usage.low).map(x=>x.name);
-  const request=low.length?'The '+low.join(', ')+' '+(low.length===1?'shows':'show')+' limited cellular use. If '+(low.length===1?'it is':'they are')+' no longer needed, please let me know so we can coordinate a return to IT. If '+(low.length===1?'it is':'they are')+' still needed or primarily used on Wi-Fi, please let me know.':'Please identify any equipment no longer needed so we can coordinate a return to IT.';
-  return ['Hi '+first+',','','Please confirm whether you still need the '+items.length+' assigned device'+(items.length===1?'':'s')+' shown above.','',request,'','Thank you,','Todd Humphrey | IT'].join('\r\n');
+  return ['Hi '+first+',','','As part of our routine IT equipment review, Melissa and I are updating our records. The summary above shows the equipment currently listed to you.','','When you have a moment, please let me know if everything looks correct or if there is any equipment you no longer need. We can arrange a return if helpful.','','Thank you,','Todd Humphrey | IT'].join('\r\n');
+}
+export function employeeActivity(usage){
+  const u=usage||{};
+  const period=u.exact90?'90-day total':u.cycle?'3-month average':'';
+  const label=u.tone==='zero'?'No reported cellular usage':u.tone==='low'?'Low cellular usage':u.tone==='good'?'Cellular usage reported':u.tone==='neutral'?'No cellular line recorded':'Cellular usage unavailable';
+  const tone=['zero','low','good'].includes(u.tone)?u.tone:'neutral';
+  const detail=period?clean(u.detail).replace(' reported voice min',' voice min').replace(' reported messages',' messages').replace(/ \/ 90 days$/,'').replace(/ \/ month$/,''):'';
+  return {label,tone,detail,period,cycle:period?u.cycle:''};
 }
 const base64=value=>{const bytes=new TextEncoder().encode(value);let s='';for(const b of bytes)s+=String.fromCharCode(b);return btoa(s);};
 const fold64=s=>s.match(/.{1,76}/g)?.join('\r\n')||'';
@@ -74,51 +80,46 @@ export async function makeGraphic(name,items){
   const logo=await loadImage(new URL('../assets/triton-wordmark.png',import.meta.url).href);
   const cvs=document.createElement('canvas');cvs.width=1200;
   const c=cvs.getContext('2d');
-  const cols=Math.min(3,Math.max(1,items.length)),margin=24,gap=16,w=(1200-margin*2-gap*(cols-1))/cols,content=w-32;
   const draw=(s,x,y,size=24,color='#d1deed',weight=400)=>{c.font=weight+' '+size+'px Arial';c.textBaseline='alphabetic';c.fillStyle=color;c.fillText(s,x,y);};
-  const measure=(s,size,weight=400,width=content)=>{c.font=weight+' '+size+'px Arial';return lines(c,s,width);};
+  const measure=(s,size,weight=400,width=500)=>{c.font=weight+' '+size+'px Arial';return lines(c,s,width);};
   const wrap=(s,x,y,width,size,color,weight=400)=>{for(const line of measure(s,size,weight,width)){draw(line,x,y,size,color,weight);y+=size+5;}return y;};
-  const rect=(x,y,w,h,fill,r=14)=>{c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=fill;c.fill();};
-  const compactUsage=a=>clean(a.usage.detail).replace(' reported voice min',' voice min').replace(' reported messages',' messages');
-  const period=a=>a.usage.cycle?(a.usage.exact90?'90-day period: ':'Report period: ')+a.usage.cycle:'';
-  const detailRows=a=>[a.management,a.last?'Check-in: '+a.last:'',period(a)].filter(Boolean);
-  const titleWidth=w-32-92;
-  const cardHeight=a=>Math.max(260,Math.max(78,measure(a.name,26,700,titleWidth).length*31+measure('Asset '+(a.tag||'not recorded')+(a.line?' · Line '+a.line:''),19,400,titleWidth).length*24)+32+measure(a.usage.label,23,700).length*28+measure(compactUsage(a),21).length*26+8+detailRows(a).reduce((n,t)=>n+measure(t,19).length*24,0)+20);
-  const rows=[];for(let i=0;i<items.length;i+=cols)rows.push(items.slice(i,i+cols));
-  const heights=rows.map(row=>Math.max(...row.map(cardHeight)));
-  const header=120,footer=74;
-  cvs.height=header+heights.reduce((n,h)=>n+h+gap,0)+footer;
+  const rect=(x,y,w,h,fill,r=12)=>{c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=fill;c.fill();};
+  const activity=items.map(a=>employeeActivity(a.usage));
+  const exactPeriods=[...new Set(activity.filter(a=>a.period==='90-day total').map(a=>a.cycle))];
+  const shared=exactPeriods.length===1?exactPeriods[0]:'';
+  const color={zero:'#ff8589',low:'#f6c56e',good:'#52d4a0',neutral:'#a9bbcd'};
+  const titleSize=a=>{let n=25;while(n>18&&measure(a.name+' · Asset '+(a.tag||'not recorded'),n,700,492).length>1)n--;return n;};
+  const rowHeight=(a,i)=>Math.max(106,measure(a.name+' · Asset '+(a.tag||'not recorded'),titleSize(a),700,492).length*(titleSize(a)+5)+43,measure(activity[i].label,23,700,510).length*28+measure(activity[i].detail,22,400,510).length*27+(activity[i].period?24:0)+22);
+  const heights=items.map(rowHeight);
+  const header=shared?110:92,gap=10;
+  cvs.height=header+heights.reduce((n,h)=>n+h+gap,0)+15;
   c.fillStyle='#071523';c.fillRect(0,0,cvs.width,cvs.height);
-  rect(24,18,212,66,'#ffffff',10);
-  if(!contain(c,logo,36,26,188,50))draw('TRITON STONE',35,59,21,'#163c58',700);
-  draw('IT EQUIPMENT REVIEW',252,44,24,'#77ccef',700);
-  wrap(name+'  ·  '+items.length+' assigned device'+(items.length===1?'':'s'),252,78,920,29,'#ffffff',700);
-  draw('Please confirm which devices you still need.',24,107,21,'#b5c7d7',400);
+  rect(24,17,212,66,'#ffffff',10);
+  if(!contain(c,logo,36,25,188,50))draw('TRITON STONE',35,58,21,'#163c58',700);
+  draw('IT EQUIPMENT ACTIVITY',252,41,24,'#77ccef',700);
+  let nameSize=29;while(nameSize>20&&measure(name+' · '+items.length+' assigned device'+(items.length===1?'':'s'),nameSize,700,920).length>1)nameSize--;
+  draw(name+' · '+items.length+' assigned device'+(items.length===1?'':'s'),252,76,nameSize,'#ffffff',700);
+  if(shared)draw('90-day cellular reporting period: '+shared,252,101,19,'#a9bbcd');
   let y=header;
-  for(let r=0;r<rows.length;r++){
-    const h=heights[r];
-    for(let j=0;j<rows[r].length;j++){
-      const a=rows[r][j],x=margin+j*(w+gap),accent=a.usage.tone==='low'?'#f6b85b':a.usage.tone==='good'?'#52d4a0':'#a9bbcd';
-      rect(x,y,w,h,'#112b40');rect(x,y,w,5,accent,3);rect(x+12,y+16,78,74,'#0b2031',9);
-      let pictured=false;
-      if(a.photo){try{const test=document.createElement('canvas');test.width=test.height=1;const t=test.getContext('2d');t.drawImage(a.photo,0,0,1,1);t.getImageData(0,0,1,1);pictured=contain(c,a.photo,x+17,y+20,68,66);}catch{}}
-      if(!pictured)wrap(a.type||'Device',x+15,y+44,72,15,'#a1b8cc',600);
-      let top=wrap(a.name,x+102,y+40,titleWidth,26,'#ffffff',700);
-      top=wrap('Asset '+(a.tag||'not recorded')+(a.line?' · Line '+a.line:''),x+102,top+2,titleWidth,19,'#a3b9cb');
-      top=Math.max(y+116,top+10);
-      top=wrap(a.usage.label,x+16,top,content,23,accent,700);
-      top=wrap(compactUsage(a),x+16,top+3,content,21,'#d7e3ee');
-      top+=6;
-      for(const t of detailRows(a))top=wrap(t,x+16,top,content,19,'#b5c7d7');
-    }
+  for(let i=0;i<items.length;i++){
+    const a=items[i],u=activity[i],h=heights[i],accent=color[u.tone];
+    rect(24,y,1152,h,'#112b40');rect(24,y,5,h,accent,3);rect(40,y+12,76,h-24,'#0b2031',8);
+    let pictured=false;
+    if(a.photo){try{const test=document.createElement('canvas');test.width=test.height=1;const t=test.getContext('2d');t.drawImage(a.photo,0,0,1,1);t.getImageData(0,0,1,1);pictured=contain(c,a.photo,44,y+16,68,h-32);}catch{}}
+    if(!pictured)wrap(a.type||'Device',45,y+43,64,14,'#a1b8cc',600);
+    const title=a.name+' · Asset '+(a.tag||'not recorded');
+    const n=wrap(title,132,y+32,492,titleSize(a),'#ffffff',700);
+    if(a.line)draw('Line ending '+a.line,132,n+4,19,'#a3b9cb');
+    let t=wrap(u.label,644,y+31,510,23,accent,700);
+    if(u.detail)t=wrap(u.detail,644,t+1,510,22,'#d7e3ee');
+    if(u.period&&!(u.period==='90-day total'&&u.cycle===shared)){const caption=u.period==='90-day total'?u.period+' · '+u.cycle:u.period+' · cycle '+u.cycle;wrap(caption,644,t+1,510,18,'#a9bbcd');}
     y+=h+gap;
   }
-  wrap('Reported carrier usage excludes Wi-Fi and screen time. Device check-in is not active use. Photos are references. Missing data does not prove non-use.',24,y+24,1152,19,'#a4b8ca');
   return cvs.toDataURL('image/png');
 }
 export async function renderEmployeeSummary(root,{name,email,items,createOutlookDraft}){
   const el=(tag,txt='')=>{const e=document.createElement(tag);e.textContent=txt;return e;};
-  const subject='Action requested: IT equipment review — '+name;
+  const subject='IT equipment review — '+name;
   const draft=emailText(name,items),png=await makeGraphic(name,items);
   if(!root.isConnected)return;
   root.replaceChildren();root.style.cssText='padding:16px;border:1px solid #416581;border-radius:12px;margin:12px 0;background:#102438;color:#e4eef7';
