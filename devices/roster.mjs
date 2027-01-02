@@ -8,7 +8,7 @@ import {equipmentCapabilities} from '../admin/permissions.mjs?v=equipment-unifie
 import {isUnassignedStock,availableInventory} from './stock-classification.mjs?v=stock261231b';
 import {mountStockReturn,canReturnToStock,verifyStockReturnRows} from './return-to-stock.mjs?v=stock261229a';
 import {mountBranchMap} from './branch-map.mjs?v=card-jump261229';
-import {makeWirelessState,mountWirelessReview,makeInventoryReviewState,mountInventoryQuality,validateReportManifest,findingCategory,readBilling} from './wireless-reconciliation.mjs?v=reconciliation-center-270102';
+import {makeWirelessState,mountWirelessReview,makeInventoryReviewState,mountInventoryQuality,validateReportManifest,findingCategory,inventoryResearch,inventoryCheckpoint,makeReviewCheckpoint,reviewStates,readBilling} from './wireless-reconciliation.mjs?v=reconciliation-center-270102';
 import {financials,portfolioMetrics} from './financials.mjs?v=universal261231a';
 import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
@@ -1587,8 +1587,10 @@ export async function mountRoster(view, signal, {
     {label:'Administration',routes:['automation','audit'].map(r=>routes.indexOf(r)),group:true},
     {label:'Reconciliation',routes:[routes.indexOf('delta')],reconciliation:true}
   ].map(g=>({...g,routes:g.routes.filter(i=>i>=0&&allowedSection(i))})).filter(g=>g.routes.length);
+  let reconciliationCount=null;
+  function displayReconciliationCount(n){reconciliationCount=n;for(const el of ui.querySelectorAll('[data-rc-count]')){el.textContent=n===null?'':String(n);el.hidden=n===null;} }
   for(const group of primaryGroups){
-    const btn=node('button',group.label);btn.type='button';group.button=btn;if(group.reconciliation){btn.classList.add('rc-nav');const icon=node('span','0','rc-target');icon.setAttribute('aria-hidden','true');btn.prepend(icon);}
+    const btn=node('button',group.label);btn.type='button';group.button=btn;if(group.reconciliation){btn.classList.add('rc-nav');const icon=node('span','','rc-target');icon.setAttribute('aria-hidden','true');btn.prepend(icon);const count=node('span','','rc-nav-count');count.dataset.rcCount='';count.hidden=true;btn.append(count);}
     btn.onclick=()=>go(group.target??group.routes[0]);nav.append(btn);
   }
   function updateNavigation(i){
@@ -2167,6 +2169,43 @@ export async function mountRoster(view, signal, {
 .rc-finding button,.rc-card button,.rc-controls button{max-width:100%;white-space:normal}
 .rc-queue[hidden],.reconciliation-center>[hidden]{display:none!important}
 @media(max-width:640px){.rc-stats{grid-template-columns:1fr}.rc-controls{align-items:stretch}.rc-controls input{flex-basis:100%}.rc-count strong{font-size:32px}.rc-hero{padding:10px}.rc-card{padding:8px}}
+
+
+/* Reconciliation is intentionally a light workspace in both portal themes. */
+#view .mdl-roster .reconciliation-center{gap:10px;padding:14px}
+#view .mdl-roster .reconciliation-center .rc-card{background:#fff!important;color:#172e49!important;border:1px solid #aabed4!important;padding:14px;box-shadow:0 2px 8px #17335012!important}
+#view .mdl-roster .reconciliation-center :is(.rc-card,.rc-summary,.rc-hero) :is(h2,h3,h4,h5,b,strong,p,small,span){color:#172e49!important}
+#view .mdl-roster .reconciliation-center .rc-card h3{font-size:19px;line-height:1.3}
+#view .mdl-roster .reconciliation-center .rc-card h4{font-size:15px;margin:0}
+#view .mdl-roster .reconciliation-center .rc-card h5{font-size:13px;margin:3px 0 0}
+#view .mdl-roster .reconciliation-center .rc-card p{line-height:1.45;font-size:14px}
+#view .mdl-roster .reconciliation-center .rc-count strong{color:#10395f!important;font-size:38px}
+#view .mdl-roster .rc-target:empty::after{content:'';width:8px;height:8px;background:#69e5ef;border-radius:50%}
+#view .mdl-roster .rc-nav-count{background:#ffcc73;color:#132944!important;padding:3px 7px;border-radius:12px;font-size:13px;font-weight:900}
+#view .mdl-roster .rc-nav-count[hidden],#view .mdl-roster .rc-dashboard [hidden],#view .mdl-roster .rc-tools [hidden],#view .mdl-roster .rc-message[hidden]{display:none!important}
+#view .mdl-roster .reconciliation-center .rc-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#view .mdl-roster .reconciliation-center :is(button,select,input,textarea){box-sizing:border-box;min-width:0;max-width:100%;background:#f2f6fc!important;color:#183a5d!important;border:1px solid #afc4da!important;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.4}
+#view .mdl-roster .reconciliation-center :is(button[aria-pressed=true],.rc-decision button){background:#244c78!important;color:white!important}
+#view .mdl-roster .reconciliation-center input::placeholder,#view .mdl-roster .reconciliation-center textarea::placeholder{color:#52677c!important}
+#view .mdl-roster .reconciliation-center .rc-evidence-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:6px;margin:4px 0;min-width:0}
+#view .mdl-roster .reconciliation-center .rc-two{grid-template-columns:repeat(2,minmax(0,1fr))}
+#view .mdl-roster .reconciliation-center .rc-evidence{background:#f1f5fa;border:1px solid #c7d7e8;padding:8px;border-radius:7px;display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+#view .mdl-roster .reconciliation-center .rc-evidence small{font-size:12px}
+#view .mdl-roster .reconciliation-center .rc-evidence b{font-size:14px}
+#view .mdl-roster .reconciliation-center .rc-api-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+#view .mdl-roster .reconciliation-center .rc-evidence a{color:#174a82!important;font-size:12px;text-decoration:underline;overflow-wrap:anywhere}
+#view .mdl-roster .reconciliation-center .rc-copy{font-size:11px;padding:3px 7px;justify-self:start}
+#view .mdl-roster .reconciliation-center .rc-finding{gap:7px;border-top:1px solid #b8cce1;margin-top:9px}
+#view .mdl-roster .reconciliation-center :is(.rc-finding-head,.rc-actions){display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#view .mdl-roster .reconciliation-center .rc-actions{justify-content:flex-start;margin:7px 0}
+#view .mdl-roster .reconciliation-center span.rc-pill{background:#fff1d4;color:#744300!important;border:1px solid #d8ab59;padding:4px 8px;border-radius:20px;font-size:12px;font-weight:700}
+#view .mdl-roster .reconciliation-center span.rc-done{background:#e2f5e7;color:#176232!important;border-color:#8ab89a}
+#view .mdl-roster .reconciliation-center .rc-guidance{border-left:3px solid #427bb5;padding-left:8px}
+#view .mdl-roster .reconciliation-center .rc-decision{border:1px solid #b9cde1;background:#f5f9ff;border-radius:8px;padding:8px}
+#view .mdl-roster .reconciliation-center .rc-decision summary{cursor:pointer;font-weight:700;color:#163d68}
+#view .mdl-roster .reconciliation-center .rc-decision :is(select,textarea,button){display:block;margin-top:7px;width:100%}
+#view .mdl-roster .reconciliation-center .rc-tools{border-top:1px solid #c9d7e6;padding-top:8px}
+@media(max-width:640px){#view .mdl-roster .reconciliation-center{padding:8px}#view .mdl-roster .reconciliation-center .rc-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}#view .mdl-roster .reconciliation-center .rc-api-grid,#view .mdl-roster .reconciliation-center .rc-two{grid-template-columns:minmax(0,1fr)}#view .mdl-roster .reconciliation-center .rc-card{padding:10px}}
 
 .fleet .delta-panel{background:#fff!important;color:#172e49!important;border:1px solid #cbd9e7;border-radius:14px;padding:22px;display:grid;gap:14px;max-width:100%;min-width:0}
 .delta-panel h2,.delta-panel h3,.delta-panel strong{color:#172e49!important;margin:0}
@@ -3545,33 +3584,46 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const add=(p,t,v='',c='')=>{const el=node(t,v,c);p.append(el);return el};
     const text=v=>String(v??'').trim(),canon=v=>text(v).toLowerCase().replace(/[^a-z0-9]/g,'');
     const container=add(root,'section','','delta-panel reconciliation-center');container.setAttribute('aria-label','Data Reconciliation Center');
-    const hero=add(container,'div','','rc-hero'),icon=add(hero,'span','0','rc-target');icon.setAttribute('aria-hidden','true');
-    const copy=add(hero,'div');add(copy,'h2','Data Reconciliation Center');add(copy,'p','Goal: zero unresolved work items. Review only — no inventory or carrier records are changed.');
+    const hero=add(container,'div','','rc-hero'),icon=add(hero,'span','','rc-target');icon.setAttribute('aria-hidden','true');
+    const copy=add(hero,'div');add(copy,'h2','Data Reconciliation Center');add(copy,'p','Research discrepancies and save review decisions. Asset and carrier records stay unchanged.');
     if(!coreComplete||loading||preview){add(container,'p','Waiting for the complete current inventory…','delta-loading');return;}
     const cases=buildInventoryCases(records,{isActive:inActiveInventory,rowId,normalize,valid});
     const active=records.filter(inActiveInventory),assets=active.map(r=>({id:rowId(r),tag:r.tag,phone:r.phone,title:(valid(r.tag)?'Asset '+r.tag:'Equipment')+' · '+(r.model||r.title||'Unidentified'),subtitle:[r.person,r.location].filter(Boolean).join(' · ')}));
-    const steps=add(container,'div','','asset-dashboard-actions rc-tabs'),all=add(steps,'button','All findings','asset-dashboard-action'),first=add(steps,'button','Inventory source review','asset-dashboard-action'),second=add(steps,'button','AT&T stewardship','asset-dashboard-action'),third=add(steps,'button','API reconciliation','asset-dashboard-action');
-    for(const b of [all,first,second,third])b.type='button';
     const total=add(container,'div','','rc-summary');total.setAttribute('role','status');
+    const steps=add(container,'div','','rc-tabs'),all=add(steps,'button','All findings'),first=add(steps,'button','Inventory source review'),second=add(steps,'button','AT&T stewardship'),third=add(steps,'button','API reconciliation');
+    for(const b of [all,first,second,third])b.type='button';
     const overview=add(container,'div','','rc-queue'),inv=add(container,'div'),wire=add(container,'div');
     const apiStore=qualityReviewStore('api-reconciliation-review-current.json');
-    let apiCases=[],apiDecisions=new Map(),apiETag=null,apiState='loading',apiError='',apiBusy=false,sourceFilter='all',history=false,query='',page=0;
+    let apiCases=[],apiDecisions=new Map(),apiETag=null,apiState='loading',apiError='',apiBusy=false,sourceFilter='all',history=false,query='',page=0,legacy=null,reviewMessage='',reviewBusy=false,apiLookup=null;
+    const byAsset=new Map(active.map(r=>[rowId(r),r])),drafts=new Map();
     let currentStep=['all','inventory','wireless','api'].includes(qualityStep)?qualityStep:'all';
     const sourceName={inventory:'Inventory',wireless:'AT&T stewardship',api:'API'};
     const controls=add(overview,'div','','rc-controls'),searchBox=add(controls,'input');searchBox.type='search';searchBox.placeholder='Search asset, employee, location or finding';searchBox.setAttribute('aria-label','Search reconciliation findings');
     const toggle=add(controls,'button','Show completed work items');toggle.type='button';
-    const list=add(overview,'div'),navRow=add(overview,'div','','rc-controls');
+    const message=add(overview,'p','','rc-message');message.setAttribute('role','status');message.hidden=true;
+    const list=add(overview,'div','','rc-list'),navRow=add(overview,'div','','rc-controls');
+    const tools=add(container,'div','','rc-controls rc-tools');const back=add(tools,'button','Back to work queue'),inventoryTools=add(tools,'button','Inventory review files & tools'),wirelessTools=add(tools,'button','Stewardship reports & tools');for(const b of [back,inventoryTools,wirelessTools])b.type='button';
     const prev=add(navRow,'button','Previous'),pos=add(navRow,'span'),next=add(navRow,'button','Next');prev.type=next.type='button';
-    const select=step=>{qualityStep=currentStep=step;sourceFilter=step==='api'?'api':'all';overview.hidden=step==='inventory'||step==='wireless';inv.hidden=step!=='inventory';wire.hidden=step!=='wireless';for(const [k,b] of [['all',all],['inventory',first],['wireless',second],['api',third]])b.setAttribute('aria-pressed',String(k===step));page=0;refresh();};
+    const select=step=>{qualityStep=currentStep=step;sourceFilter=step;legacy=null;overview.hidden=false;inv.hidden=wire.hidden=true;back.hidden=true;for(const [k,b] of [['all',all],['inventory',first],['wireless',second],['api',third]])b.setAttribute('aria-pressed',String(k===step));page=0;refresh();};
+    function openLegacy(step){legacy=step;overview.hidden=true;inv.hidden=step!=='inventory';wire.hidden=step!=='wireless';back.hidden=false;refresh();}
+    back.onclick=()=>{legacy=null;overview.hidden=false;inv.hidden=wire.hidden=true;back.hidden=true;refresh();};inventoryTools.onclick=()=>openLegacy('inventory');wirelessTools.onclick=()=>openLegacy('wireless');
     function focusFinding(f){
-      if(f.source==='inventory'){const i=cases.findIndex(c=>c.id===f.id);if(i<0)return;inventoryQualityState.index=i;select('inventory');inventoryQualityState.refresh?.();}
-      else if(f.source==='wireless'){const c=wirelessReviewState.result?.cases.find(x=>x.id===f.id);if(!c)return;const category=findingCategory(c);wirelessReviewState.filter=category;wirelessReviewState.subcategory=c.type;wirelessReviewState.query='';wirelessReviewState.showAll=false;wirelessReviewState.caseIndex=wirelessReviewState.result.cases.filter(x=>findingCategory(x)===category&&x.type===c.type).findIndex(x=>x.id===c.id);select('wireless');wirelessReviewState.refresh?.();}
+      if(f.source==='inventory'){const i=cases.findIndex(c=>c.id===f.id);if(i<0)return;inventoryQualityState.index=i;openLegacy('inventory');inventoryQualityState.refresh?.();}
+      else if(f.source==='wireless'){const c=wirelessReviewState.result?.cases.find(x=>x.id===f.id);if(!c)return;const category=findingCategory(c);wirelessReviewState.filter=category;wirelessReviewState.subcategory=c.type;wirelessReviewState.query='';wirelessReviewState.showAll=false;wirelessReviewState.caseIndex=wirelessReviewState.result.cases.filter(x=>findingCategory(x)===category&&x.type===c.type).findIndex(x=>x.id===c.id);openLegacy('wireless');wirelessReviewState.refresh?.();}
     }
     async function saveAPI(c,status,note){
       if(apiBusy||!apiStore.write||!note.trim())return;
       const decisions=new Map(apiDecisions);decisions.set(c.id,{status,note:note.trim(),reviewedBy:account,updatedAt:new Date().toISOString()});
       apiBusy=true;apiError='';refresh();
-      try{apiETag=await apiStore.write({schema:'triton-api-review-v1',decisions:[...decisions]},apiETag);apiDecisions=decisions;}catch(e){apiError=e.message||'API review save failed; reopen the center before retrying.';}finally{apiBusy=false;refresh();}
+      try{apiETag=await apiStore.write({schema:'triton-api-review-v1',decisions:[...decisions]},apiETag);apiDecisions=decisions;drafts.delete('api|'+c.id);reviewMessage='Decision saved to shared review.';}catch(e){apiError=e.message||'API review save failed; reopen the center before retrying.';}finally{apiBusy=false;refresh();}
+    }
+    async function saveSource(f,status,note){
+      if(reviewBusy||!note.trim())return;
+      const state=f.source==='inventory'?inventoryQualityState:wirelessReviewState,store=f.source==='inventory'?inventoryReviewStore:wirelessReviewStore;
+      if(!store.write||state.busy||state.error||state.dirty)return;
+      const decisions=new Map(state.decisions);decisions.set(f.id,{status,note:note.trim(),reviewedBy:account,updatedAt:new Date().toISOString()});
+      const draft={...state,decisions};reviewBusy=true;reviewMessage='Saving review decision…';refresh();
+      try{const data=f.source==='inventory'?inventoryCheckpoint(draft,cases,account):makeReviewCheckpoint(draft,account);const version=await store.write(data,f.source==='inventory'?state.etag:state.sharedVersion);if(f.source==='inventory')state.etag=version;else state.sharedVersion=version;state.decisions=decisions;state.savedAt=data.savedAt;state.savedBy=data.savedBy;state.dirty=false;drafts.delete(f.source+'|'+f.id);reviewMessage='Decision saved to shared review.';state.refresh?.();}catch(e){reviewMessage=e.message||'Unable to save review. Your decision was not applied.';}finally{reviewBusy=false;refresh();}
     }
     function refresh(){
       if(!container.isConnected||signal.aborted)return;
@@ -3580,25 +3632,43 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const readyApi=apiState==='ready';const complete=readyInventory&&readyWireless&&readyApi;
       const queue=consolidateReconciliation({assets,inventory:cases,wireless:wirelessReviewState.result?.cases||[],api:apiCases,inventoryDecisions:inventoryQualityState.decisions,wirelessDecisions:wirelessReviewState.decisions,apiDecisions});
       const dirty=inventoryQualityState.dirty||wirelessReviewState.dirty;
-      total.replaceChildren();const headline=add(total,'div','','rc-count');add(headline,'strong',complete?String(queue.combined):'—');add(headline,'span',complete?'Outstanding work items'+(dirty?' · draft / unsaved decisions':''):'Complete outstanding count not verified');
-      add(total,'p',complete?queue.raw+' open source findings → '+queue.combined+' distinct asset / line / report work items · '+queue.grouped+' grouped into shared work items. Each distinct issue still requires a decision.':'Waiting for all three current sources and saved decisions. Available findings can be reviewed, but the total is incomplete.');
+      displayReconciliationCount(complete?queue.combined:null);total.replaceChildren();const headline=add(total,'div','','rc-count');add(headline,'strong',complete?String(queue.combined):'—');add(headline,'span',complete?'Outstanding work items'+(dirty?' · draft / unsaved decisions':''):'Complete outstanding count not verified');
+      add(total,'p',complete?queue.raw+' source findings · '+queue.grouped+' grouped with related findings.':'Waiting for all three sources. Available findings are shown; the total is not verified.');
       if(dirty)add(total,'p','Unsaved review changes are reflected provisionally; save them in their original review workflow.','rc-warning');
-      const stats=add(total,'div','','rc-stats');for(const [label,ok,n] of [['Inventory',readyInventory,queue.totals.inventory],['AT&T stewardship',readyWireless,queue.totals.wireless],['API',readyApi,queue.totals.api]]){const b=add(stats,'div');add(b,'span',label);add(b,'strong',ok?String(n):'Unavailable / loading');}
+      const stats=add(total,'div','','rc-stats');for(const [key,b,label,ok,n] of [['inventory',first,'Inventory source review',readyInventory,queue.totals.inventory],['wireless',second,'AT&T stewardship',readyWireless,queue.totals.wireless],['api',third,'API reconciliation',readyApi,queue.totals.api]]){const tile=add(stats,'div');add(tile,'span',label);add(tile,'strong',ok?String(n):'—');b.textContent=label+' ('+(ok?n:'…')+')';}all.textContent='All findings'+(complete?' ('+queue.combined+')':'');
       if(apiState==='unavailable'||apiError)add(total,'p',apiError||'API evidence unavailable for this account; combined count cannot be verified.','rc-warning');
       if(!overview.hidden){
-        const groups=(history?queue.all.filter(g=>!g.open):queue.outstanding).filter(g=>sourceFilter==='all'||g.findings.some(f=>f.source===sourceFilter&&(history||f.open))).filter(g=>!query||[g.title,g.subtitle,...g.findings.map(f=>f.title+' '+f.detail)].join(' ').toLowerCase().includes(query));
+        message.textContent=reviewMessage;message.hidden=!reviewMessage;
+        const groups=(history?queue.all.filter(g=>!g.open):queue.outstanding).filter(g=>sourceFilter==='all'||g.findings.some(f=>f.source===sourceFilter&&(history||f.open))).filter(g=>!query||[g.title,g.subtitle,byAsset.get(g.assetId)?.serial,byAsset.get(g.assetId)?.imei,byAsset.get(g.assetId)?.phone,...g.findings.map(f=>{const c=f.source==='inventory'?cases.find(x=>x.id===f.id):f.source==='wireless'?wirelessReviewState.result?.cases.find(x=>x.id===f.id):null;return [f.title,f.detail,c?.number,c?.ours,c?.theirs,c?.researchIdentifiers].join(' ');})].join(' ').toLowerCase().includes(query));
         page=Math.max(0,Math.min(page,Math.max(0,Math.ceil(groups.length/12)-1)));list.replaceChildren();pos.textContent=groups.length?('Showing '+(page*12+1)+'–'+Math.min(groups.length,page*12+12)+' of '+groups.length):'No matching work items';prev.disabled=page===0;next.disabled=(page+1)*12>=groups.length;
-        for(const g of groups.slice(page*12,page*12+12)){const card=add(list,'article','','rc-card');const head=add(card,'div','','rc-card-head');add(head,'strong',g.title);add(head,'span',g.open+' open · '+g.findings.length+' source finding(s)');if(g.subtitle)add(card,'p',g.subtitle);
-          for(const f of g.findings){if(sourceFilter!=='all'&&f.source!==sourceFilter)continue;const row=add(card,'div','','rc-finding');add(row,'strong',sourceName[f.source]+' · '+f.title);add(row,'small',f.open?(f.decision?.status||'Not reviewed'):(f.decision?.status||'Completed'));if(f.detail)add(row,'p',f.detail);if(f.decision?.note)add(row,'p',f.decision.note);
-            if(f.source==='api'){const c=apiCases.find(x=>x.id===f.id);if(c&&apiStore.write&&apiState==='ready'){const detail=add(row,'details');add(detail,'summary','Record or reopen API decision');const note=add(detail,'textarea');note.rows=2;note.value=f.decision?.note||'';note.placeholder='Required: evidence or reason';note.setAttribute('aria-label','API decision evidence');const buttons=add(detail,'div','','rc-controls');for(const label of ['No action needed','Review later']){const b=add(buttons,'button',label);b.type='button';b.disabled=apiBusy||!note.value.trim();note.addEventListener('input',()=>b.disabled=apiBusy||!note.value.trim());b.onclick=()=>saveAPI(c,label,note.value);}}}
-            else {const b=add(row,'button','Open original review');b.type='button';b.onclick=()=>focusFinding(f);}
+        for(const g of groups.slice(page*12,page*12+12)){
+          const card=add(list,'article','','rc-card'),head=add(card,'div','','rc-card-head'),identity=add(head,'div'),record=byAsset.get(g.assetId);
+          add(identity,'h3',g.title);if(g.subtitle)add(identity,'p',g.subtitle);add(head,'span',g.open+' open · '+g.findings.length+' findings','rc-pill');
+          const actions=add(card,'div','','rc-actions');
+          if(record&&canReadEquipment){const b=add(actions,'button','Open equipment evidence');b.type='button';b.onclick=()=>void showDetails(record);const historyButton=add(actions,'button','Device history');historyButton.type='button';historyButton.onclick=()=>void showDetails(record,'Audit history');if(hasAssignee(record)){const employee=add(actions,'button','Assigned equipment');employee.type='button';employee.onclick=()=>openAssignedDevices(record,devicesForPerson(record));}}
+          if(record){const ids=add(card,'div','','rc-evidence-grid');for(const [label,value] of [['Asset tag',record.tag],['Serial',record.serial],['IMEI',record.imei],['Wireless number',record.phone],['Assignment',record.person],['Location',record.location],['Lifecycle',currentLifecycleStatus(record)]])if(value){const box=add(ids,'div','','rc-evidence');add(box,'small',label);add(box,'b',String(value));if(['Serial','IMEI','Wireless number','Asset tag'].includes(label)&&navigator.clipboard?.writeText){const b=add(box,'button','Copy','rc-copy');b.type='button';b.setAttribute('aria-label','Copy '+label);b.onclick=()=>navigator.clipboard.writeText(String(value)).then(()=>{b.textContent='Copied';}).catch(()=>{b.textContent='Copy unavailable';});}}}
+          if(record&&apiLookup){const evidence=add(card,'div','','rc-evidence-grid rc-api-grid');const names=['Microsoft Intune','Workspace ONE','Apple Business Manager'];apiLookup(record).forEach((e,i)=>{const box=add(evidence,'div','','rc-evidence');add(box,'small',names[i]);add(box,'b',e.value);if(e.note)add(box,'small',e.note);if(e.filter!=='na'&&admin){const link=consoleShortcut(['intune','mdm','apple'][i],record,'',true);const href=i===0&&e.match?intuneDeviceHref(e.match.id)||link.href:link.href;if(href){const a=add(box,'a','Open '+names[i]+' ↗');a.href=href;a.target='_blank';a.rel='noopener noreferrer';}}});}
+          for(const f of g.findings){
+            if(sourceFilter!=='all'&&f.source!==sourceFilter)continue;
+            const row=add(card,'div','','rc-finding'),heading=add(row,'div','','rc-finding-head');add(heading,'h4',sourceName[f.source]+' · '+f.title);add(heading,'span',f.open?(f.decision?.status||'Not reviewed'):(f.decision?.status||'Completed'),f.open?'rc-pill':'rc-pill rc-done');
+            const c=f.source==='inventory'?cases.find(x=>x.id===f.id):f.source==='wireless'?wirelessReviewState.result?.cases.find(x=>x.id===f.id):apiCases.find(x=>x.id===f.id);
+            if(f.source==='inventory'&&c){for(const field of c.fields){add(row,'h5',field.label);const side=add(row,'div','','rc-evidence-grid');for(const [label,value] of [['Current portal',field.current],...field.sources.map(x=>[x.source,x.value])]){const box=add(side,'div','','rc-evidence');add(box,'small',label);add(box,'b',String(value));}}const guide=inventoryResearch(c);add(row,'p',guide.intro);for(const item of guide.items)add(row,'p',item.research,'rc-guidance');}
+            else if(f.source==='wireless'&&c){const side=add(row,'div','','rc-evidence-grid rc-two');for(const [label,value] of [['Triton record',c.ours],['AT&T report',c.theirs]]){const box=add(side,'div','','rc-evidence');add(box,'small',label);add(box,'b',String(value));}if(c.number)add(row,'p','Wireless line: '+c.number);if(c.bill!=null)add(row,'p','Last bill: $'+Number(c.bill).toFixed(2)+(c.service!=null?' · Service: $'+Number(c.service).toFixed(2):'')+(c.balance!=null?' · Installment balance: $'+Number(c.balance).toFixed(2):''));add(row,'p',c.why);add(row,'p',c.action,'rc-guidance');}
+            else if(f.detail)add(row,'p',f.detail);
+            if(f.decision?.note)add(row,'p','Saved note: '+f.decision.note,'rc-saved-note');
+            if(f.source!=='api'){const b=add(row,'button','Open original review');b.type='button';b.onclick=()=>focusFinding(f);}
+            const state=f.source==='inventory'?inventoryQualityState:wirelessReviewState,store=f.source==='inventory'?inventoryReviewStore:wirelessReviewStore;
+            const writable=f.source==='api'?apiStore.write&&readyApi:store.write&&(f.source==='inventory'?readyInventory:readyWireless)&&!state.dirty;
+            if(c&&writable){const detail=add(row,'details','','rc-decision');add(detail,'summary',f.open?'Record decision':'Reopen or revise decision');const key=f.source+'|'+f.id;const draft=drafts.get(key)||{note:f.decision?.note||'',status:f.decision?.status||''};drafts.set(key,draft);detail.open=!!draft.expanded;detail.ontoggle=()=>draft.expanded=detail.open;
+              const labels=f.source==='api'?['No action needed','Review later']:reviewStates;const decision=add(detail,'select');decision.setAttribute('aria-label','Review decision');decision.append(new Option('Select decision',''),...labels.map(v=>new Option(v,v)));decision.value=labels.includes(draft.status)?draft.status:'';
+              const note=add(detail,'textarea');note.rows=2;note.value=draft.note;note.placeholder='Record the evidence or next step';note.setAttribute('aria-label',f.source==='api'?'API decision evidence':'Review decision evidence');const save=add(detail,'button','Save review decision');save.type='button';const update=()=>{draft.status=decision.value;draft.note=note.value;save.disabled=reviewBusy||apiBusy||!draft.status||!draft.note.trim();};decision.onchange=note.oninput=update;update();save.onclick=()=>{if(f.source==='api')void saveAPI(c,decision.value,note.value);else void saveSource(f,decision.value,note.value);};
+            }else if(c&&f.source!=='api'&&store.write&&state.dirty)add(row,'small','Save existing draft decisions in original review before recording another.');
           }
-          if(g.assetId&&canReadEquipment){const b=add(card,'button','Open equipment evidence');b.type='button';b.onclick=()=>go(4,true,{title:g.title,items:new Set([g.assetId])});}
         }
       }
     }
     all.onclick=()=>select('all');first.onclick=()=>select('inventory');second.onclick=()=>select('wireless');third.onclick=()=>select('api');searchBox.oninput=()=>{query=searchBox.value.trim().toLowerCase();page=0;refresh()};toggle.onclick=()=>{history=!history;toggle.textContent=history?'Show open work items':'Show completed work items';page=0;refresh()};prev.onclick=()=>{page--;refresh()};next.onclick=()=>{page++;refresh()};
-    mountInventoryQuality(inv,{state:inventoryQualityState,cases,store:inventoryReviewStore,actor:account,onContinue:()=>select('wireless'),onChange:refresh,onCompare:canReadEquipment?c=>{const f=c.fields.find(x=>x.label==='Asset tag');if(!f)return;const tags=[f.current,...f.sources.map(x=>x.value)].filter(valid).map(canon);const matches=records.filter(x=>valid(x.tag)&&tags.includes(canon(x.tag)));go(4,true,{title:'Compare asset tags: '+[...new Set([f.current,...f.sources.map(x=>x.value)])].join(' / '),items:new Set(matches.map(rowId))});}:null});
+    mountInventoryQuality(inv,{state:inventoryQualityState,cases,store:inventoryReviewStore,actor:account,onContinue:()=>openLegacy('wireless'),onChange:refresh,onCompare:canReadEquipment?c=>{const f=c.fields.find(x=>x.label==='Asset tag');if(!f)return;const tags=[f.current,...f.sources.map(x=>x.value)].filter(valid).map(canon);const matches=records.filter(x=>valid(x.tag)&&tags.includes(canon(x.tag)));go(4,true,{title:'Compare asset tags: '+[...new Set([f.current,...f.sources.map(x=>x.value)])].join(' / '),items:new Set(matches.map(rowId))});}:null});
     mountWirelessReview(wire,{state:wirelessReviewState,assets:active.map(r=>({...r,status:currentLifecycleStatus(r)})),signal,readSheets:readWirelessSheets,reviewStore:wirelessReviewStore,reportStore,actor:account,onChange:refresh,inventoryNote:sourceNotes.some(x=>/snapshot used|unavailable|failed/i.test(x))?'Inventory source notes require attention; verify freshness before reaching conclusions.':''});
     select(currentStep);
     if(!admin||!ready||demo||impersonatorReadOnly){apiState='unavailable';refresh();return;}
@@ -3608,7 +3678,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       if(!result||result.errorCode||[result,workspace,apple].some(r=>!r||r.stale||!Number.isFinite(r.time)||Date.now()-r.time>36*3600000))throw Error('A current successful snapshot from all three APIs is required.');
       const local=intunePortalIndex(),lookups=r=>{const unique=(local.serials.get(workspaceSerial(r.serial))||[]).length===1;return [intuneQuickLook(r,result,local),snapshotQuickLook('mdm',r,workspace,unique,true),snapshotQuickLook('apple',r,apple,unique,appleAsset(r))];};
       const evidence=r=>{const serial=workspaceSerial(r.serial),i=String(r.imei||'').trim(),numeric=/^\d+$/.test(serial)?serial.replace(/^0+/,''):'',devices=[...(result.serials.get(serial)||[]),...(result.imeis.get(i)||[]),...(numeric?result.numericSerials?.get(numeric)||[]:[])];const w=workspace.data.devices[serial],a=apple.data.devices[serial];return [[...new Map(devices.map(d=>[d.id,[d.id,d.serialNumber,d.imei,d.deviceRegistrationState,d.managementAgent]])).values()].sort((x,y)=>x[0].localeCompare(y[0])),w?[w.serialNumber,w.imei,w.enrollmentStatus]:null,a?[a.serialNumber,a.imeis,a.status]:null];};
-      apiCases=apiReviewCases(active,{rowId,lookups,evidence});apiDecisions=readApiDecisions(saved?.data);apiETag=saved?.etag||null;apiState='ready';refresh();
+      apiLookup=lookups;apiCases=apiReviewCases(active,{rowId,lookups,evidence});apiDecisions=readApiDecisions(saved?.data);apiETag=saved?.etag||null;apiState='ready';refresh();
     }).catch(e=>{if(!signal.aborted){apiState='unavailable';apiError=e.message||'API reconciliation could not be opened.';refresh();}});
   }
   function getReviewCount(){return records.filter(r=>inActiveInventory(r)&&r.conflicts?.length).length;}
@@ -3934,7 +4004,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         b.disabled=!complete;
         add(b,'span',label);add(b,'strong',complete?String(count):'—');add(b,'small',complete?description:'Waiting for verified inventory');
       };
-      if(canReviewDelta&&allowedSection(routes.indexOf('delta'))){const b=button(actionRow,'',()=>go(routes.indexOf('delta')),'asset-dashboard-action rc-dashboard');b.disabled=!complete;const mark=add(b,'span','0','rc-target');mark.setAttribute('aria-hidden','true');add(b,'span','Data Reconciliation Center');add(b,'strong','Goal: 0');add(b,'small','Open consolidated queue · inventory, stewardship & API');}
+      if(canReviewDelta&&allowedSection(routes.indexOf('delta'))){const b=button(actionRow,'',()=>go(routes.indexOf('delta')),'asset-dashboard-action rc-dashboard');b.disabled=!complete;const mark=add(b,'span','','rc-target');mark.setAttribute('aria-hidden','true');add(b,'span','Data Reconciliation Center');const count=add(b,'strong',reconciliationCount===null?'':String(reconciliationCount));count.dataset.rcCount='';count.hidden=reconciliationCount===null;add(b,'small','Open outstanding work');}
       if(allowedSection(3)){
         const warrantyLoaded=complete&&!!hardwareRead&&!hardwarePending&&!!dellData&&!dellData.stale;
         const b=button(actionRow,'',()=>{lifeMode='Warranty expirations';go(3);},'asset-dashboard-action');
