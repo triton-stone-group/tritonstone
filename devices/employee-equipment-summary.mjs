@@ -4,6 +4,7 @@ const phone=v=>clean(v).replace(/\D/g,'').replace(/^1(?=\d{10}$)/,'');
 const serial=v=>clean(v).toUpperCase();
 const imei=v=>/^\d{15}$/.test(clean(v))?clean(v):'';
 export const safeRecipient=v=>/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@tritonstone\.com$/i.test(clean(v))?clean(v):'';
+export const EQUIPMENT_REVIEW_CC='mthomas@tritonstone.com';
 const unavailable=reason=>({label:'Usage unverified',tone:'unknown',detail:reason,low:false});
 export function validate90DayReport(report,now=Date.now()){
   if(!report||report.schema!=='triton-att-90-day-v1'||!Array.isArray(report.lines)||!report.lines.length||report.lines.length>10000||!clean(report.source))throw Error('A valid AT&T historical report with source and line totals is required.');
@@ -48,7 +49,7 @@ function threeMonthUsage(record,billing,all,now=Date.now()){
 }
 export function emailText(name,items){
   const first=clean(name).split(/\s+/)[0]||'there';
-  return ['Hi '+first+',','','As part of our routine IT equipment review, Melissa and I are updating our records. The summary above shows the equipment currently listed to you.','','When you have a moment, please let me know if everything looks correct or if there is any equipment you no longer need. We can arrange a return if helpful.','','Thank you,','Todd Humphrey | IT'].join('\r\n');
+  return ['Hi '+first+',','','IT is conducting a company-wide equipment review to ensure our assets are being utilized effectively.','','Please review your assigned equipment shown above and confirm which devices you still need for your day-to-day responsibilities.','','Any equipment no longer needed should be returned to IT so it can be reassigned where it will provide value to the company. If shipping is needed, I will be happy to provide a return shipping label and coordinate the return.','','Thank you for your cooperation.','','Todd Humphrey','IT Department'].join('\r\n');
 }
 export function employeeActivity(usage){
   const u=usage||{};
@@ -62,7 +63,7 @@ const base64=value=>{const bytes=new TextEncoder().encode(value);let s='';for(co
 const fold64=s=>s.match(/.{1,76}/g)?.join('\r\n')||'';
 export function draftEml(to,subject,body,png){
   const boundary='triton_equipment_'+Math.random().toString(36).slice(2);
-  return ['X-Unsent: 1','MIME-Version: 1.0',...(safeRecipient(to)?['To: '+safeRecipient(to)]:[]),'Subject: =?UTF-8?B?'+base64(subject.replace(/[\r\n]/g,' '))+'?=','Content-Type: multipart/mixed; boundary="'+boundary+'"','','--'+boundary,'Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',fold64(base64(body)),'--'+boundary,'Content-Type: image/png; name="equipment-summary.png"','Content-Disposition: attachment; filename="equipment-summary.png"','Content-Transfer-Encoding: base64','',fold64(png.split(',')[1]||''),'--'+boundary+'--',''].join('\r\n');
+  return ['X-Unsent: 1','MIME-Version: 1.0',...(safeRecipient(to)?['To: '+safeRecipient(to)]:[]),'Cc: '+EQUIPMENT_REVIEW_CC,'Subject: =?UTF-8?B?'+base64(subject.replace(/[\r\n]/g,' '))+'?=','Content-Type: multipart/mixed; boundary="'+boundary+'"','','--'+boundary,'Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',fold64(base64(body)),'--'+boundary,'Content-Type: image/png; name="equipment-summary.png"','Content-Disposition: attachment; filename="equipment-summary.png"','Content-Transfer-Encoding: base64','',fold64(png.split(',')[1]||''),'--'+boundary+'--',''].join('\r\n');
 }
 function download(content,name,type){
   const u=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);
@@ -126,7 +127,8 @@ export async function renderEmployeeSummary(root,{name,email,items,createOutlook
   const h=el('h3','Employee equipment summary');root.append(h);
   const image=el('img');image.src=png;image.alt='Equipment summary for '+name;image.style.cssText='display:block;width:100%;max-width:680px;height:auto;margin:8px auto;border-radius:8px';root.append(image);
   const lbl=el('label','To (verify before opening Outlook)');const address=el('input');address.type='email';address.value=safeRecipient(email);address.placeholder='Enter verified Triton employee email';address.style.cssText='width:100%;box-sizing:border-box;margin:6px 0';lbl.append(address);root.append(lbl);
-  const bodyLabel=el('label','Email draft (editable)');const body=el('textarea');body.value=draft;body.rows=5;body.style.cssText='width:100%;box-sizing:border-box;resize:vertical;margin:6px 0';bodyLabel.append(body);root.append(bodyLabel);
+  const cc=el('p','Cc: Melissa Thomas ('+EQUIPMENT_REVIEW_CC+')');root.append(cc);
+  const bodyLabel=el('label','Email draft (editable)');const body=el('textarea');body.value=draft;body.rows=8;body.style.cssText='width:100%;box-sizing:border-box;resize:vertical;margin:6px 0';bodyLabel.append(body);root.append(bodyLabel);
   const actions=el('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:8px';
   const button=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=fn;actions.append(b);return b;};
   button('Download summary PNG',()=>{const a=el('a');a.href=png;a.download='equipment-summary.png';a.click();});
@@ -154,7 +156,7 @@ export function outlookDraftPayload({to,subject,body,png}){
   if(!safeRecipient(to)||!clean(subject)||!clean(body)||!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(png))throw Error('Valid recipient, message and PNG are required.');
   const encoded=png.split(',')[1];if(encoded.length>3500000)throw Error('Summary image is too large for a single Outlook draft.');
   const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-  return {subject:clean(subject).replace(/[\r\n]/g,' '),body:{contentType:'HTML',content:'<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;"><img src="cid:triton-equipment-summary" alt="Equipment summary" width="680" style="display:block;width:100%;max-width:680px;height:auto;margin:0 0 16px 0;"><div>'+esc(body).replace(/\r?\n/g,'<br>')+'</div></div>'},toRecipients:[{emailAddress:{address:safeRecipient(to)}}],attachments:[{'@odata.type':'#microsoft.graph.fileAttachment',name:'equipment-summary.png',contentType:'image/png',contentId:'triton-equipment-summary',isInline:true,contentBytes:encoded}]};
+  return {subject:clean(subject).replace(/[\r\n]/g,' '),body:{contentType:'HTML',content:'<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;"><img src="cid:triton-equipment-summary" alt="Equipment summary" width="680" style="display:block;width:100%;max-width:680px;height:auto;margin:0 0 16px 0;"><div>'+esc(body).replace(/\r?\n/g,'<br>')+'</div></div>'},toRecipients:[{emailAddress:{address:safeRecipient(to)}}],ccRecipients:[{emailAddress:{address:EQUIPMENT_REVIEW_CC}}],attachments:[{'@odata.type':'#microsoft.graph.fileAttachment',name:'equipment-summary.png',contentType:'image/png',contentId:'triton-equipment-summary',isInline:true,contentBytes:encoded}]};
 }
 export async function saveOutlookDraft({input,token,fetcher=fetch,signal}){
   const payload=outlookDraftPayload(input),headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
