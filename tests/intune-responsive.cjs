@@ -140,7 +140,7 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  assert.equal(await center.locator('.rc-card').count(),4);
  await center.getByRole('button',{name:/^All findings \(/}).click();
  assert.equal(await center.locator('.rc-card').first().locator('.rc-api-grid').count(),1);
- assert.equal(await page.locator('.rc-nav-count').innerText(),'4');
+ assert.equal(await center.locator('.rc-count strong').innerText(),'4');
  const merged=center.locator('.rc-card').filter({hasText:'UNKNOWN-1'});
  assert.equal(await merged.locator('.rc-finding').count(),2);
  assert.ok(await merged.getByText('Triton record',{exact:true}).isVisible());
@@ -159,6 +159,18 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  const centerBounds=await center.evaluate(e=>({w:e.clientWidth,s:e.scrollWidth,body:document.documentElement.clientWidth,bodyScroll:document.documentElement.scrollWidth}));
  assert.ok(centerBounds.s<=centerBounds.w+2&&centerBounds.bodyScroll<=centerBounds.body+2,JSON.stringify(centerBounds));
  console.log('PASS Goal Zero consolidated center',size.width,centerBounds);
+ await page.getByRole('button',{name:'Asset dashboard',exact:true}).click();
+ const widgets=page.getByRole('region',{name:'Management center'});
+ await widgets.waitFor();
+ assert.equal(await widgets.locator('.asset-management-widget').count(),5);
+ assert.equal(await page.getByRole('navigation',{name:'Asset Management views'}).isVisible(),false);
+ assert.equal(await widgets.getByRole('button',{name:'4 findings to review'}).isVisible(),true);
+ const widgetLayout=await widgets.evaluate(e=>({columns:getComputedStyle(e).gridTemplateColumns.split(' ').length,width:e.clientWidth,scroll:e.scrollWidth}));
+ assert.equal(widgetLayout.columns,size.width>=1000?3:2);
+ assert.ok(widgetLayout.scroll<=widgetLayout.width+2,JSON.stringify(widgetLayout));
+ await widgets.getByRole('button',{name:/^Reports & Planning/}).click();
+ assert.ok(await page.getByRole('navigation',{name:'Related asset management views'}).getByRole('button',{name:'Utilization Review'}).isVisible());
+ console.log('PASS consolidated dashboard widgets',size.width,widgetLayout);
  assert.deepEqual(errors,[]);
  console.log('PASS Intune health and exact-device card',size.width,bounds,layout);
  await context.close();
