@@ -30,6 +30,13 @@ assert.throws(()=>validate90DayReport({...report,lines:[...report.lines,...repor
 assert.equal(findVerifiedRecipient('Test Emp',[device],{schema:'triton-employee-recipient-v1',entries:[{name:'Test Emp',email:'test@tritonstone.com',serials:[device.serial],accountEnabled:true,verifiedAt:'2027-01-02'}]},now).email,'test@tritonstone.com');
 const input={to:'test@tritonstone.com',subject:'Test',body:'a & b',png:'data:image/png;base64,AAAA'};
 assert.match(outlookDraftPayload(input).body.content,/cid:triton-equipment-summary/);
-const calls=[];const fetcher=async(url,opts)=>{calls.push([url,opts.method||'GET']);return {ok:true,json:async()=>opts.method==='POST'?{id:'draft1',isDraft:true}:{value:[{name:'equipment-summary.png',contentType:'image/png',contentId:'triton-equipment-summary',size:3}]}}};
-assert.equal((await saveOutlookDraft({input,token:'fixture',fetcher})).id,'draft1');
+const calls=[];const fetcher=async(url,opts)=>{calls.push([url,opts.method||'GET']);return {ok:true,json:async()=>opts.method==='POST'?{id:'draft1',isDraft:true}:{value:[{name:'equipment-summary.png',contentType:'image/png',contentId:'triton-equipment-summary',isInline:true,size:3}]}}};
+const saved=await saveOutlookDraft({input,token:'fixture',fetcher});assert.equal(saved.id,'draft1');assert.equal(saved.attachmentVerified,true); assert.match(calls[1][0],/\/attachments$/);
 assert.deepEqual(calls.map(c=>c[1]),['POST','GET']);assert.ok(calls.every(c=>!c[0].includes('/send')));
+
+let postCount=0,getCount=0;
+const transient=async(url,opts)=>{if(opts.method==='POST'){postCount++;return {ok:true,json:async()=>({id:'draft2',isDraft:true,webLink:'https://outlook.office365.com/owa/?ItemID=draft2'})};}getCount++;return getCount===1?{ok:false,status:404}:{ok:true,json:async()=>({value:[{name:'equipment-summary.png',contentType:'image/png',contentId:'triton-equipment-summary',isInline:true,size:128}]})};};
+const retried=await saveOutlookDraft({input,token:'fixture',fetcher:transient});assert.equal(retried.attachmentVerified,true);assert.equal(postCount,1);assert.equal(getCount,2);assert.match(retried.webLink,/outlook.office365.com/);
+let blockedPosts=0;const blocked=async(url,opts)=>opts.method==='POST'?(blockedPosts++,{ok:true,json:async()=>({id:'draft3',isDraft:true,webLink:'https://example.com/invalid'})}):{ok:false,status:400};
+const recovered=await saveOutlookDraft({input,token:'fixture',fetcher:blocked});assert.equal(recovered.attachmentVerified,false);assert.match(recovered.url,/draft3$/);assert.equal(recovered.webLink,null);assert.equal(blockedPosts,1);
+console.log('Outlook attachment verification and draft recovery passed');

@@ -126,8 +126,9 @@ export async function renderEmployeeSummary(root,{name,email,items,createOutlook
     const popup=window.open('about:blank','_blank');
     try{
       const result=await createOutlookDraft({to:address.value,subject,body:body.value,png});
-      status.textContent='Draft created in Outlook with the equipment image. Nothing was sent.';
+      status.textContent=result.attachmentVerified?'Draft created in Outlook with the equipment image verified. Nothing was sent.':'Draft saved in Outlook. The image was included in the draft request; Outlook has not confirmed it yet. Review the image before sending. Nothing was sent.';
       const a=el('a','Open saved Outlook draft');a.href=result.url;a.target='_blank';a.rel='noopener noreferrer';status.append(document.createTextNode('  '),a);
+      if(result.webLink&&result.webLink!==result.url){const alternate=el('a','Open in Outlook Web');alternate.href=result.webLink;alternate.target='_blank';alternate.rel='noopener noreferrer';status.append(document.createTextNode('  '),alternate);}
       if(popup&&!popup.closed){popup.opener=null;popup.location.replace(result.url);}
       // Prevent duplicate drafts from repeat clicks.
     }catch(error){if(popup&&!popup.closed)popup.close();status.textContent=error.message||'Outlook draft could not be confirmed; check Drafts before trying again.';openDraft.disabled=!error.safeToRetry;}
@@ -148,12 +149,27 @@ export async function saveOutlookDraft({input,token,fetcher=fetch,signal}){
   if(!response.ok){const e=Error('Outlook draft creation failed ('+response.status+'). No send was requested.');e.safeToRetry=response.status>=400&&response.status<500;throw e;}
   const result=await response.json();
   if(!result.id||result.isDraft!==true)throw Error('Draft creation could not be verified. Check Outlook Drafts before retrying.');
-  const verify=await fetcher('https://graph.microsoft.com/v1.0/me/messages/'+encodeURIComponent(result.id)+'/attachments?$select=name,contentType,contentId,isInline,size',{headers:{Authorization:'Bearer '+token},signal});
-  if(!verify.ok)throw Error('Draft created, but its attachment could not be verified. Open Outlook Drafts before retrying.');
-  const list=await verify.json();
-  if(!list.value?.some(a=>a.name==='equipment-summary.png'&&a.contentType==='image/png'&&a.contentId==='triton-equipment-summary'&&a.size>0))throw Error('Draft created, but its image was not confirmed. Check Outlook Drafts.');
   const url=new URL('https://outlook.office.com/mail/deeplink/compose/'+encodeURIComponent(result.id));
-  return {id:result.id,url:url.href};
+  let webLink=null;
+  try{const link=new URL(result.webLink);if(link.protocol==='https:'&&['outlook.office.com','outlook.office365.com','outlook.cloud.microsoft'].includes(link.hostname)&&!link.username&&!link.password)webLink=link.href;}catch{}
+  // contentId is specific to fileAttachment, not the base attachment type.
+  // Enumerate only this newly created draft's attachment collection, without
+  // a type-incompatible $select. Never retry the POST once a draft exists.
+  let attachmentVerified=false;
+  for(let attempt=0;attempt<3&&!attachmentVerified;attempt++){
+    if(signal?.aborted)break;
+    try{
+      const verify=await fetcher('https://graph.microsoft.com/v1.0/me/messages/'+encodeURIComponent(result.id)+'/attachments',{headers:{Authorization:'Bearer '+token},signal});
+      if(verify.ok){
+        const list=await verify.json();
+        attachmentVerified=!!list.value?.some(a=>a.name==='equipment-summary.png'&&a.contentType==='image/png'&&a.contentId==='triton-equipment-summary'&&a.isInline===true&&a.size>0);
+      }else if(![404,429,500,502,503,504].includes(verify.status))break;
+    }catch{if(signal?.aborted)break;}
+    if(!attachmentVerified&&attempt<2)await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)));
+  }
+  // An acknowledged unsent draft is still accessible if a read fails.
+  // Report the independent attachment verification truthfully; no duplicate POST.
+  return {id:result.id,url:url.href,webLink,attachmentVerified};
 }
 
 export function parse90DaySheets(sheets,source,now=Date.now()){
