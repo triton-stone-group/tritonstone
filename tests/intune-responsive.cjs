@@ -22,7 +22,7 @@ await mountRoster(document.getElementById('view'),new AbortController().signal,{
 const server=http.createServer((req,res)=>{
  const u=new URL(req.url,'http://localhost');
  if(u.pathname==='/'){res.setHeader('Content-Type','text/html');res.end(html);return;}
- if(u.pathname==='/workbook-worker.mjs'){res.setHeader('Content-Type','text/javascript');res.end('export async function parseOffThread(type,bytes){const list=JSON.parse(new TextDecoder().decode(bytes));for(const tab of list)for(const row of tab.records||[])row.values=new Map(row.fields.map(f=>[f.key,f.value]));return list;}');return;}
+ if(u.pathname==='/workbook-worker.mjs'){res.setHeader('Content-Type','text/javascript');res.end('export async function parseOffThread(type,bytes){const list=JSON.parse(new TextDecoder().decode(bytes instanceof Blob?await bytes.arrayBuffer():bytes));for(const tab of list)for(const row of tab.records||[])row.values=new Map(row.fields.map(f=>[f.key,f.value]));return list;}');return;}
  let p=path.join(root,u.pathname);
  if(!p.startsWith(root)||!fs.existsSync(p)||fs.statSync(p).isDirectory()){res.writeHead(404);res.end();return;}
  res.setHeader('Content-Type',p.endsWith('.mjs')?'text/javascript':p.endsWith('.css')?'text/css':p.endsWith('.svg')?'image/svg+xml':'application/octet-stream');res.end(fs.readFileSync(p))
@@ -43,6 +43,10 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
   if(method==='OPTIONS')return route.fulfill({status:204,headers:cors});
   if(url.hostname==='fixture.invalid'&&p==='/workbook')return json([{name:'MDL',records:rows},{name:'AT&T List',records:carrierRows},{name:'Portal Asset Changes',records:[],changes:edits}]);
   if(url.hostname==='fixture.invalid'&&p==='/people')return json({});
+  if(url.hostname==='tritonstonela.sharepoint.com'&&p==='/review-manifest')return json({schema:'triton-wireless-report-pair-v1',stewardship:{name:'fixture-stewardship.xlsx'},billing:{name:'fixture-billing.xlsx'}});
+  if(url.hostname==='tritonstonela.sharepoint.com'&&p==='/review-stewardship')return json([['Data',[['_month','_subs_actv','_rev_voice','_rev_data','_rev_other','_mou','_kb_total','_msg_total'],['2026-12-01',3,100,100,0,100,100,100]]]]);
+  if(url.hostname==='tritonstonela.sharepoint.com'&&p==='/review-billing')return json([['Detail',[['cell number','user def1','user def2','device in use model','device in use sn','device in use imei 1','last bill total','last bill service price','last bill cycle date','3mo avg data gbs','3mo avg voice mins','3mo avg sms counts'],['5550100001','Example Phone User','BRANCH-A','iPhone 16 Pro','ACTIVE-SERIAL','111111111111111',10,10,'2026-12-01',2,20,4],['5550100002','Example Phone User','BRANCH-A','iPhone 16','UNKNOWN-SERIAL','222222222222222',10,10,'2026-12-01',0,0,0],['5550100003','Example Phone User','BRANCH-A','iPhone 15','SUSPENDED-SERIAL','333333333333333',10,10,'2026-12-01',2,20,4]]]]);
+
   if(url.hostname==='cdn.sheetjs.com')return route.fulfill({status:200,headers:cors,contentType:'text/javascript',body:'export function read(){return {SheetNames:["Active List"],Sheets:{"Active List":{}}}};export const utils={sheet_to_json:()=>[["Name"],["Example Person A"],["Example Person B"]]};'});
   if(url.hostname==='tritonstonela.sharepoint.com'&&p==='/intune-fixture'){
    const d={id:'00000000-0000-4000-8000-000000000001',serialNumber:'TESTABC',imei:'',manufacturer:'Test Manufacturer',model:'Test Laptop',operatingSystem:'Windows',osVersion:'11',managementAgent:'mdm',deviceRegistrationState:'registered',enrolledDateTime:'2026-01-01T00:00:00Z',lastSyncDateTime:new Date().toISOString(),complianceState:'compliant',managedDeviceOwnerType:'company'};
@@ -51,6 +55,9 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
   if(url.hostname==='tritonstonela.sharepoint.com'&&p==='/ws-fixture'){return json({schema:1,source:'workspace-one',refreshedUtc:new Date().toISOString(),devices:{'ACTIVE-SERIAL':{serialNumber:'ACTIVE-SERIAL',imei:'111111111111111',enrollmentStatus:'Enrolled',ownership:'Corporate',lastSeen:new Date().toISOString()}}});}
   if(url.hostname==='tritonstonela.sharepoint.com'&&p==='/abm-fixture'){return json({schema:1,source:'apple-business',refreshedUtc:new Date().toISOString(),devices:{'ACTIVE-SERIAL':{serialNumber:'ACTIVE-SERIAL',imeis:['111111111111111'],status:'Assigned'}}});}
   if(url.hostname!=='graph.microsoft.com')return route.abort();
+  if(p.includes('wireless-report-current.json'))return json({eTag:'fixture-manifest',size:100,'@microsoft.graph.downloadUrl':'https://tritonstonela.sharepoint.com/review-manifest'});
+  if(p.includes('fixture-stewardship.xlsx'))return json({eTag:'fixture-stew',file:{},size:100,'@microsoft.graph.downloadUrl':'https://tritonstonela.sharepoint.com/review-stewardship'});
+  if(p.includes('fixture-billing.xlsx'))return json({eTag:'fixture-bill',file:{},size:100,'@microsoft.graph.downloadUrl':'https://tritonstonela.sharepoint.com/review-billing'});
   if(p.includes('intune-snapshot.json'))return json({name:'intune-snapshot.json','@microsoft.graph.downloadUrl':'https://tritonstonela.sharepoint.com/intune-fixture'});
   if(p.includes('workspace-one-snapshot.json'))return json({'@microsoft.graph.downloadUrl':'https://tritonstonela.sharepoint.com/ws-fixture'});
   if(p.includes('apple-business-snapshot.json'))return json({'@microsoft.graph.downloadUrl':'https://tritonstonela.sharepoint.com/abm-fixture'});
@@ -105,6 +112,24 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  assert.equal(await card.locator('[data-integration="cell"] .asset-cell-bar').count(),4);
  const layout=await card.evaluate(e=>({row:e.clientWidth,scroll:e.scrollWidth,chips:[...e.querySelectorAll('.asset-quick-chip')].map(x=>[x.clientWidth,x.scrollWidth]),body:document.documentElement.clientWidth,bodyScroll:document.documentElement.scrollWidth}));
  assert.ok(layout.scroll<=layout.row+2&&layout.chips.every(([w,s])=>s<=w+2)&&layout.bodyScroll<=layout.body+2,JSON.stringify(layout));
+ await page.goto(base+'/?inventory=delta');
+ const center=page.getByRole('region',{name:'Data Reconciliation Center'});
+ await center.getByRole('heading',{name:'Data Reconciliation Center'}).waitFor();
+ await center.getByText('Outstanding work items',{exact:false}).waitFor({timeout:20000});
+ assert.equal(await center.locator('.rc-count strong').innerText(),'4');
+ assert.match(await center.locator('.rc-summary').innerText(),/5 open source findings → 4 distinct/);
+ assert.equal(await center.locator('.rc-card').count(),4);
+ await center.getByRole('button',{name:'API reconciliation',exact:true}).click();
+ assert.equal(await center.locator('.rc-card').count(),4);
+ await center.getByRole('button',{name:'All findings',exact:true}).click();
+ const merged=center.locator('.rc-card').filter({hasText:'UNKNOWN-1'});
+ assert.equal(await merged.locator('.rc-finding').count(),2);
+ await merged.getByRole('button',{name:'Open original review'}).click();
+ await center.getByText('No reported usage · 5550100002',{exact:true}).waitFor();
+ await center.getByRole('button',{name:'All findings',exact:true}).click();
+ const centerBounds=await center.evaluate(e=>({w:e.clientWidth,s:e.scrollWidth,body:document.documentElement.clientWidth,bodyScroll:document.documentElement.scrollWidth}));
+ assert.ok(centerBounds.s<=centerBounds.w+2&&centerBounds.bodyScroll<=centerBounds.body+2,JSON.stringify(centerBounds));
+ console.log('PASS Goal Zero consolidated center',size.width,centerBounds);
  assert.deepEqual(errors,[]);
  console.log('PASS Intune health and exact-device card',size.width,bounds,layout);
  await context.close();
