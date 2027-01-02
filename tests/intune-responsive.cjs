@@ -104,7 +104,7 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  const chip=card.locator('[data-integration="intune"]');
  await chip.getByText('Enrolled',{exact:true}).waitFor();
  assert.match(await chip.getAttribute('href'),/managedDeviceId\/00000000-0000-4000-8000-000000000001$/);
- assert.match(await page.locator('.intune-sync-health').textContent(),/Daily snapshot current/);
+ assert.match(await page.locator('.equipment-quick-toolbar > .intune-sync-health').textContent(),/Daily snapshot current/);
  const brands=await card.locator('.asset-integration-brand').evaluateAll(async imgs=>{await Promise.all(imgs.map(img=>img.decode()));return imgs.map(img=>{const css=getComputedStyle(img);return {kind:img.closest('[data-integration]').dataset.integration,src:img.src,w:img.getBoundingClientRect().width,h:img.getBoundingClientRect().height,naturalWidth:img.naturalWidth,alt:img.alt,background:css.backgroundColor,border:css.borderTopWidth,radius:css.borderRadius,shadow:css.boxShadow,padding:css.padding};});});
  assert.deepEqual(brands.map(b=>b.kind).sort(),['apple','cell','intune','mdm']);
  assert.ok(brands.every(b=>b.src===base+'/assets/integration-brands/'+b.kind+'.svg?v=transparent-270102'&&b.w>=28&&b.h>=28&&b.naturalWidth>0&&b.alt===''),JSON.stringify(brands));
