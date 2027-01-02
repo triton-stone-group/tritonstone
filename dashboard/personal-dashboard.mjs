@@ -8,7 +8,7 @@ const catalog=[
  ['assigned','Assigned Work','Open tasks assigned to you from the portal Task Tracker.'],
  ['clock','Local Time','Your local time, date and time zone.'],
  ['assets','Equipment tools','Optional direct equipment lookup and location shortcuts.'],
- ['work','Work & Resources','Shortcuts to the work modules you can access.'],
+ ['work','Work & Resources','Additional assigned modules not already pinned in Quick Access.'],
  ['operations','Operations Overview','The existing IT metrics and operational alerts (owner only).']
 ];
 export const defaultLayout=()=>[{id:'quick',wide:true},{id:'priorities',wide:false}];
@@ -40,6 +40,11 @@ export function moduleCards(links=[]){
 export function visibleCards(cards,pins){
  const clean=cleanPins(pins);if(clean===null)return cards;
  return clean.flatMap(id=>cards.filter(c=>c.id===id));
+}
+// Compare the actual destination callback so separately routed equipment views stay available.
+export function remainingShortcuts(links,pinned,group){
+ const shown=new Set(pinned.map(card=>card.open));
+ return links.filter(link=>link.group===group&&!shown.has(link.open));
 }
 export function mergePins(selected,previous,allowed){
  const desired=cleanPins(selected)||[];
@@ -114,7 +119,7 @@ export async function getDashboardToken(client,account,write,isCurrent){
  if(!isCurrent()||result.account?.homeAccountId!==account.homeAccountId||!result.accessToken)throw Error('Choose the same Triton Microsoft account used to sign in.');
  return result.accessToken;
 }
-export function mountPersonalDashboard(host,{identity,owner=false,preview=false,links=[],recent=[],sessionStart,getToken,signal,openOperations,loadAssigned,readPreview=null}){
+export function mountPersonalDashboard(host,{identity,owner=false,preview=false,links=[],reviewLinks=[],recent=[],sessionStart,getToken,signal,openOperations,loadAssigned,readPreview=null}){
  const d=host.ownerDocument;
  const el=(tag,value='',cls='')=>{const x=d.createElement(tag);x.textContent=value;if(cls)x.className=cls;return x};
  const append=(parent,tag,value='',cls='')=>{const x=el(tag,value,cls);parent.append(x);return x};
@@ -294,15 +299,25 @@ export function mountPersonalDashboard(host,{identity,owner=false,preview=false,
  function draw(){
   grid.replaceChildren();clockNodes=[];priorityBody=null;
   const visible=cleanLayout(layout,ids);
+  const pinned=visible.some(w=>w.id==='quick')?visibleCards(cards,quickPins):[];
+  const workLinks=remainingShortcuts(links,pinned,'work'),assetLinks=remainingShortcuts(links,pinned,'assets');
+  if(reviewLinks.length){
+   const queue=append(grid,'article','','pd-widget pd-wide pd-review-queue');
+   append(queue,'h2','IT review queues');
+   const list=append(queue,'div','','pd-review-links');
+   for(const item of reviewLinks){const b=button(list,'',item.open,'pd-review-link');const copy=append(b,'span','','pd-review-copy');append(copy,'strong',item.label);append(copy,'small',item.description);append(b,'span','›','pd-module-arrow').setAttribute('aria-hidden','true');}
+  }
   for(const widget of visible){
+   if(widget.id==='work'&&!workLinks.length)continue;
+   if(widget.id==='assets'&&!assetLinks.length&&!links.some(l=>l.label==='Equipment'&&l.route==='Device Inventory'))continue;
    const card=append(grid,'article','','pd-widget'+(widget.wide?' pd-wide':''));
    card.dataset.widget=widget.id;
    if(widget.id!=='quick')append(card,'h2',label(widget.id));
    if(widget.id==='quick'){card.classList.add('pd-launcher','pd-wide');launchCards(card);}
    if(widget.id==='priorities'){priorityBody=append(card,'div','','pd-priorities');drawPriorities();}
    if(widget.id==='assigned'&&loadAssigned)drawAssigned(card);
-   if(widget.id==='assets'){equipmentLookup(card);shortcuts(card,links.filter(x=>x.group==='assets'));}
-   if(widget.id==='work')shortcuts(card,links.filter(x=>x.group==='work'));
+   if(widget.id==='assets'){equipmentLookup(card);if(assetLinks.length)shortcuts(card,assetLinks);}
+   if(widget.id==='work')shortcuts(card,workLinks);
    if(widget.id==='recent'){
     if(preview){append(card,'p','Employee session activity is not available in this read-only preview.','pd-muted');continue;}
     const ordered=recent.filter(x=>links.some(link=>link.route===x.route)).slice(0,5);
@@ -314,7 +329,7 @@ export function mountPersonalDashboard(host,{identity,owner=false,preview=false,
    if(widget.id==='clock'){clockNodes.push([append(card,'strong','','pd-clock'),append(card,'p','','pd-muted')]);}
    if(widget.id==='operations'&&owner)button(card,'Open operations overview',()=>openOperations(),'pd-primary');
   }
-  if(!visible.length)append(grid,'p','Your dashboard is empty. Add a widget to get started.','pd-muted');
+  if(!grid.childElementCount)append(grid,'p','Your dashboard is empty. Add a widget to get started.','pd-muted');
   time();updateWeatherDisplay();
  }
  async function persist(next,zip,nextPriorities=priorities,nextPins=quickPins){
