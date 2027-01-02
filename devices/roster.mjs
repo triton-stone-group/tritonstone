@@ -2071,7 +2071,8 @@ export async function mountRoster(view, signal, {
                 showProductPhoto(img,product,()=>finish(null));
               });
             }
-            return {name:(!equipmentModelConflict(r)&&product?.name)||r.model||r.device||r.type||'Equipment',tag:valid(r.tag)?String(r.tag):'',type:r.type||'Equipment',line:String(displayPhone(r.phone)||'').replace(/\D/g,'').slice(-4),carrier:displayPhone(r.phone)?attQuickLook(r,displayPhone(r.phone),carrier,attPortalIndex()).value:'',usage:usageFor(r,billing,records,Date.now(),report90),management:(mobile?'Workspace ONE: ':'Intune: ')+e.value+(stale?' · check-in overdue':''),last,photo};
+            const usage=usageFor(r,billing,records,Date.now(),report90);
+            return {name:(!equipmentModelConflict(r)&&product?.name)||r.model||r.device||r.type||'Equipment',tag:valid(r.tag)?String(r.tag):'',type:r.type||'Equipment',line:String(displayPhone(r.phone)||'').replace(/\D/g,'').slice(-4),carrier:usage.exact90?'AT&T Premier usage verified':displayPhone(r.phone)?attQuickLook(r,displayPhone(r.phone),carrier,attPortalIndex()).value:'',usage,management:(mobile?'Workspace ONE: ':'Intune: ')+e.value+(stale?' · check-in overdue':''),last,photo};
           }));
           if(!stillCurrent())return;
           const emails=[...new Set(active.map(r=>safeRecipient(r.employeeDirectoryEmail)).filter(Boolean))];
