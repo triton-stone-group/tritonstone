@@ -1584,10 +1584,10 @@ export async function mountRoster(view, signal, {
     {label:'Dashboard',routes:[0]},
     {label:'Equipment',routes:[1],target:4},
     {label:'Locations',routes:[2]},
-    {label:'Planning & Financials',routes:['lifecycle','financials'].map(r=>routes.indexOf(r)),group:true},
+    {label:'Reports & Planning',routes:['lifecycle','financials'].map(r=>routes.indexOf(r)),group:true},
     {label:'Administration',routes:['automation','audit'].map(r=>routes.indexOf(r)),group:true},
-    {label:'Reconciliation',routes:[routes.indexOf('delta')],reconciliation:true},
-    {label:'Utilization Review',routes:[routes.indexOf('utilization')]}
+    {label:'Data Reconciliation',routes:[routes.indexOf('delta')],reconciliation:true},
+    {label:'Asset Utilization Review',routes:[routes.indexOf('utilization')]}
   ].map(g=>({...g,routes:g.routes.filter(i=>i>=0&&allowedSection(i))})).filter(g=>g.routes.length);
   let reconciliationCount=null;
   function displayReconciliationCount(n){reconciliationCount=n;for(const el of ui.querySelectorAll('[data-rc-count]')){el.textContent=n===null?'':String(n);el.hidden=n===null;} }
@@ -4093,8 +4093,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         b.disabled=!complete;
         add(b,'span',label);add(b,'strong',complete?String(count):'—');add(b,'small',complete?description:'Waiting for verified inventory');
       };
-      if(canReviewDelta&&allowedSection(routes.indexOf('delta'))){const b=button(actionRow,'',()=>go(routes.indexOf('delta')),'asset-dashboard-action rc-dashboard');b.disabled=!complete;const mark=add(b,'span','','rc-target');mark.setAttribute('aria-hidden','true');add(b,'span','Data Reconciliation Center');const count=add(b,'strong',reconciliationCount===null?'':String(reconciliationCount));count.dataset.rcCount='';count.hidden=reconciliationCount===null;add(b,'small','Open outstanding work');}
-      if(admin&&!impersonatorReadOnly&&routes.includes('utilization')){const b=button(actionRow,'',()=>go(routes.indexOf('utilization')),'asset-dashboard-action');b.disabled=!complete;add(b,'span','IT Asset Utilization Review');add(b,'strong','Review');add(b,'small','Upcoming and due employee reviews');}
+      // Review work has a single, persistent entry in the asset navigation.
       if(allowedSection(3)){
         const warrantyLoaded=complete&&!!hardwareRead&&!hardwarePending&&!!dellData&&!dellData.stale;
         const b=button(actionRow,'',()=>{lifeMode='Warranty expirations';go(3);},'asset-dashboard-action');
