@@ -5,28 +5,52 @@ const tag=v=>{const x=text(v).toUpperCase();return /^(?:|N\/?A|NONE|UNKNOWN|-)$/
 const phone=v=>{const x=text(v).replace(/\D/g,'');return x.length===10?x:x.length===11&&x[0]==='1'?x.slice(1):''};
 const closed=d=>d?.status==='No action needed';
 function buckets(assets,key){const m=new Map();for(const a of assets){const k=key(a);if(k){const list=m.get(k)||[];list.push(a);m.set(k,list)}}return m}
-export function consolidateReconciliation({assets,inventory=[],wireless=[],api=[],inventoryDecisions=new Map(),wirelessDecisions=new Map(),apiDecisions=new Map()}){
- const byId=new Map(assets.map(a=>[a.id,a])),tags=buckets(assets,a=>tag(a.tag)),phones=buckets(assets,a=>phone(a.phone)),groups=new Map(),seen=new Set();
- const totals={inventory:0,wireless:0,api:0};
- function add(source,c,a,other,decision){
-  const id=source+'|'+c.id;if(seen.has(id))return;seen.add(id);
-  const key=a?'asset|'+a.id:other||id;
-  const group=groups.get(key)||{id:key,assetId:a?.id||null,title:a?.title||c.title||c.type||'Report finding',subtitle:a?.subtitle||'',findings:[]};
-  const open=!closed(decision);if(open)totals[source]++;
-  group.findings.push({source,id:c.id,title:c.title||c.type||'Finding',detail:c.detail||c.why||'',decision,open});groups.set(key,group);
+// Group only identity-corroborated records. A shared tag or phone alone may
+// indicate a collision; it must not silently merge two physical devices.
+const imei=v=>/^\d{15}$/.test(text(v))?text(v):'';
+const serial=v=>{const x=tag(v);return /^[A-Z0-9-]{4,64}$/.test(x)?x:'';};
+export function identityGroups(assets){
+ const parents=new Map(assets.map(a=>[a.id,a.id]));
+ function root(id){let p=parents.get(id);while(p!==parents.get(p))p=parents.get(p);return p;}
+ function union(a,b){const x=root(a.id),y=root(b.id);if(x!==y)parents.set(y,x);}
+ const collisions=new Set();for(const [key,list] of buckets(assets,a=>serial(a.serial)&&tag(a.tag)?serial(a.serial)+'|'+tag(a.tag):'')){if(new Set(list.map(a=>imei(a.imei)).filter(Boolean)).size>1)collisions.add(key);}
+ const compatible=(a,b)=>{
+   const ai=imei(a.imei),bi=imei(b.imei),as=serial(a.serial),bs=serial(b.serial),at=tag(a.tag),bt=tag(b.tag);
+   if(ai&&bi&&ai===bi)return true; // exact hardware identifier; preserve conflicting records as evidence
+   if(ai&&bi&&ai!==bi)return false;
+   return !!(as&&as===bs&&at&&at===bt&&!collisions.has(as+'|'+at));
+ };
+ // Pairwise grouping avoids treating a reused phone or tag as physical identity.
+ // Check every member before joining serial/tag clusters to avoid bridging distinct IMEIs.
+ for(let i=0;i<assets.length;i++)for(let j=i+1;j<assets.length;j++){
+   const a=assets[i],b=assets[j];if(root(a.id)===root(b.id)||!compatible(a,b))continue;
+   const x=assets.filter(v=>root(v.id)===root(a.id)),y=assets.filter(v=>root(v.id)===root(b.id));
+   if(x.every(u=>y.every(v=>compatible(u,v))))union(a,b);
  }
- for(const c of inventory)add('inventory',c,byId.get(c.assetId),null,inventoryDecisions.get(c.id));
+ const groups=new Map(),byId=new Map();
+ for(const a of assets){const k=root(a.id),g=groups.get(k)||{id:k,assets:[]};g.assets.push(a);groups.set(k,g);byId.set(a.id,g);}
+ return {groups,byId};
+}
+export function consolidateReconciliation({assets,inventory=[],wireless=[],api=[],inventoryDecisions=new Map(),wirelessDecisions=new Map(),apiDecisions=new Map()}){
+ const {byId}=identityGroups(assets),tags=buckets(assets,a=>tag(a.tag)),phones=buckets(assets,a=>phone(a.phone)),groups=new Map(),seen=new Set();
+ const totals={inventory:0,wireless:0,api:0};
+ const groupSet=list=>new Set(list.map(a=>byId.get(a.id)));
+ function add(source,c,a,other,decision,recordId){
+  const id=source+'|'+c.id;if(seen.has(id))return;seen.add(id);
+  const key=a?'asset|'+a.id:other||id,representative=a?.assets[0];
+  const group=groups.get(key)||{id:key,assetId:representative?.id||null,assetIds:a?.assets.map(v=>v.id)||[],title:representative?.title||c.title||c.type||'Report finding',subtitle:representative?.subtitle||'',findings:[]};
+  const open=!closed(decision);if(open)totals[source]++;
+  group.findings.push({source,id:c.id,assetId:recordId||representative?.id||null,title:c.title||c.type||'Finding',detail:c.detail||c.why||'',decision,open});groups.set(key,group);
+ }
+ for(const c of inventory)add('inventory',c,byId.get(c.assetId),null,inventoryDecisions.get(c.id),c.assetId);
  for(const c of wireless){
-  const t=tag(c.asset),p=phone(c.number),ts=t?tags.get(t)||[]:[],ps=p?phones.get(p)||[]:[];
-  // If both identifiers exist, both must agree. Ambiguous carrier-only lines
-  // remain line work items and never silently attach to an arbitrary asset.
-  const a=t&&p?(ts.length===1&&ps.length===1&&ts[0]===ps[0]?ts[0]:null):t?(ts.length===1?ts[0]:null):p?(ps.length===1?ps[0]:null):null;
+  const t=tag(c.asset),p=phone(c.number),ts=t?groupSet(tags.get(t)||[]):new Set(),ps=p?groupSet(phones.get(p)||[]):new Set();
+  const a=t&&p?(ts.size===1&&ps.size===1&&[...ts][0]===[...ps][0]?[...ts][0]:null):t?(ts.size===1?[...ts][0]:null):p?(ps.size===1?[...ps][0]:null):null;
   add('wireless',c,a,p?'line|'+p:null,wirelessDecisions.get(c.id));
  }
- for(const c of api)add('api',c,byId.get(c.assetId),null,apiDecisions.get(c.id));
+ for(const c of api)add('api',c,byId.get(c.assetId),null,apiDecisions.get(c.id),c.assetId);
  const all=[...groups.values()].map(g=>({...g,open:g.findings.filter(f=>f.open).length}));
- const outstanding=all.filter(g=>g.open>0);
- const raw=Object.values(totals).reduce((a,b)=>a+b,0);
+ const outstanding=all.filter(g=>g.open>0),raw=Object.values(totals).reduce((a,b)=>a+b,0);
  return {all,outstanding,totals,raw,combined:outstanding.length,grouped:raw-outstanding.length};
 }
 export function apiReviewCases(records,{rowId,lookups,evidence}){
@@ -45,7 +69,7 @@ export function readApiDecisions(data){
  if(!data)return new Map();
  if(data.schema!=='triton-api-review-v1'||!Array.isArray(data.decisions)||data.decisions.length>10000)throw Error('Invalid API review checkpoint.');
  const map=new Map();
- for(const row of data.decisions){if(!Array.isArray(row)||typeof row[0]!=='string'||map.has(row[0])||!['No action needed','Review later'].includes(row[1]?.status)||typeof row[1]?.note!=='string'||!row[1].note.trim())throw Error('Invalid API decision.');map.set(row[0],row[1]);}
+ for(const row of data.decisions){if(!Array.isArray(row)||typeof row[0]!=='string'||map.has(row[0])||!['No action needed','Review later','Update our records','Ask AT&T','Investigate management enrollment','Verify source identity'].includes(row[1]?.status)||typeof row[1]?.note!=='string'||!row[1].note.trim())throw Error('Invalid API decision.');map.set(row[0],row[1]);}
  return map;
 }
 

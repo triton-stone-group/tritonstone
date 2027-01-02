@@ -1,5 +1,5 @@
 import {makeAuditedFetch,readJournal} from '../portal-audit.mjs?v=entra-history261231h';
-import {consolidateReconciliation,apiReviewCases,readApiDecisions,buildInventoryCases} from './reconciliation-center.mjs?v=270102';
+import {consolidateReconciliation,apiReviewCases,readApiDecisions,buildInventoryCases} from './reconciliation-center.mjs?v=verified-270102b';
 import {reconcileFleet} from './fleet-reconciliation.mjs?v=270102';
 const fetch=makeAuditedFetch("Asset Management");
 const integrationBrandBase=new URL('../assets/integration-brands/',import.meta.url);
@@ -1271,7 +1271,7 @@ function takeWarm(owner){
 export async function mountRoster(view, signal, {
   node,
   getToken,
-  getIntuneToken, getPersonalToken, getWorkbookWriteToken, account, userId, loadBranches, manageLocations, locationDocuments, assetOperator=false, impersonatorReadOnly=false, assetGrants, initialQuery='',initialDetail='',exactTag=false,portalRoot,initialNavigation=null,onAssetNavigate,registerNavigation,loadRecentShipments,openRecentShipment
+  getIntuneToken, createEmployeeOutlookDraft, getPersonalToken, getWorkbookWriteToken, account, userId, loadBranches, manageLocations, locationDocuments, assetOperator=false, impersonatorReadOnly=false, assetGrants, initialQuery='',initialDetail='',exactTag=false,portalRoot,initialNavigation=null,onAssetNavigate,registerNavigation,loadRecentShipments,openRecentShipment
 }) {
   const ui = node('section', '', 'mdl-roster night');
   const header = node('header', '', 'mdl-header');
@@ -2042,13 +2042,15 @@ export async function mountRoster(view, signal, {
         const generation=loadGeneration;
         const stillCurrent=()=>!signal.aborted&&dialog.open&&generation===loadGeneration&&ready&&!loading&&!preview&&!demo&&!impersonatorReadOnly;
         try{
-          const {renderEmployeeSummary,usageFor,safeRecipient}=await import('./employee-equipment-summary.mjs?v=270102');
+          const {renderEmployeeSummary,usageFor,safeRecipient,findVerifiedRecipient}=await import('./employee-equipment-summary.mjs?v=verified-270102');
           const phones=active.some(r=>displayPhone(r.phone)||/^\d{15}$/.test(String(r.imei||'')));
-          const [billing,mdm,intune,carrier]=await Promise.all([
+          const [billing,mdm,intune,carrier,report90,recipientEvidence]=await Promise.all([
             phones?readEmployeeSummaryBilling().catch(()=>null):null,
             active.some(workspaceMobile)?quickRead('mdm').catch(()=>null):null,
             active.some(r=>!workspaceMobile(r))?quickRead('intune').catch(()=>null):null,
-            phones?quickRead('carrier').catch(()=>null):null
+            phones?quickRead('carrier').catch(()=>null):null,
+            phones?read90DayUsage().catch(()=>null):null,
+            employeeRecipientStore.read().then(x=>x?.data||null).catch(()=>null)
           ]);
           if(!stillCurrent())return;
           const serialCounts=new Map();
@@ -2069,12 +2071,12 @@ export async function mountRoster(view, signal, {
                 showProductPhoto(img,product,()=>finish(null));
               });
             }
-            return {name:r.model||r.device||r.type||'Equipment',tag:valid(r.tag)?String(r.tag):'',type:r.type||'Equipment',line:String(displayPhone(r.phone)||'').replace(/\D/g,'').slice(-4),carrier:displayPhone(r.phone)?attQuickLook(r,displayPhone(r.phone),carrier,attPortalIndex()).value:'',usage:usageFor(r,billing,records),management:(mobile?'Workspace ONE: ':'Intune: ')+e.value+(stale?' · check-in overdue':''),last,photo};
+            return {name:(!equipmentModelConflict(r)&&product?.name)||r.model||r.device||r.type||'Equipment',tag:valid(r.tag)?String(r.tag):'',type:r.type||'Equipment',line:String(displayPhone(r.phone)||'').replace(/\D/g,'').slice(-4),carrier:displayPhone(r.phone)?attQuickLook(r,displayPhone(r.phone),carrier,attPortalIndex()).value:'',usage:usageFor(r,billing,records,Date.now(),report90),management:(mobile?'Workspace ONE: ':'Intune: ')+e.value+(stale?' · check-in overdue':''),last,photo};
           }));
           if(!stillCurrent())return;
           const emails=[...new Set(active.map(r=>safeRecipient(r.employeeDirectoryEmail)).filter(Boolean))];
-          const email=emails.length===1&&!active.some(r=>r.employeeReview)?emails[0]:'';
-          await renderEmployeeSummary(summary,{name,email,items:entries});
+          const verified=findVerifiedRecipient(name,active,recipientEvidence);const email=verified?.email||(emails.length===1&&!active.some(r=>r.employeeReview)?emails[0]:'');
+          await renderEmployeeSummary(summary,{name,email,items:entries,createOutlookDraft:createEmployeeOutlookDraft});
           if(!stillCurrent())summary.replaceChildren();
         }catch{if(stillCurrent())summary.replaceChildren(node('p','Unable to prepare the summary. Please refresh and try again. No records were changed.'));}
         finally{generate.disabled=false;}
@@ -3565,6 +3567,15 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       try{await reportIndexStore.write(validateReportManifest(next),existing?.etag||null);}catch(e){throw Error('Workbook archived, but the current report index could not be updated. Reload and try again. '+e.message);}
     }}:{})
   };
+  let usage90Read=null,usage90Generation=-1;
+  const usage90Store=qualityReviewStore('att-90-day-usage-current.json');
+  const employeeRecipientStore=qualityReviewStore('employee-recipient-verifications.json');
+  function read90DayUsage(){
+    if(!usage90Read||usage90Generation!==loadGeneration){
+      usage90Generation=loadGeneration;usage90Read=usage90Store.read().then(saved=>saved?.data||null).catch(e=>{usage90Read=null;throw e;});
+    }
+    return usage90Read;
+  }
   let employeeSummaryBillingRead=null,employeeSummaryBillingGeneration=-1;
   function readEmployeeSummaryBilling(){
     if(!employeeSummaryBillingRead||employeeSummaryBillingGeneration!==loadGeneration){
@@ -3588,14 +3599,15 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const copy=add(hero,'div');add(copy,'h2','Data Reconciliation Center');add(copy,'p','Research discrepancies and save review decisions. Asset and carrier records stay unchanged.');
     if(!coreComplete||loading||preview){add(container,'p','Waiting for the complete current inventory…','delta-loading');return;}
     const cases=buildInventoryCases(records,{isActive:inActiveInventory,rowId,normalize,valid});
-    const active=records.filter(inActiveInventory),assets=active.map(r=>({id:rowId(r),tag:r.tag,phone:r.phone,title:(valid(r.tag)?'Asset '+r.tag:'Equipment')+' · '+(r.model||r.title||'Unidentified'),subtitle:[r.person,r.location].filter(Boolean).join(' · ')}));
+    const active=records.filter(inActiveInventory),assets=active.map(r=>({id:rowId(r),tag:r.tag,phone:r.phone,serial:r.serial,imei:r.imei,title:(valid(r.tag)?'Asset '+r.tag:'Equipment')+' · '+(r.model||r.title||'Unidentified'),subtitle:[r.person,r.location].filter(Boolean).join(' · ')}));
     const total=add(container,'div','','rc-summary');total.setAttribute('role','status');
     const steps=add(container,'div','','rc-tabs'),all=add(steps,'button','All findings'),first=add(steps,'button','Inventory source review'),second=add(steps,'button','AT&T stewardship'),third=add(steps,'button','API reconciliation');
     for(const b of [all,first,second,third])b.type='button';
     const overview=add(container,'div','','rc-queue'),inv=add(container,'div'),wire=add(container,'div');
     const apiStore=qualityReviewStore('api-reconciliation-review-current.json');
-    let apiCases=[],apiDecisions=new Map(),apiETag=null,apiState='loading',apiError='',apiBusy=false,sourceFilter='all',history=false,query='',page=0,legacy=null,reviewMessage='',reviewBusy=false,apiLookup=null;
+    let apiCases=[],apiDecisions=new Map(),apiETag=null,apiState='loading',apiError='',apiBusy=false,sourceFilter='all',history=false,query='',page=0,legacy=null,reviewMessage='',reviewBusy=false,apiLookup=null,carrierEvidence=null,usage90Evidence=null,usage90Assess=null;
     const byAsset=new Map(active.map(r=>[rowId(r),r])),drafts=new Map();
+    const addCopy=(box,value,label)=>{if(!value||!navigator.clipboard?.writeText)return;const b=add(box,'button','Copy','rc-copy');b.type='button';b.setAttribute('aria-label','Copy '+label);b.onclick=()=>navigator.clipboard.writeText(String(value)).then(()=>{b.textContent='Copied';}).catch(()=>{b.textContent='Copy unavailable';});};
     let currentStep=['all','inventory','wireless','api'].includes(qualityStep)?qualityStep:'all';
     const sourceName={inventory:'Inventory',wireless:'AT&T stewardship',api:'API'};
     const controls=add(overview,'div','','rc-controls'),searchBox=add(controls,'input');searchBox.type='search';searchBox.placeholder='Search asset, employee, location or finding';searchBox.setAttribute('aria-label','Search reconciliation findings');
@@ -3603,6 +3615,24 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const message=add(overview,'p','','rc-message');message.setAttribute('role','status');message.hidden=true;
     const list=add(overview,'div','','rc-list'),navRow=add(overview,'div','','rc-controls');
     const tools=add(container,'div','','rc-controls rc-tools');const back=add(tools,'button','Back to work queue'),inventoryTools=add(tools,'button','Inventory review files & tools'),wirelessTools=add(tools,'button','Stewardship reports & tools');for(const b of [back,inventoryTools,wirelessTools])b.type='button';
+    if(admin&&!impersonatorReadOnly){
+      const usageTools=add(tools,'details','','rc-decision');add(usageTools,'summary','90-day carrier usage evidence');
+      const info=add(usageTools,'p','Import a verified line-level 90-day report (Excel, CSV or JSON) containing start and end dates, phone, IMEI, data GB, voice minutes and SMS totals. No estimates are accepted.');
+      const input=add(usageTools,'input');input.type='file';input.accept='.json,.xlsx,.csv,application/json';input.setAttribute('aria-label','Verified 90-day carrier report');
+      const save=add(usageTools,'button','Validate and save usage evidence');save.type='button';save.disabled=true;input.onchange=()=>save.disabled=!input.files?.[0];
+      save.onclick=async()=>{
+        const file=input.files?.[0];if(!file)return;save.disabled=true;info.textContent='Validating report…';
+        try{
+          if(file.size>5*1024*1024)throw Error('Report exceeds the maximum size.');
+          const {validate90DayReport,parse90DaySheets}=await import('./employee-equipment-summary.mjs?v=verified-270102');
+          const data=/\.json$/i.test(file.name)?JSON.parse(await file.text()):parse90DaySheets(await readWirelessSheets(file,signal),file.name);const validReport=validate90DayReport(data);
+          const prior=await usage90Store.read();await usage90Store.write(data,prior?.etag||null);
+          usage90Read=Promise.resolve(data);usage90Generation=loadGeneration;
+          info.textContent='Saved '+validReport.lines.length+' verified line totals · '+validReport.start+' to '+validReport.end+'.';input.value='';
+        }catch(e){info.textContent=e.message||'Usage report was not saved.';}finally{save.disabled=!input.files?.[0];}
+      };
+      void read90DayUsage().then(async data=>{if(!data||!info.isConnected)return;const {validate90DayReport}=await import('./employee-equipment-summary.mjs?v=verified-270102');const v=validate90DayReport(data);info.textContent='Saved 90-day source: '+v.source+' · '+v.start+' to '+v.end+' · '+v.lines.length+' verified line totals.';}).catch(()=>{});
+    }
     const prev=add(navRow,'button','Previous'),pos=add(navRow,'span'),next=add(navRow,'button','Next');prev.type=next.type='button';
     const select=step=>{qualityStep=currentStep=step;sourceFilter=step;legacy=null;overview.hidden=false;inv.hidden=wire.hidden=true;back.hidden=true;for(const [k,b] of [['all',all],['inventory',first],['wireless',second],['api',third]])b.setAttribute('aria-pressed',String(k===step));page=0;refresh();};
     function openLegacy(step){legacy=step;overview.hidden=true;inv.hidden=step!=='inventory';wire.hidden=step!=='wireless';back.hidden=false;refresh();}
@@ -3633,34 +3663,36 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const queue=consolidateReconciliation({assets,inventory:cases,wireless:wirelessReviewState.result?.cases||[],api:apiCases,inventoryDecisions:inventoryQualityState.decisions,wirelessDecisions:wirelessReviewState.decisions,apiDecisions});
       const dirty=inventoryQualityState.dirty||wirelessReviewState.dirty;
       displayReconciliationCount(complete?queue.combined:null);total.replaceChildren();const headline=add(total,'div','','rc-count');add(headline,'strong',complete?String(queue.combined):'—');add(headline,'span',complete?'Outstanding work items'+(dirty?' · draft / unsaved decisions':''):'Complete outstanding count not verified');
-      add(total,'p',complete?queue.raw+' source findings · '+queue.grouped+' grouped with related findings.':'Waiting for all three sources. Available findings are shown; the total is not verified.');
+      add(total,'p',complete?queue.raw+' source findings across '+queue.combined+' identity-grouped work items; '+queue.grouped+' related findings grouped.':'Waiting for all three sources. Available findings are shown; the total is not verified.');
       if(dirty)add(total,'p','Unsaved review changes are reflected provisionally; save them in their original review workflow.','rc-warning');
-      const stats=add(total,'div','','rc-stats');for(const [key,b,label,ok,n] of [['inventory',first,'Inventory source review',readyInventory,queue.totals.inventory],['wireless',second,'AT&T stewardship',readyWireless,queue.totals.wireless],['api',third,'API reconciliation',readyApi,queue.totals.api]]){const tile=add(stats,'div');add(tile,'span',label);add(tile,'strong',ok?String(n):'—');b.textContent=label+' ('+(ok?n:'…')+')';}all.textContent='All findings'+(complete?' ('+queue.combined+')':'');
+      const stats=add(total,'div','','rc-stats');for(const [key,b,label,ok,n] of [['inventory',first,'Inventory source review',readyInventory,queue.totals.inventory],['wireless',second,'AT&T stewardship',readyWireless,queue.totals.wireless],['api',third,'API reconciliation',readyApi,queue.totals.api]]){const tile=add(stats,'div');add(tile,'span',label+' findings');add(tile,'strong',ok?String(n):'—');b.textContent=label+' ('+(ok?n:'…')+')';}all.textContent='All findings'+(complete?' ('+queue.combined+')':'');
       if(apiState==='unavailable'||apiError)add(total,'p',apiError||'API evidence unavailable for this account; combined count cannot be verified.','rc-warning');
       if(!overview.hidden){
         message.textContent=reviewMessage;message.hidden=!reviewMessage;
-        const groups=(history?queue.all.filter(g=>!g.open):queue.outstanding).filter(g=>sourceFilter==='all'||g.findings.some(f=>f.source===sourceFilter&&(history||f.open))).filter(g=>!query||[g.title,g.subtitle,byAsset.get(g.assetId)?.serial,byAsset.get(g.assetId)?.imei,byAsset.get(g.assetId)?.phone,...g.findings.map(f=>{const c=f.source==='inventory'?cases.find(x=>x.id===f.id):f.source==='wireless'?wirelessReviewState.result?.cases.find(x=>x.id===f.id):null;return [f.title,f.detail,c?.number,c?.ours,c?.theirs,c?.researchIdentifiers].join(' ');})].join(' ').toLowerCase().includes(query));
+        const groups=(history?queue.all.filter(g=>!g.open):queue.outstanding).filter(g=>sourceFilter==='all'||g.findings.some(f=>f.source===sourceFilter&&(history||f.open))).filter(g=>!query||[g.title,g.subtitle,...g.assetIds.flatMap(id=>{const r=byAsset.get(id);return [r?.serial,r?.imei,r?.phone,r?.person,r?.tag,r?.location];}),...g.findings.map(f=>{const c=f.source==='inventory'?cases.find(x=>x.id===f.id):f.source==='wireless'?wirelessReviewState.result?.cases.find(x=>x.id===f.id):null;return [f.title,f.detail,c?.number,c?.ours,c?.theirs,c?.researchIdentifiers].join(' ');})].join(' ').toLowerCase().includes(query));
         page=Math.max(0,Math.min(page,Math.max(0,Math.ceil(groups.length/12)-1)));list.replaceChildren();pos.textContent=groups.length?('Showing '+(page*12+1)+'–'+Math.min(groups.length,page*12+12)+' of '+groups.length):'No matching work items';prev.disabled=page===0;next.disabled=(page+1)*12>=groups.length;
         for(const g of groups.slice(page*12,page*12+12)){
           const card=add(list,'article','','rc-card'),head=add(card,'div','','rc-card-head'),identity=add(head,'div'),record=byAsset.get(g.assetId);
           add(identity,'h3',g.title);if(g.subtitle)add(identity,'p',g.subtitle);add(head,'span',g.open+' open · '+g.findings.length+' findings','rc-pill');
           const actions=add(card,'div','','rc-actions');
+          if(g.assetIds.length>1){const peers=add(card,'details','','rc-decision');peers.open=true;add(peers,'summary',g.assetIds.length+' corroborated inventory records — review together');for(const id of g.assetIds){const peer=byAsset.get(id);if(!peer)continue;const row=add(peers,'div','','rc-evidence');add(row,'b',[peer.tag&&'Asset '+peer.tag,peer.model,peer.person,peer.location].filter(Boolean).join(' · '));add(row,'p',[peer.serial&&'Serial '+peer.serial,peer.imei&&'IMEI '+peer.imei,peer.phone&&'Line '+peer.phone].filter(Boolean).join(' · '));add(row,'small',peer.sources.map(s=>s.sheet+' · row '+s.row).join(' / '));const b=add(row,'button','Open this record');b.type='button';b.onclick=()=>void showDetails(peer);}}
           if(record&&canReadEquipment){const b=add(actions,'button','Open equipment evidence');b.type='button';b.onclick=()=>void showDetails(record);const historyButton=add(actions,'button','Device history');historyButton.type='button';historyButton.onclick=()=>void showDetails(record,'Audit history');if(hasAssignee(record)){const employee=add(actions,'button','Assigned equipment');employee.type='button';employee.onclick=()=>openAssignedDevices(record,devicesForPerson(record));}}
           if(record){const ids=add(card,'div','','rc-evidence-grid');for(const [label,value] of [['Asset tag',record.tag],['Serial',record.serial],['IMEI',record.imei],['Wireless number',record.phone],['Assignment',record.person],['Location',record.location],['Lifecycle',currentLifecycleStatus(record)]])if(value){const box=add(ids,'div','','rc-evidence');add(box,'small',label);add(box,'b',String(value));if(['Serial','IMEI','Wireless number','Asset tag'].includes(label)&&navigator.clipboard?.writeText){const b=add(box,'button','Copy','rc-copy');b.type='button';b.setAttribute('aria-label','Copy '+label);b.onclick=()=>navigator.clipboard.writeText(String(value)).then(()=>{b.textContent='Copied';}).catch(()=>{b.textContent='Copy unavailable';});}}}
-          if(record&&apiLookup){const evidence=add(card,'div','','rc-evidence-grid rc-api-grid');const names=['Microsoft Intune','Workspace ONE','Apple Business Manager'];apiLookup(record).forEach((e,i)=>{const box=add(evidence,'div','','rc-evidence');add(box,'small',names[i]);add(box,'b',e.value);if(e.note)add(box,'small',e.note);if(e.filter!=='na'&&admin){const link=consoleShortcut(['intune','mdm','apple'][i],record,'',true);const href=i===0&&e.match?intuneDeviceHref(e.match.id)||link.href:link.href;if(href){const a=add(box,'a','Open '+names[i]+' ↗');a.href=href;a.target='_blank';a.rel='noopener noreferrer';}}});}
+          if(record&&apiLookup){const evidence=add(card,'div','','rc-evidence-grid rc-api-grid');const names=['Microsoft Intune','Workspace ONE','Apple Business Manager','AT&T Premier'];const num=displayPhone(record.phone);const allEvidence=[...apiLookup(record),attQuickLook(record,num,carrierEvidence,attPortalIndex())];allEvidence.forEach((e,i)=>{const box=add(evidence,'div','','rc-evidence');add(box,'small',names[i]);add(box,'b',e.value);if(e.note)add(box,'small',e.note);if(e.filter!=='na'&&admin){const link=consoleShortcut(['intune','mdm','apple','cell'][i],record,num,true);const href=i===0&&e.match?intuneDeviceHref(e.match.id)||link.href:link.href;if(href){const a=add(box,'a','Open '+names[i]+' ↗');a.href=href;a.target='_blank';a.rel='noopener noreferrer';}addCopy(box,link.lookup,link.lookupLabel||'lookup');}});}
+          if(record&&usage90Assess&&displayPhone(record.phone)){const usage=usage90Assess(record,null,active,Date.now(),usage90Evidence),box=add(card,'div','','rc-evidence');add(box,'b',usage.label);add(box,'p',usage.detail);if(usage.cycle)add(box,'small','Activity period '+usage.cycle);}
           for(const f of g.findings){
             if(sourceFilter!=='all'&&f.source!==sourceFilter)continue;
             const row=add(card,'div','','rc-finding'),heading=add(row,'div','','rc-finding-head');add(heading,'h4',sourceName[f.source]+' · '+f.title);add(heading,'span',f.open?(f.decision?.status||'Not reviewed'):(f.decision?.status||'Completed'),f.open?'rc-pill':'rc-pill rc-done');
             const c=f.source==='inventory'?cases.find(x=>x.id===f.id):f.source==='wireless'?wirelessReviewState.result?.cases.find(x=>x.id===f.id):apiCases.find(x=>x.id===f.id);
             if(f.source==='inventory'&&c){for(const field of c.fields){add(row,'h5',field.label);const side=add(row,'div','','rc-evidence-grid');for(const [label,value] of [['Current portal',field.current],...field.sources.map(x=>[x.source,x.value])]){const box=add(side,'div','','rc-evidence');add(box,'small',label);add(box,'b',String(value));}}const guide=inventoryResearch(c);add(row,'p',guide.intro);for(const item of guide.items)add(row,'p',item.research,'rc-guidance');}
             else if(f.source==='wireless'&&c){const side=add(row,'div','','rc-evidence-grid rc-two');for(const [label,value] of [['Triton record',c.ours],['AT&T report',c.theirs]]){const box=add(side,'div','','rc-evidence');add(box,'small',label);add(box,'b',String(value));}if(c.number)add(row,'p','Wireless line: '+c.number);if(c.bill!=null)add(row,'p','Last bill: $'+Number(c.bill).toFixed(2)+(c.service!=null?' · Service: $'+Number(c.service).toFixed(2):'')+(c.balance!=null?' · Installment balance: $'+Number(c.balance).toFixed(2):''));add(row,'p',c.why);add(row,'p',c.action,'rc-guidance');}
-            else if(f.detail)add(row,'p',f.detail);
+            else if(f.detail){add(row,'p',f.detail);if(f.source==='api'){const peer=byAsset.get(f.assetId)||record;add(row,'p','Compare the recorded serial and IMEI with the relevant management console. Missing from a snapshot does not establish unenrollment.','rc-guidance');if(peer&&peer!==record){const b=add(row,'button','Open finding-specific equipment');b.type='button';b.onclick=()=>void showDetails(peer);}}}
             if(f.decision?.note)add(row,'p','Saved note: '+f.decision.note,'rc-saved-note');
             if(f.source!=='api'){const b=add(row,'button','Open original review');b.type='button';b.onclick=()=>focusFinding(f);}
             const state=f.source==='inventory'?inventoryQualityState:wirelessReviewState,store=f.source==='inventory'?inventoryReviewStore:wirelessReviewStore;
             const writable=f.source==='api'?apiStore.write&&readyApi:store.write&&(f.source==='inventory'?readyInventory:readyWireless)&&!state.dirty;
             if(c&&writable){const detail=add(row,'details','','rc-decision');add(detail,'summary',f.open?'Record decision':'Reopen or revise decision');const key=f.source+'|'+f.id;const draft=drafts.get(key)||{note:f.decision?.note||'',status:f.decision?.status||''};drafts.set(key,draft);detail.open=!!draft.expanded;detail.ontoggle=()=>draft.expanded=detail.open;
-              const labels=f.source==='api'?['No action needed','Review later']:reviewStates;const decision=add(detail,'select');decision.setAttribute('aria-label','Review decision');decision.append(new Option('Select decision',''),...labels.map(v=>new Option(v,v)));decision.value=labels.includes(draft.status)?draft.status:'';
+              const labels=f.source==='api'?['No action needed','Update our records','Investigate management enrollment','Verify source identity','Ask AT&T','Review later']:reviewStates;const decision=add(detail,'select');decision.setAttribute('aria-label','Review decision');decision.append(new Option('Select decision',''),...labels.map(v=>new Option(v,v)));decision.value=labels.includes(draft.status)?draft.status:'';
               const note=add(detail,'textarea');note.rows=2;note.value=draft.note;note.placeholder='Record the evidence or next step';note.setAttribute('aria-label',f.source==='api'?'API decision evidence':'Review decision evidence');const save=add(detail,'button','Save review decision');save.type='button';const update=()=>{draft.status=decision.value;draft.note=note.value;save.disabled=reviewBusy||apiBusy||!draft.status||!draft.note.trim();};decision.onchange=note.oninput=update;update();save.onclick=()=>{if(f.source==='api')void saveAPI(c,decision.value,note.value);else void saveSource(f,decision.value,note.value);};
             }else if(c&&f.source!=='api'&&store.write&&state.dirty)add(row,'small','Save existing draft decisions in original review before recording another.');
           }
@@ -3673,12 +3705,13 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     select(currentStep);
     if(!admin||!ready||demo||impersonatorReadOnly){apiState='unavailable';refresh();return;}
     const generation=loadGeneration;
-    void Promise.all([quickRead('intune'),quickRead('mdm'),quickRead('abm'),apiStore.read()]).then(([result,workspace,apple,saved])=>{
+    void Promise.all([read90DayUsage(),import('./employee-equipment-summary.mjs?v=verified-270102')]).then(([data,module])=>{if(container.isConnected&&!signal.aborted&&generation===loadGeneration){usage90Evidence=data;usage90Assess=module.usageFor;refresh();}}).catch(()=>{});
+    void Promise.all([quickRead('intune'),quickRead('mdm'),quickRead('abm'),apiStore.read(),quickRead('carrier').catch(()=>null)]).then(([result,workspace,apple,saved,carrier])=>{
       if(!container.isConnected||signal.aborted||generation!==loadGeneration)return;
       if(!result||result.errorCode||[result,workspace,apple].some(r=>!r||r.stale||!Number.isFinite(r.time)||Date.now()-r.time>36*3600000))throw Error('A current successful snapshot from all three APIs is required.');
       const local=intunePortalIndex(),lookups=r=>{const unique=(local.serials.get(workspaceSerial(r.serial))||[]).length===1;return [intuneQuickLook(r,result,local),snapshotQuickLook('mdm',r,workspace,unique,true),snapshotQuickLook('apple',r,apple,unique,appleAsset(r))];};
       const evidence=r=>{const serial=workspaceSerial(r.serial),i=String(r.imei||'').trim(),numeric=/^\d+$/.test(serial)?serial.replace(/^0+/,''):'',devices=[...(result.serials.get(serial)||[]),...(result.imeis.get(i)||[]),...(numeric?result.numericSerials?.get(numeric)||[]:[])];const w=workspace.data.devices[serial],a=apple.data.devices[serial];return [[...new Map(devices.map(d=>[d.id,[d.id,d.serialNumber,d.imei,d.deviceRegistrationState,d.managementAgent]])).values()].sort((x,y)=>x[0].localeCompare(y[0])),w?[w.serialNumber,w.imei,w.enrollmentStatus]:null,a?[a.serialNumber,a.imeis,a.status]:null];};
-      apiLookup=lookups;apiCases=apiReviewCases(active,{rowId,lookups,evidence});apiDecisions=readApiDecisions(saved?.data);apiETag=saved?.etag||null;apiState='ready';refresh();
+      carrierEvidence=carrier;apiLookup=lookups;apiCases=apiReviewCases(active,{rowId,lookups,evidence});apiDecisions=readApiDecisions(saved?.data);apiETag=saved?.etag||null;apiState='ready';refresh();
     }).catch(e=>{if(!signal.aborted){apiState='unavailable';apiError=e.message||'API reconciliation could not be opened.';refresh();}});
   }
   function getReviewCount(){return records.filter(r=>inActiveInventory(r)&&r.conflicts?.length).length;}
