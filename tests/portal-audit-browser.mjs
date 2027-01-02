@@ -87,17 +87,28 @@ try {
  assert.equal(await page.locator('.asset-quick-chip').count(),8);
  assert.equal(await page.locator('.asset-integration-brand').count(),8);
  assert.ok(await page.locator('.asset-integration-brand').evaluateAll(async imgs=>{await Promise.all(imgs.map(img=>img.decode()));return imgs.every(img=>img.naturalWidth>0);}));
+ for(const strip of await page.locator('.asset-quick-evidence').all()){
+  const details=strip.locator('.asset-quick-verification');
+  assert.equal(await details.getAttribute('open'),null);
+  assert.equal(await details.locator('.asset-quick-note').first().isVisible(),false);
+  await details.locator('summary').click();
+ }
  for(const [kind,value] of [['mdm','Enrolled'],['intune','Enrolled'],['apple','Assigned']]){
   const chips=page.locator('.asset-quick-chip[data-integration="'+kind+'"]');
   assert.equal(await chips.count(),2);
   for(const chip of await chips.all()){
    assert.equal(await chip.locator('b').innerText(),value);
-   assert.ok(await chip.locator('.asset-quick-note').isVisible());
-   if(kind==='intune')assert.match(await chip.locator('.asset-quick-note').innerText(),/Verified/);
+   const note=chip.locator('..').locator('[data-verification="'+kind+'"] .asset-quick-note');
+   assert.ok(await note.isVisible());
+   if(kind==='intune')assert.match(await note.innerText(),/Verified/);
    assert.equal(await chip.locator('b').evaluate(e=>getComputedStyle(e).color),'rgb(72, 245, 140)');
   }
  }
  assert.equal(await page.locator('[data-integration="intune"][data-exact-device="1"]').count(),2);
+ for(const details of await page.locator('.asset-quick-verification').all()){
+  await details.locator('summary').click();
+  assert.equal(await details.getAttribute('open'),null);
+ }
  const quickOverflow=await page.evaluate(()=>({page:document.documentElement.scrollWidth-innerWidth,chips:[...document.querySelectorAll('.asset-quick-chip')].filter(e=>e.scrollWidth>e.clientWidth+2||e.getBoundingClientRect().right>e.parentElement.getBoundingClientRect().right+2).map(e=>({text:e.textContent,scroll:e.scrollWidth,client:e.clientWidth,right:e.getBoundingClientRect().right,parent:e.parentElement.getBoundingClientRect().right}))}));
  assert.ok(quickOverflow.page<=2&&!quickOverflow.chips.length,label+' quick evidence overflow: '+JSON.stringify(quickOverflow));
  assert.deepEqual(errors,[]);console.log(label+' QA passed');await page.close();

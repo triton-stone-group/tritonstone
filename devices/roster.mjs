@@ -2260,9 +2260,18 @@ export async function mountRoster(view, signal, {
 .mdl-roster .asset-quick-photo-placeholder.laptop::after{content:'';position:absolute;bottom:-5px;left:-5px;right:-5px;border-bottom:3px solid #8baecb;border-radius:2px}
 .mdl-roster .stock-quick-identity{display:flex;align-items:center;gap:10px;min-width:0}
 .mdl-roster .stock-quick-identity>div,.mdl-roster .stock-device-row>div:has(>.asset-quick-evidence){min-width:0;flex:1}
-.mdl-roster .asset-quick-evidence{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px;min-width:0}
+.mdl-roster .asset-quick-evidence{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:6px;min-width:0;width:100%}
+.mdl-roster .asset-quick-verification{grid-column:1/-1;min-width:0;color:#d5e6f3;font-size:12px}
+.mdl-roster .asset-quick-verification[hidden],.mdl-roster .asset-quick-verification-item[hidden]{display:none!important}
+.mdl-roster .asset-quick-verification>summary{cursor:pointer;padding:4px 6px;line-height:1.4;color:#a9d5f5;font-weight:650}
+.mdl-roster .asset-quick-verification>summary:focus-visible{outline:2px solid #a9d5f5;outline-offset:2px}
+.mdl-roster .asset-quick-verification-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:6px}
+.mdl-roster .asset-quick-verification-item{min-width:0;overflow-wrap:anywhere;border-top:1px solid #315777;padding-top:5px}
+.mdl-roster .asset-quick-verification-item strong{display:block;color:#d5e6f3;font-size:11px}
+.mdl-roster .asset-quick-verification-item .asset-quick-note{display:block;color:#cfdaea!important;font-size:11px;line-height:1.35}
+@container (min-width:760px){.mdl-roster .asset-quick-evidence{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .mdl-roster .mdl-result>.asset-quick-evidence{grid-column:1/-1;width:100%;margin-top:0}
-.mdl-roster .asset-quick-chip{--brand:#87d9ef;--surface:#112b3e;--border:#245d75;--state:#d1dce9;box-sizing:border-box;flex:1 1 176px;max-width:390px;min-width:0;display:flex;align-items:flex-start;gap:10px;padding:9px 11px;border-radius:9px;color:#f4f8ff;background:linear-gradient(115deg,var(--surface),#101d32);border:1px solid var(--border);border-left:3px solid var(--brand);box-shadow:inset 0 0 15px #0b122322;overflow-wrap:anywhere}
+.mdl-roster .asset-quick-chip{--brand:#87d9ef;--surface:#112b3e;--border:#245d75;--state:#d1dce9;box-sizing:border-box;min-width:0;display:flex;align-items:center;gap:6px;padding:6px 7px;border-radius:9px;color:#f4f8ff;background:linear-gradient(115deg,var(--surface),#101d32);border:1px solid var(--border);border-left:3px solid var(--brand);box-shadow:inset 0 0 15px #0b122322;overflow-wrap:anywhere}
 .mdl-roster .asset-quick-chip[data-integration="cell"]{--brand:#55d6ff;--surface:#102d42;--border:#27708c}
 .mdl-roster .asset-quick-chip[data-integration="mdm"]{--brand:#c2a2ff;--surface:#2a2049;--border:#6c4d9f}
 .mdl-roster .asset-quick-chip[data-integration="apple"]{--brand:#d7e1ee;--surface:#29374b;--border:#60758d}
@@ -2294,7 +2303,7 @@ export async function mountRoster(view, signal, {
 @media(max-width:480px){
   #view .mdl-roster .asset-quick-chip{flex:1 1 100%;max-width:100%;min-width:0}
 }
-@media(max-width:560px){.mdl-roster .asset-quick-photo{width:58px;height:58px;flex-basis:58px}.mdl-roster .asset-quick-chip{flex-basis:145px;max-width:none;padding:8px;gap:7px}.mdl-roster .asset-quick-chip svg{width:23px;height:23px;flex-basis:23px}.mdl-roster .asset-quick-chip[data-integration="cell"] svg{width:26px;height:24px;flex-basis:26px}.mdl-roster .stock-device-row{align-items:flex-start;flex-wrap:wrap}.mdl-roster .stock-device-row>div{min-width:0;flex:1 1 100%}}
+@media(max-width:560px){.mdl-roster .asset-quick-photo{width:58px;height:58px;flex-basis:58px}.mdl-roster .asset-quick-chip{flex-basis:145px;max-width:none;padding:5px;gap:5px}.mdl-roster .asset-quick-chip svg{width:23px;height:23px;flex-basis:23px}.mdl-roster .asset-quick-chip[data-integration="cell"] svg{width:26px;height:24px;flex-basis:26px}.mdl-roster .stock-device-row{align-items:flex-start;flex-wrap:wrap}.mdl-roster .stock-device-row>div{min-width:0;flex:1 1 100%}}
 
 
 .mdl-roster .mdl-result small,.mdl-roster .mdl-result strong{display:block}
@@ -4179,7 +4188,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 #view .mdl-roster .asset-quick-chip[data-integration="mdm"]{--brand:#c6a4ff;--surface:#311d52;--border:#9061d6}
 #view .mdl-roster .asset-quick-chip[data-integration="apple"]{--brand:#ff8796;--surface:#4a192a;--border:#d5576d}
 #view .mdl-roster .equipment-quick-list .asset-quick-evidence{width:100%;box-sizing:border-box;gap:6px;margin:0;min-width:0}
-#view .mdl-roster .equipment-quick-list .asset-quick-chip{min-width:0;max-width:none;padding:8px;box-shadow:inset 0 0 13px #0b122333;border-color:var(--border);border-top:2px solid var(--brand)}
+#view .mdl-roster .equipment-quick-list .asset-quick-chip{min-width:0;max-width:none;padding:6px;box-shadow:inset 0 0 13px #0b122333;border-color:var(--border);border-top:2px solid var(--brand)}
 #view .mdl-roster .equipment-quick-list .asset-quick-label{font-size:11px;font-weight:750;line-height:1.25}
 #view .mdl-roster .equipment-quick-list .asset-quick-chip b{font-size:12px;line-height:1.3;overflow-wrap:anywhere}
 #view .mdl-roster .equipment-quick-list .asset-quick-note{font-size:10.5px;line-height:1.35}
@@ -4189,6 +4198,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 #view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.equipment-intel-assignment{grid-area:user}
 #view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.equipment-intel-device{grid-area:device}
 #view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.asset-quick-evidence{grid-area:services;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+@container (min-width:760px){#view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.asset-quick-evidence{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container (min-width:1060px){#view .mdl-roster .equipment-quick-list.equipment-card-layout>.equipment-intel-row:not(.employee-device-row)>.asset-quick-evidence{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.equipment-intel-identifiers{grid-area:ids}
 #view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.mdl-device-actions{grid-area:actions;grid-template-columns:1fr}
 #view .mdl-roster .equipment-quick-pagination{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:9px;padding:9px 12px;min-width:0}
@@ -4202,9 +4213,9 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 #view .mdl-roster .quick-legend-neutral{color:#bac8db}
 #view .mdl-roster .equipment-quick-legend small{font-size:11px;color:#b9cbdc}
 @container (min-width:1060px){
- #view .mdl-roster .equipment-quick-columns:not([hidden]),#view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row){grid-template-columns:minmax(0,1.13fr) minmax(0,1.55fr) minmax(0,2.65fr) minmax(0,1.42fr) minmax(90px,.85fr);gap:10px}
+ #view .mdl-roster .equipment-quick-columns:not([hidden]),#view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row){grid-template-columns:minmax(0,1.15fr) minmax(0,1.8fr) minmax(0,1.4fr) minmax(100px,.9fr);gap:8px}
  #view .mdl-roster .equipment-quick-columns:not([hidden]){display:grid;padding:10px 21px;color:#d8f2ff;font-size:12px;font-weight:750;border-top:1px solid #315777;border-bottom:1px solid #315777;background:#0b233b}
- #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row){grid-template-areas:"user device services ids actions";align-items:center}
+ #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row){grid-template-areas:"user device ids actions" "services services services services";align-items:start}
  #view .mdl-roster .equipment-quick-columns.without-evidence:not([hidden]),#view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row)[data-evidence="false"]{grid-template-columns:minmax(0,1.15fr) minmax(0,1.8fr) minmax(0,1.4fr) minmax(100px,.9fr)}
  #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row)[data-evidence="false"]{grid-template-areas:"user device ids actions"}
  #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row:not(.employee-device-row)>.asset-quick-evidence{align-items:stretch}
@@ -4218,7 +4229,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 @container (max-width:620px){
  #view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row){grid-template-columns:minmax(0,1fr);grid-template-areas:"user" "device" "services" "ids" "actions";gap:11px;padding:11px}
  #view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)[data-evidence="false"]{grid-template-areas:"user" "device" "ids" "actions"}
- #view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.asset-quick-evidence{grid-template-columns:minmax(0,1fr)}
+ #view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.asset-quick-evidence{grid-template-columns:repeat(2,minmax(0,1fr))}
  #view .mdl-roster .equipment-quick-list>.equipment-intel-row:not(.employee-device-row)>.mdl-device-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
  #view .mdl-roster .equipment-quick-toolbar-head{padding:9px;gap:8px}
  #view .mdl-roster .equipment-category-tabs{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -4249,7 +4260,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 #view .mdl-roster .asset-quick-chip.asset-quick-tone-muted{--surface:#202b3a;--border:#526273;--state:#c2cbd6}
 #view .mdl-roster a.asset-quick-chip{cursor:pointer;text-decoration:none;color:#f4f8ff;transition:border-color .15s,box-shadow .15s}
 #view .mdl-roster a.asset-quick-chip:hover,#view .mdl-roster a.asset-quick-chip:focus-visible{border-color:var(--brand);box-shadow:0 0 12px color-mix(in srgb,var(--brand) 28%,transparent);outline:2px solid var(--brand);outline-offset:1px}
-#view .mdl-roster .asset-quick-launch{display:block;margin-top:6px;font-size:10.5px;font-weight:750;line-height:1.3;color:var(--brand);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+#view .mdl-roster .asset-quick-launch{display:block;margin-top:2px;font-size:10.5px;font-weight:750;line-height:1.3;color:var(--brand);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 
 #view .mdl-roster dialog.employee-quick-detail[open]{width:min(1120px,95vw);max-width:1120px;border:1px solid #4e9fce;background:#0d223a;color:#eaf7ff}
 #view .mdl-roster dialog.employee-quick-detail>.mdl-detail-heading{background:linear-gradient(125deg,#16395a,#0d2440);border-bottom:1px solid #4385a9;color:#f0faff}
@@ -4260,7 +4271,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 #view .mdl-roster .equipment-quick-list .equipment-intel-row .mdl-identity{grid-column:auto;grid-area:device}
 #view .mdl-roster .equipment-quick-list .equipment-intel-row .mdl-device-actions{grid-column:auto;grid-area:actions}
 @container (min-width:1060px){
- #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row .asset-quick-chip{display:flex;align-items:flex-start;text-align:left;gap:6px;padding:7px}
+ #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row .asset-quick-chip{display:flex;align-items:center;text-align:left;gap:6px;padding:6px}
  #view .mdl-roster .equipment-quick-list:not(.equipment-card-layout)>.equipment-intel-row .asset-quick-chip svg{width:20px;height:22px;flex-basis:20px}
 }
 @media(max-width:560px){
@@ -4478,7 +4489,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     for(const element of quickPhotoPending.keys())if(!element.isConnected){quickPhotoObserver?.unobserve(element);quickPhotoPending.delete(element);}
     const groupByEmployee=!scoped&&!!(scope?.personKey&&!searching||searching&&employeeSearchMatcher(records,search.value));
     quickColumns.hidden=!results||groupByEmployee||(quickView&&quickLayout==='cards')||!visible.length;
-    quickColumns.replaceChildren(...['User / location','Equipment details','Connections & services','Asset & identifiers','Actions'].map(label=>node('span',label)));
+    quickColumns.replaceChildren(...['User / location','Equipment details','Asset & identifiers','Actions'].map(label=>node('span',label)));
     const grouped=new Map();
     const deviceGroups=new Map(),scopedDeviceGroups=new Map();
     const personKey=r=>r.employeeKey||'raw:'+employeeNameKey(r.person);
@@ -4821,6 +4832,18 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const apple=appleAsset(record);
     const number=displayPhone(record.phone);
     const strip=node('div','','asset-quick-evidence');
+    const verification=node('details','','asset-quick-verification');
+    const verificationBody=node('div','','asset-quick-verification-grid');
+    verification.append(node('summary','Verification details'),verificationBody);
+    verification.hidden=true;
+    const notes=new Map();
+    const updateNote=(kind,note)=>{
+      const entry=notes.get(kind);
+      entry.querySelector('.asset-quick-note').textContent=note||'';
+      entry.hidden=!note;
+      verification.hidden=![...notes.values()].some(item=>!item.hidden);
+    };
+    const finish=()=>{strip.append(verification);parent.append(strip);};
     const row=(kind,label,value,tone='neutral',note='',bars='unknown')=>{
       const shortcut=consoleShortcut(kind,record,number,allowed&&(kind!=='apple'||apple));
       const chip=node('a','','asset-quick-chip asset-quick-tone-'+tone);
@@ -4849,9 +4872,12 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const copy=node('div');const labelEl=node('span',label,'asset-quick-label');
       if(kind==='cell'){icon.classList.add('asset-cell-indicator');labelEl.append(icon);}
       copy.append(labelEl,node('b',value));
-      if(note)copy.append(node('small',note,'asset-quick-note'));
+      const entry=node('div','','asset-quick-verification-item');
+      entry.dataset.verification=kind;
+      entry.append(node('strong',label),node('small','','asset-quick-note'));
+      notes.set(kind,entry);verificationBody.append(entry);updateNote(kind,note);
       const canCopy=Boolean(shortcut.lookup&&navigator.clipboard?.writeText);
-      const launch=node('small',canCopy?'Open + copy '+shortcut.lookupLabel+' ↗':'Open console ↗','asset-quick-launch');
+      const launch=node('small',canCopy?'Open + copy ↗':'Open console ↗','asset-quick-launch');
       launch.setAttribute('aria-live','polite');copy.append(launch);
       chip.setAttribute('aria-label',label+' — '+(canCopy?'open console in a new tab and copy '+shortcut.lookupLabel:'open console in a new tab'));
       if(canCopy)chip.addEventListener('click',()=>{
@@ -4866,15 +4892,14 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const state=(chip,value,tone='neutral',note='')=>{
       chip.className='asset-quick-chip asset-quick-tone-'+tone;
       const copy=chip.lastChild;copy.querySelector('b').textContent=value;
-      const old=copy.querySelector('.asset-quick-note');if(old)old.remove();
-      if(note)copy.insertBefore(node('small',note,'asset-quick-note'),copy.querySelector('.asset-quick-launch'));
+      updateNote(chip.dataset.integration,note);
     };
     const serial=workspaceSerial(record.serial),generation=loadGeneration;
     const current=()=>strip.isConnected&&!signal.aborted&&generation===loadGeneration&&admin&&!preview;
     if(!allowed){
       for(const [kind,label] of [['cell','AT&T cellular'],['mdm','Workspace ONE'],['intune','Microsoft Intune'],['apple','Apple Business Manager']])
         row(kind,label,admin?'Evidence unavailable':'Restricted','muted','',kind==='cell'?'unknown':'unknown');
-      parent.append(strip);return;
+      finish();return;
     }
     syncQuickSnapshotGeneration();
     const cell=attQuickLook(record,number,quickSnapshotResults.carrier,attPortalIndex());
@@ -4917,7 +4942,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         if(!current())return;const resolved=snapshotQuickLook(kind,record,result,unique,applicable);state(chip,resolved.value,resolved.tone,resolved.note);
       });
     }
-    parent.append(strip);
+    finish();
   }
 
   async function showDetails(record,startTab='Equipment') {
