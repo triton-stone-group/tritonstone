@@ -14,7 +14,7 @@ import {showProductPhoto} from './product-photo-render.mjs?v=applepairs1';
 import {quickMetadata,snapshotQuickLook,consoleShortcut} from './quick-look.mjs?v=270101x';
 import {parseAttSnapshot,indexAttPortalIdentifiers,attQuickLook} from './att-inventory.mjs?v=270101a';
 import {recentAssetTitle,recentAssetSummary,recentShipmentSummary,makeRecentShipmentMatcher} from './recent-activity.mjs?v=270101a';
-import {readIntuneInventory,indexPortalIdentifiers,intuneQuickLook,intuneDeviceHref,intuneReadError} from './intune-inventory.mjs?v=270101b';
+import {readIntuneInventory,readIntuneSnapshot,indexPortalIdentifiers,intuneQuickLook,intuneDeviceHref,intuneReadError} from './intune-inventory.mjs?v=270101c';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
 import {renderDeviceConfiguration,verifiedModelDocumentation} from './device-configuration.mjs?v=verifieddocs261231';
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
@@ -4612,9 +4612,20 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     if(!interactive&&intuneEvidenceRead&&intuneEvidenceGeneration===generation)return intuneEvidenceRead;
     if(intuneEvidenceGeneration!==generation){intuneConnect.disabled=false;intuneConnect.textContent='Connect Intune as admin';}
     intuneEvidenceGeneration=generation;intuneConnect.hidden=true;
-    intuneEvidenceRead=readIntuneInventory({fetcher:fetch,getToken:getIntuneToken,signal,interactive}).then(result=>{
+    intuneEvidenceRead=(async()=>{
+      if(!interactive){
+        try{
+          const snapshot=await readIntuneSnapshot({fetcher:fetch,signal,getMetadata:async()=>graph(sharedPath('Dell Sync')+'/intune-snapshot.json',await getToken(false))});
+          if(signal.aborted||generation!==loadGeneration||!admin||preview)return null;
+          return snapshot;
+        }catch{signal.throwIfAborted();if(generation!==loadGeneration||!admin||preview)return null;}
+      }
+      // Backward-compatible live lookup if the protected snapshot is missing, or
+      // the owner explicitly requests an administrator verification.
+      return readIntuneInventory({fetcher:fetch,getToken:getIntuneToken,signal,interactive});
+    })().then(result=>{
       if(signal.aborted||generation!==loadGeneration||!admin||preview)return null;
-      intuneConnect.hidden=true;return result;
+      intuneConnect.hidden=!!result&&!result.stale;return result;
     }).catch(error=>{
       if(signal.aborted||generation!==loadGeneration||!admin||preview)return null;
       intuneConnect.hidden=false;return intuneReadError(error);
@@ -4627,12 +4638,12 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     void readIntuneEvidence(true).then(result=>{
       if(signal.aborted||generation!==loadGeneration)return;
       syncQuickSnapshotGeneration();quickSnapshotResults.intune=result;
-      intuneConnect.textContent='Connect Intune as admin';intuneConnect.disabled=false;intuneConnect.hidden=!!result&&!result.errorCode;draw();
+      intuneConnect.textContent='Connect Intune as admin';intuneConnect.disabled=false;intuneConnect.hidden=!!result&&!result.errorCode&&!result.stale;draw();
     });
   };
   function attachIntuneEvidence(panel,record){
     if(!admin||!getIntuneToken||demo||!ready||preview||signal.aborted)return;
-    const evidence=node('div');evidence.append(node('p','Microsoft Intune · checking live read-only inventory…'));panel.append(evidence);
+    const evidence=node('div');evidence.append(node('p','Microsoft Intune · checking protected inventory evidence…'));panel.append(evidence);
     const generation=loadGeneration;
     const paint=result=>{
       if(!evidence.isConnected||signal.aborted||generation!==loadGeneration||!admin||preview)return;
@@ -4642,7 +4653,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       if(lookup.note)evidence.append(node('p',lookup.note));
       const exact=intuneDeviceHref(d?.id);
       if(exact){const link=node('a','Open exact device in Microsoft Intune ↗');link.href=exact;link.target='_blank';link.rel='noopener noreferrer';link.referrerPolicy='no-referrer';evidence.append(link);}
-      if(!result||result.errorCode){
+      if(!result||result.errorCode||result.stale){
         const connect=node('button','Connect Intune as admin');connect.type='button';connect.onclick=()=>{
           connect.disabled=true;
           void readIntuneEvidence(true).then(updated=>{if(signal.aborted||generation!==loadGeneration)return;syncQuickSnapshotGeneration();quickSnapshotResults.intune=updated;paint(updated);});

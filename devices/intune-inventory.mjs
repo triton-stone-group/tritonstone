@@ -1,5 +1,5 @@
-// Read-only Microsoft Graph v1.0 device evidence. Nothing is persisted, exported,
-// or written back to the asset inventory. Request only the fields needed by the UI.
+// Read-only Intune device evidence from Graph or a protected SharePoint snapshot.
+// Never write to Intune or the asset inventory; consume only projected UI fields.
 const endpoint='https://graph.microsoft.com/v1.0/deviceManagement/managedDevices';
 const fields=['id','serialNumber','imei','manufacturer','model','operatingSystem','osVersion','managementAgent','deviceRegistrationState','enrolledDateTime','lastSyncDateTime','complianceState','managedDeviceOwnerType'];
 export function intuneReadError(error){
@@ -74,11 +74,45 @@ export async function readIntuneInventory({fetcher=fetch,getToken,signal,interac
   // A complete accessible inventory is required for a "no match" result.
   return {...indexIntuneDevices(devices),time:Date.now()};
 }
+
+export function parseIntuneSnapshot(data,now=Date.now()){
+  const time=Date.parse(data?.refreshedUtc);
+  if(data?.schema!==1||data.source!=='intune'||data.complete!==true||!Number.isFinite(time)||
+     time<Date.UTC(2000,0,1)||time>now+300000||!Array.isArray(data.devices)||
+     data.devices.length<1||data.devices.length>10000||data.total!==data.devices.length)
+    throw fail('invalid-response','Invalid Intune snapshot');
+  const ids=new Set();
+  for(const d of data.devices){
+    if(!d||typeof d!=='object'||Array.isArray(d)||!intuneDeviceHref(d.id)||
+       ids.has(d.id.toLowerCase())||fields.some(k=>typeof d[k]!=='string'||d[k].length>150))
+      throw fail('invalid-response','Invalid Intune snapshot record');
+    ids.add(d.id.toLowerCase());
+  }
+  return {...indexIntuneDevices(data.devices),time,stale:now-time>48*3600000,source:'snapshot'};
+}
+export async function readIntuneSnapshot({getMetadata,fetcher=fetch,signal}){
+  signal?.throwIfAborted();
+  const metadata=await getMetadata();
+  if(!metadata.ok)throw fail('invalid-response','Intune snapshot unavailable');
+  const file=await metadata.json();
+  if(file?.name!=='intune-snapshot.json'||typeof file['@microsoft.graph.downloadUrl']!=='string')
+    throw fail('invalid-response','Invalid Intune snapshot metadata');
+  const url=new URL(file['@microsoft.graph.downloadUrl']);
+  if(url.protocol!=='https:'||url.hostname!=='tritonstonela.sharepoint.com'||url.username||url.password||url.port||url.hash)
+    throw fail('invalid-response','Unexpected protected download location');
+  const reply=await fetcher(url.href,{method:'GET',signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
+  if(!reply.ok)throw fail('invalid-response','Intune snapshot unavailable');
+  const data=await reply.json();signal?.throwIfAborted();
+  return parseIntuneSnapshot(data);
+}
+
 const positiveAgents=new Set(['mdm','easmdm','intuneclient','configurationmanagerclientmdm','configurationmanagerclientmdmeas','googleclouddevicepolicycontroller']);
 const nonMdmAgents=new Set(['eas','configurationmanagerclient','configurationmanagerclienteas']);
 export function intuneQuickLook(record,result,local){
-  const make=(value,tone,note,filter='review',match=null)=>({value,tone,note,filter,match});
+  const verified=result?.source==='snapshot'&&Number.isFinite(result.time)?' · Verified '+date(new Date(result.time).toISOString()):'';
+  const make=(value,tone,note,filter='review',match=null)=>({value,tone,note:note+verified,filter,match});
   if(!result||result.errorCode)return make('Intune lookup unavailable','attention',result?.note||'Could not verify enrollment');
+  if(result.source==='snapshot'&&(result.stale||Date.now()-result.time>48*3600000))return make('Intune snapshot overdue','attention','Daily verification overdue');
   const s=serial(record.serial),i=imei(record.imei);
   if(!s&&!i)return make('No usable device ID','attention','Serial / IMEI required');
   if(s&&(local.serials.get(s)||[]).length>1||i&&(local.imeis.get(i)||[]).length>1)return make('Device ID needs review','attention','Duplicate portal identifier');
