@@ -1573,6 +1573,7 @@ export async function mountRoster(view, signal, {
   if(canViewAutomation){sections.push('Automation Center');routes.push('automation');}
   if(admin){sections.push('Audit log');routes.push('audit');}
   if(canReviewDelta){sections.push('Delta');routes.push('delta');}
+  if(admin&&!impersonatorReadOnly){sections.push('Utilization Review');routes.push('utilization');}
   const allowedSection=i=>i===1||i===4?canReadEquipment:admin||(assetOperator&&permissions.includes('asset:'+routes[i]));
   const firstAllowed=()=>routes.findIndex((_,i)=>allowedSection(i));
   const navButtons=sections.map((name,i)=>{
@@ -1585,7 +1586,8 @@ export async function mountRoster(view, signal, {
     {label:'Locations',routes:[2]},
     {label:'Planning & Financials',routes:['lifecycle','financials'].map(r=>routes.indexOf(r)),group:true},
     {label:'Administration',routes:['automation','audit'].map(r=>routes.indexOf(r)),group:true},
-    {label:'Reconciliation',routes:[routes.indexOf('delta')],reconciliation:true}
+    {label:'Reconciliation',routes:[routes.indexOf('delta')],reconciliation:true},
+    {label:'Utilization Review',routes:[routes.indexOf('utilization')]}
   ].map(g=>({...g,routes:g.routes.filter(i=>i>=0&&allowedSection(i))})).filter(g=>g.routes.length);
   let reconciliationCount=null;
   function displayReconciliationCount(n){reconciliationCount=n;for(const el of ui.querySelectorAll('[data-rc-count]')){el.textContent=n===null?'':String(n);el.hidden=n===null;} }
@@ -1635,6 +1637,7 @@ export async function mountRoster(view, signal, {
     heading.lastChild.textContent=['Equipment, locations and replacement planning','Browse models or find individual devices','All location labels in the source inventory','Warranty coverage and end-of-life planning','Find equipment by tag, employee or serial number','Inventory workbooks and Dell imports','Acquisition costs and replacement planning','Automation Center · Private GitHub Actions'][i]||'Asset changes, transfers and notes';
     if(section==='Audit log')heading.lastChild.textContent='Administrator view · all equipment activity';
     if(section==='Delta')heading.lastChild.textContent='Source and carrier reconciliation · review only';
+    if(section==='Utilization Review')heading.lastChild.textContent='90-day review calendar · drafts only';
     overview.hidden=mode!=='overview';explorer.hidden=mode!=='assets';sources.hidden=mode!=='sources';
     updateNavigation(i);
     search.value='';for(const [key,input] of Object.entries(selectors))input.value=key==='sort'?'title':'';
@@ -2042,7 +2045,7 @@ export async function mountRoster(view, signal, {
         const generation=loadGeneration;
         const stillCurrent=()=>!signal.aborted&&dialog.open&&generation===loadGeneration&&ready&&!loading&&!preview&&!demo&&!impersonatorReadOnly;
         try{
-          const {renderEmployeeSummary,usageFor,safeRecipient,findVerifiedRecipient}=await import('./employee-equipment-summary.mjs?v=standard-it-review-270102g');
+          const {renderEmployeeSummary,usageFor,safeRecipient,findVerifiedRecipient}=await import('./employee-equipment-summary.mjs?v=utilization-review-270102h');
           const phones=active.some(r=>displayPhone(r.phone)||/^\d{15}$/.test(String(r.imei||'')));
           const [billing,report90,recipientEvidence]=await Promise.all([
             phones?readEmployeeSummaryBilling().catch(()=>null):null,
@@ -2063,7 +2066,7 @@ export async function mountRoster(view, signal, {
               });
             }
             const usage=usageFor(r,billing,records,Date.now(),report90);
-            return {name:(!equipmentModelConflict(r)&&product?.name)||r.model||r.device||r.type||'Equipment',tag:valid(r.tag)?String(r.tag):'',type:r.type||'Equipment',line:String(displayPhone(r.phone)||'').replace(/\D/g,'').slice(-4),usage,photo};
+            return {name:(!equipmentModelConflict(r)&&product?.name)||r.model||r.device||r.type||'Equipment',tag:valid(r.tag)?String(r.tag):'',type:r.type||'Equipment',usage,photo};
           }));
           if(!stillCurrent())return;
           const emails=[...new Set(active.map(r=>safeRecipient(r.employeeDirectoryEmail)).filter(Boolean))];
@@ -3562,6 +3565,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   let usage90Read=null,usage90Generation=-1;
   const usage90Store=qualityReviewStore('att-90-day-usage-current.json');
   const employeeRecipientStore=qualityReviewStore('employee-recipient-verifications.json');
+  const utilizationStore=qualityReviewStore('asset-utilization-reviews-current.json');
   function read90DayUsage(){
     if(!usage90Read||usage90Generation!==loadGeneration){
       usage90Generation=loadGeneration;usage90Read=usage90Store.read().then(saved=>saved?.data||null).catch(e=>{usage90Read=null;throw e;});
@@ -3609,21 +3613,21 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const tools=add(container,'div','','rc-controls rc-tools');const back=add(tools,'button','Back to work queue'),inventoryTools=add(tools,'button','Inventory review files & tools'),wirelessTools=add(tools,'button','Stewardship reports & tools');for(const b of [back,inventoryTools,wirelessTools])b.type='button';
     if(admin&&!impersonatorReadOnly){
       const usageTools=add(tools,'details','','rc-decision');add(usageTools,'summary','90-day carrier usage evidence');
-      const info=add(usageTools,'p','Import a verified line-level 90-day report (Excel, CSV or JSON) containing start and end dates, phone, IMEI, data GB, voice minutes and SMS totals. No estimates are accepted.');
+      const info=add(usageTools,'p','Import a verified line-level 90-day report (Excel, CSV or JSON) containing start and end dates, phone, IMEI and data GB totals. No estimates are accepted.');
       const input=add(usageTools,'input');input.type='file';input.accept='.json,.xlsx,.csv,application/json';input.setAttribute('aria-label','Verified 90-day carrier report');
       const save=add(usageTools,'button','Validate and save usage evidence');save.type='button';save.disabled=true;input.onchange=()=>save.disabled=!input.files?.[0];
       save.onclick=async()=>{
         const file=input.files?.[0];if(!file)return;save.disabled=true;info.textContent='Validating report…';
         try{
           if(file.size>5*1024*1024)throw Error('Report exceeds the maximum size.');
-          const {validate90DayReport,parse90DaySheets}=await import('./employee-equipment-summary.mjs?v=standard-it-review-270102g');
+          const {validate90DayReport,parse90DaySheets}=await import('./employee-equipment-summary.mjs?v=utilization-review-270102h');
           const data=/\.json$/i.test(file.name)?JSON.parse(await file.text()):parse90DaySheets(await readWirelessSheets(file,signal),file.name);const validReport=validate90DayReport(data);
           const prior=await usage90Store.read();await usage90Store.write(data,prior?.etag||null);
           usage90Read=Promise.resolve(data);usage90Generation=loadGeneration;
           info.textContent='Saved '+validReport.lines.length+' verified line totals · '+validReport.start+' to '+validReport.end+'.';input.value='';
         }catch(e){info.textContent=e.message||'Usage report was not saved.';}finally{save.disabled=!input.files?.[0];}
       };
-      void read90DayUsage().then(async data=>{if(!data||!info.isConnected)return;const {validate90DayReport}=await import('./employee-equipment-summary.mjs?v=standard-it-review-270102g');const v=validate90DayReport(data);info.textContent='Saved 90-day source: '+v.source+' · '+v.start+' to '+v.end+' · '+v.lines.length+' verified line totals.';}).catch(()=>{});
+      void read90DayUsage().then(async data=>{if(!data||!info.isConnected)return;const {validate90DayReport}=await import('./employee-equipment-summary.mjs?v=utilization-review-270102h');const v=validate90DayReport(data);info.textContent='Saved 90-day source: '+v.source+' · '+v.start+' to '+v.end+' · '+v.lines.length+' verified line totals.';}).catch(()=>{});
     }
     const prev=add(navRow,'button','Previous'),pos=add(navRow,'span'),next=add(navRow,'button','Next');prev.type=next.type='button';
     const select=step=>{qualityStep=currentStep=step;sourceFilter=step;legacy=null;overview.hidden=false;inv.hidden=wire.hidden=true;back.hidden=true;for(const [k,b] of [['all',all],['inventory',first],['wireless',second],['api',third]])b.setAttribute('aria-pressed',String(k===step));page=0;refresh();};
@@ -3697,7 +3701,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     select(currentStep);
     if(!admin||!ready||demo||impersonatorReadOnly){apiState='unavailable';refresh();return;}
     const generation=loadGeneration;
-    void Promise.all([read90DayUsage(),import('./employee-equipment-summary.mjs?v=standard-it-review-270102g')]).then(([data,module])=>{if(container.isConnected&&!signal.aborted&&generation===loadGeneration){usage90Evidence=data;usage90Assess=module.usageFor;refresh();}}).catch(()=>{});
+    void Promise.all([read90DayUsage(),import('./employee-equipment-summary.mjs?v=utilization-review-270102h')]).then(([data,module])=>{if(container.isConnected&&!signal.aborted&&generation===loadGeneration){usage90Evidence=data;usage90Assess=module.usageFor;refresh();}}).catch(()=>{});
     void Promise.all([quickRead('intune'),quickRead('mdm'),quickRead('abm'),apiStore.read(),quickRead('carrier').catch(()=>null)]).then(([result,workspace,apple,saved,carrier])=>{
       if(!container.isConnected||signal.aborted||generation!==loadGeneration)return;
       if(!result||result.errorCode||[result,workspace,apple].some(r=>!r||r.stale||!Number.isFinite(r.time)||Date.now()-r.time>36*3600000))throw Error('A current successful snapshot from all three APIs is required.');
@@ -3705,6 +3709,83 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const evidence=r=>{const serial=workspaceSerial(r.serial),i=String(r.imei||'').trim(),numeric=/^\d+$/.test(serial)?serial.replace(/^0+/,''):'',devices=[...(result.serials.get(serial)||[]),...(result.imeis.get(i)||[]),...(numeric?result.numericSerials?.get(numeric)||[]:[])];const w=workspace.data.devices[serial],a=apple.data.devices[serial];return [[...new Map(devices.map(d=>[d.id,[d.id,d.serialNumber,d.imei,d.deviceRegistrationState,d.managementAgent]])).values()].sort((x,y)=>x[0].localeCompare(y[0])),w?[w.serialNumber,w.imei,w.enrollmentStatus]:null,a?[a.serialNumber,a.imeis,a.status]:null];};
       carrierEvidence=carrier;apiLookup=lookups;apiCases=apiReviewCases(active,{rowId,lookups,evidence});apiDecisions=readApiDecisions(saved?.data);apiETag=saved?.etag||null;apiState='ready';refresh();
     }).catch(e=>{if(!signal.aborted){apiState='unavailable';apiError=e.message||'API reconciliation could not be opened.';refresh();}});
+  }
+  async function renderUtilization(root){
+    const el=(parent,tag,txt='',cls='')=>{const e=node(tag,txt,cls);parent.append(e);return e;};
+    const box=el(root,'section','','delta-panel reconciliation-center');box.setAttribute('aria-label','IT Asset Utilization Review');
+    el(box,'h2','IT Asset Utilization Review');
+    const status=el(box,'p','Loading assigned equipment and saved review dates…');status.setAttribute('role','status');
+    if(!admin||impersonatorReadOnly||!ready||loading||preview||!coreComplete||demo){status.textContent='Refresh complete inventory before reviewing employees.';return;}
+    const generation=loadGeneration,alive=()=>box.isConnected&&!signal.aborted&&generation===loadGeneration&&section==='Utilization Review';
+    let checkpoint,report,billing,assessment;
+    try{
+      [assessment,checkpoint,report,billing]=await Promise.all([import('./employee-equipment-summary.mjs?v=utilization-review-270102h'),utilizationStore.read(),read90DayUsage().catch(()=>null),readEmployeeSummaryBilling().catch(()=>null)]);
+      if(!alive())return;
+    }catch(e){if(alive())status.textContent='Review dates unavailable. No dates have been assumed or changed. '+(e.message||'');return;}
+    let saved;try{saved=assessment.reviewState(checkpoint?.data);}catch(e){status.textContent=e.message;return;}
+    let etag=checkpoint?.etag||null,busy=false,filter='due',query='';
+    const group=new Map();
+    for(const a of records.filter(inActiveInventory)){
+      if(!hasAssignee(a))continue;
+      const key=a.employeeKey||'raw:'+employeeNameKey(a.person);
+      if(!key||key==='raw:')continue;
+      if(!group.has(key))group.set(key,[]);group.get(key).push(a);
+    }
+    const search=el(box,'input');search.type='search';search.placeholder='Find an employee…';search.setAttribute('aria-label','Find an employee in utilization review');
+    const filters=el(box,'div','','rc-actions');
+    const selectors=[['due','Due / initial / overdue'],['upcoming','Upcoming (7 days)'],['low','Low or zero data'],['all','All employees']];
+    const buttons=selectors.map(([k,label])=>{const b=el(filters,'button',label);b.type='button';b.onclick=()=>{filter=k;draw();};return [k,b];});
+    const result=el(box,'div','','rc-summary');
+    const list=el(box,'div','','rc-queue');
+    let shownDay='',usageDay='',usageCache=new Map();
+    const assignmentDates=new Map([...group].map(([key,assets])=>[key,assessment.assignmentBaseline(assets,assetEvents,employeeNameKey)]));
+    function draw(){
+      if(!alive())return;
+      const now=Date.now();shownDay=assessment.reviewDay(now);
+      if(usageDay!==shownDay){usageDay=shownDay;usageCache=new Map([...group].map(([key,assets])=>[key,assets.map(a=>assessment.employeeActivity(assessment.usageFor(a,billing,records,now,report)))]));}
+      for(const [k,b] of buttons)b.setAttribute('aria-pressed',String(k===filter));
+      const rows=[...group].map(([key,assets])=>{
+        const first=assets[0],name=first.employeeName||first.person;
+        const completed=Object.hasOwn(saved.entries,key)?saved.entries[key]?.completed:null;
+        const assignment=assignmentDates.get(key);
+        const schedule=assessment.reviewSchedule({completed,assignment,now});
+        const identity=assets.some(a=>a.employeeReview)||!first.employeeKey;
+        const usage=usageCache.get(key)||[];
+        const low=usage.filter(u=>u.tone==='low'||u.tone==='zero').length,unknown=usage.filter(u=>u.label==='Data usage unavailable').length;
+        return {key,assets,first,name,completed,assignment,schedule,identity,low,unknown};
+      }).sort((a,b)=>(a.schedule.remaining-b.schedule.remaining)||(b.low-a.low)||a.name.localeCompare(b.name));
+      const due=rows.filter(x=>['initial','due','overdue'].includes(x.schedule.state)).length,upcoming=rows.filter(x=>x.schedule.state==='upcoming').length,low=rows.filter(x=>x.low>0).length;
+      result.replaceChildren();el(result,'strong',rows.length+' employees · '+due+' due / initial / overdue · '+upcoming+' upcoming · '+low+' with low or zero data');
+      el(result,'p','Review calendar as of '+shownDay+' (Eastern). Initial reviews have no verified baseline. No emails are sent or drafted automatically; open a profile to review and create an Outlook draft.');
+      list.replaceChildren();
+      const visible=rows.filter(x=>!query||employeeNameKey(x.name).includes(employeeNameKey(query))).filter(x=>filter==='all'||filter==='due'&&['initial','due','overdue'].includes(x.schedule.state)||filter==='upcoming'&&x.schedule.state==='upcoming'||filter==='low'&&x.low>0);
+      if(!visible.length){el(list,'p','No employees match this view.');return;}
+      for(const x of visible){
+        const card=el(list,'article','','rc-card');const head=el(card,'div','','rc-finding-head');
+        el(head,'h3',x.name);el(head,'span',x.schedule.label,'rc-pill');
+        const details=el(card,'div','','rc-evidence-grid');
+        el(details,'span',x.assets.length+' assigned device'+(x.assets.length===1?'':'s'));
+        el(details,'span',x.schedule.due?'Due '+x.schedule.due+' · day '+x.schedule.days:'No documented review or assignment baseline');
+        el(details,'span',x.low+' low/zero data device'+(x.low===1?'':'s'));
+        if(x.unknown)el(details,'span',x.unknown+' data unavailable');
+        if(x.identity)el(details,'span','Identity needs verification');
+        const actions=el(card,'div','','rc-actions');
+        const open=el(actions,'button','Open employee profile');open.type='button';open.onclick=()=>openAssignedDevices(x.first,x.assets);
+        const done=el(actions,'button','Record completed review');done.type='button';done.disabled=busy||x.identity||!utilizationStore.write;
+        done.onclick=async()=>{
+          if(busy||!alive()||!window.confirm('Record a completed utilization review for '+x.name+' on '+assessment.reviewDay()+'? This starts their next 90-day review cycle. Only do this after the review is complete.'))return;
+          busy=true;draw();status.textContent='Saving completed review…';
+          try{const next=assessment.completeReview(saved,x.key,assessment.reviewDay(),account);etag=await utilizationStore.write(next,etag);saved=next;status.textContent='Review date saved. No email was sent.';}
+          catch(e){status.textContent=e.message||'Review date could not be saved.';}finally{busy=false;draw();}
+        };
+      }
+    }
+    search.oninput=()=>{query=search.value;draw();};
+    status.textContent='Review list is calculated from active assigned equipment and saved review records.';
+    draw();
+    // Update the calendar while open across midnight without background API reads.
+    const timer=setInterval(()=>{if(!alive()){clearInterval(timer);return;}if(assessment.reviewDay()!==shownDay)draw();},60000);
+    signal.addEventListener('abort',()=>clearInterval(timer),{once:true});
   }
   function getReviewCount(){return records.filter(r=>inActiveInventory(r)&&r.conflicts?.length).length;}
   function dashboard(){
@@ -3715,6 +3796,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     const root=node('div','','fleet');
     overview.replaceChildren(root);
     if(canReviewDelta&&!demo&&section==='Delta'){renderDelta(root);return}
+    if(admin&&!impersonatorReadOnly&&!demo&&section==='Utilization Review'){void renderUtilization(root);return}
     if(canViewAutomation&&!demo&&section==='Automation Center'){automation(root);return}
     const add=(parent,tag,txt='',cls='')=>{const el=node(tag,txt,cls);parent.append(el);return el};
     const button=(parent,label,fn,cls='')=>{const b=add(parent,'button',label,cls);b.onclick=fn;return b};
@@ -4030,6 +4112,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         add(b,'span',label);add(b,'strong',complete?String(count):'—');add(b,'small',complete?description:'Waiting for verified inventory');
       };
       if(canReviewDelta&&allowedSection(routes.indexOf('delta'))){const b=button(actionRow,'',()=>go(routes.indexOf('delta')),'asset-dashboard-action rc-dashboard');b.disabled=!complete;const mark=add(b,'span','','rc-target');mark.setAttribute('aria-hidden','true');add(b,'span','Data Reconciliation Center');const count=add(b,'strong',reconciliationCount===null?'':String(reconciliationCount));count.dataset.rcCount='';count.hidden=reconciliationCount===null;add(b,'small','Open outstanding work');}
+      if(admin&&!impersonatorReadOnly&&routes.includes('utilization')){const b=button(actionRow,'',()=>go(routes.indexOf('utilization')),'asset-dashboard-action');b.disabled=!complete;add(b,'span','IT Asset Utilization Review');add(b,'strong','Review');add(b,'small','Upcoming and due employee reviews');}
       if(allowedSection(3)){
         const warrantyLoaded=complete&&!!hardwareRead&&!hardwarePending&&!!dellData&&!dellData.stale;
         const b=button(actionRow,'',()=>{lifeMode='Warranty expirations';go(3);},'asset-dashboard-action');
@@ -4581,7 +4664,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     advanced.firstChild.textContent='Filters and sorting'+(activeFilters?' · '+activeFilters+' active':'');
     quickToolbar.hidden=true;quickColumns.hidden=true;quickLegend.hidden=true;
     if(demo){overview.hidden=false;explorer.hidden=controls.hidden=manager.hidden=sources.hidden=true;status.textContent='';dashboard();return}
-    if(canReviewDelta&&section==='Delta'){overview.hidden=false;explorer.hidden=controls.hidden=manager.hidden=sources.hidden=true;search.hidden=true;availableButton.hidden=true;status.textContent='';dashboard();return;}
+    if((canReviewDelta&&section==='Delta')||(admin&&!impersonatorReadOnly&&section==='Utilization Review')){overview.hidden=false;explorer.hidden=controls.hidden=manager.hidden=sources.hidden=true;search.hidden=true;availableButton.hidden=true;status.textContent='';dashboard();return;}
     const searching=!!search.value.trim(),scoped=section==='Equipment'&&!!equipmentPath,results=searching||mode==='assets'||(scoped&&!!equipmentPath.model);
     overview.hidden=(!scoped&&searching)||mode!=='overview';
     search.placeholder=scope?.historical?'Search retired and disposed devices…':scoped?'Search within selected equipment…':'Search IT assets…';
