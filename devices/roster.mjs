@@ -11,7 +11,8 @@ import {snapshot,serviceEnd,presentDell} from './dell-snapshot.mjs';
 import {monthlyExports, sharePointArchive} from '../knowbe4/history.mjs?v=2';
 import {deviceViewer, deviceViewerStyles} from './device-viewer.mjs?v=verifieddocs261231';
 import {showProductPhoto} from './product-photo-render.mjs?v=applepairs1';
-import {carrierQuickLook,quickMetadata,snapshotQuickLook,consoleShortcut} from './quick-look.mjs?v=270101x';
+import {quickMetadata,snapshotQuickLook,consoleShortcut} from './quick-look.mjs?v=270101x';
+import {parseAttSnapshot,indexAttPortalIdentifiers,attQuickLook} from './att-inventory.mjs?v=270101a';
 import {recentAssetTitle,recentAssetSummary,recentShipmentSummary,makeRecentShipmentMatcher} from './recent-activity.mjs?v=270101a';
 import {readIntuneInventory,indexPortalIdentifiers,intuneQuickLook,intuneDeviceHref} from './intune-inventory.mjs?v=270101a';
 import {labelLink,makeQrCanvas} from '../operations/qr.mjs?v=360261223a';
@@ -1437,7 +1438,7 @@ export async function mountRoster(view, signal, {
   const quickFilters=node('div','','equipment-service-filters');
   const staticSelect=(select,items)=>select.replaceChildren(...items.map(([value,label])=>new Option(label,value)));
   staticSelect(selectors.assignmentStatus,[['','Status: All'],['assigned','Assigned'],['stock','In stock'],['unassigned','Unassigned'],['historical','Retired / disposed']]);
-  staticSelect(selectors.carrier,[['','Carrier: All'],['positive','Recorded active'],['attention','Unverified / review'],['negative','Recorded inactive'],['neutral','No line / Wi-Fi only']]);
+  staticSelect(selectors.carrier,[['','Carrier: All'],['positive','AT&T verified active'],['attention','Unverified / review'],['negative','AT&T verified inactive'],['neutral','No line / Wi-Fi only']]);
   const evidenceOptions=label=>[['',label+': All'],['positive',label==='MDM'?'Enrolled':'Assigned'],['negative',label==='MDM'?'Not enrolled / inactive':'Unassigned / released'],['unmatched','No exact match'],['review','Needs review / stale'],['other','Other recorded status'],['na','Not applicable / assessed']];
   staticSelect(selectors.mdm,evidenceOptions('MDM'));staticSelect(selectors.intune,[['','Intune: All'],['positive','Enrolled'],['negative','Not managed / revoked'],['unmatched','No exact match'],['review','Needs review']]);staticSelect(selectors.abm,evidenceOptions('ABM'));
   const evidenceFields=[];
@@ -4042,6 +4043,8 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 #view .mdl-roster .equipment-intel-row .mdl-device-actions button{min-height:38px;border:1px solid #327cad;border-radius:7px;background:linear-gradient(135deg,#153f68,#0d2b47);color:#edfaff;font-weight:700;box-shadow:none;font-size:12px}
 #view .mdl-roster .equipment-intel-row .mdl-device-actions button:hover{border-color:#75e5ff;background:#1a527b}
 #view .mdl-roster .asset-quick-chip[data-integration="cell"]{--brand:#35c9ff;--surface:#083750;--border:#1b92c8}
+#view .mdl-roster .asset-quick-chip[data-integration="cell"][data-api-pending="true"]{--state:#ff48d7;--border:#ff32cc;box-shadow:0 0 11px #ff32cc77,inset 0 0 15px #ff32cc24}
+#view .mdl-roster .asset-quick-chip[data-integration="cell"][data-api-pending="true"] b{color:#ff65df!important;text-shadow:0 0 7px #ff32cc88;font-weight:850}
 #view .mdl-roster .asset-quick-chip[data-integration="mdm"]{--brand:#c6a4ff;--surface:#311d52;--border:#9061d6}
 #view .mdl-roster .asset-quick-chip[data-integration="apple"]{--brand:#ff8796;--surface:#4a192a;--border:#d5576d}
 #view .mdl-roster .equipment-quick-list .asset-quick-evidence{width:100%;box-sizing:border-box;gap:6px;margin:0;min-width:0}
@@ -4175,7 +4178,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     syncQuickSnapshotGeneration();
     const generation=loadGeneration;
     if(Object.hasOwn(quickSnapshotResults,kind))return Promise.resolve(quickSnapshotResults[kind]);
-    return (kind==='mdm'?readWorkspaceEvidence():kind==='intune'?readIntuneEvidence():readAppleEvidence()).then(result=>{
+    return (kind==='carrier'?readAttEvidence():kind==='mdm'?readWorkspaceEvidence():kind==='intune'?readIntuneEvidence():readAppleEvidence()).then(result=>{
       if(!signal.aborted&&generation===loadGeneration&&admin&&ready&&!preview&&!loading){quickSnapshotResults[kind]=result;}
       return result;
     });
@@ -4183,7 +4186,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
   function quickFilterSnapshots(match){
     syncQuickSnapshotGeneration();
     let pending=false,unavailable=false;
-    for(const kind of ['mdm','intune','abm']){
+    for(const kind of ['carrier','mdm','intune','abm']){
       if(!match[kind])continue;
       if(loading){pending=true;continue;}if(!ready||preview){unavailable=true;continue;}
       if(Object.hasOwn(quickSnapshotResults,kind)){unavailable ||= !quickSnapshotResults[kind];continue;}
@@ -4301,7 +4304,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
       const status=currentQuick.assignmentStatus,carrier=currentQuick.carrier;
       if(status&&recordQuickStatus(r)!==status)return false;
       if(!admin)return true;
-      if(carrier&&carrierQuickLook(r,displayPhone(r.phone)).tone!==carrier)return false;
+      if(carrier&&attQuickLook(r,displayPhone(r.phone),quickSnapshotResults.carrier,attPortalIndex()).tone!==carrier)return false;
       const id=workspaceSerial(r.serial),unique=/^[A-Z0-9-]{4,64}$/.test(id)&&uniqueSerials.get(id)===1;
       if(currentQuick.mdm&&snapshotQuickLook('mdm',r,quickSnapshotResults.mdm,unique,true).filter!==currentQuick.mdm)return false;
       if(currentQuick.intune&&intuneQuickLook(r,quickSnapshotResults.intune,intunePortalIndex()).filter!==currentQuick.intune)return false;
@@ -4469,6 +4472,35 @@ body:has(.life-report) .life-report .life-scale i{display:none}
     return assignmentRoster;
   }
 
+  // Private normalized carrier evidence is read only on demand by the existing
+  // administrator, once per inventory generation. No carrier credentials, public
+  // data files, background polling or account mutations are used here.
+  let attEvidenceRead=null,attEvidenceGeneration=-1,attIndexRecords=null,attIndexVersion=-1,attIndex=null;
+  function attPortalIndex(){
+    if(attIndexRecords!==records||attIndexVersion!==version){attIndexRecords=records;attIndexVersion=version;attIndex=indexAttPortalIdentifiers(records);}
+    return attIndex;
+  }
+  function readAttEvidence(){
+    if(!admin||demo||!ready||loading||preview||signal.aborted)return Promise.resolve(null);
+    const generation=loadGeneration;
+    if(attEvidenceRead&&attEvidenceGeneration===generation)return attEvidenceRead;
+    attEvidenceGeneration=generation;
+    attEvidenceRead=(async()=>{
+      try{
+        const res=await graph(sharedPath('Dell Sync')+'/att-wireless-snapshot.json',await getToken(false));
+        if(res.status===404)return {pending:true};
+        if(!res.ok)throw Error('Carrier evidence unavailable');
+        const url=new URL((await res.json())['@microsoft.graph.downloadUrl']);
+        if(url.protocol!=='https:'||!url.hostname.endsWith('.sharepoint.com')||url.username||url.password)throw Error('Unexpected download location');
+        const reply=await fetch(url,{signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
+        if(!reply.ok)throw Error('Carrier evidence unavailable');
+        const result=parseAttSnapshot(await reply.json());
+        if(signal.aborted||generation!==loadGeneration||!admin||preview||!ready||loading)return null;
+        return result;
+      }catch{return null}
+    })();
+    return attEvidenceRead;
+  }
   let workspaceEvidenceRead=null, workspaceEvidenceGeneration=-1;
   const workspaceSerial=value=>typeof value==='string'?value.trim().toUpperCase():'';
   const workspaceMobile=r=>/phone|tablet|ipad|iphone|android|mobile/i.test([r.type,r.model,r.title].join(' '));
@@ -4681,8 +4713,28 @@ body:has(.life-report) .life-report .life-scale i{display:none}
         row(kind,label,admin?'Evidence unavailable':'Restricted','muted','',kind==='cell'?'unknown':'unknown');
       parent.append(strip);return;
     }
-    const cell=carrierQuickLook(record,number);
-    row('cell','AT&T cellular',cell.value,cell.tone==='neutral'?'muted':cell.tone,cell.note,cell.bars);
+    syncQuickSnapshotGeneration();
+    const cell=attQuickLook(record,number,quickSnapshotResults.carrier,attPortalIndex());
+    const cellChip=row('cell','AT&T cellular',cell.value,cell.tone==='neutral'?'muted':cell.tone,cell.note,cell.bars);
+    cellChip.dataset.apiPending=String(cell.pending===true);
+    const paintCell=resolved=>{
+      state(cellChip,resolved.value,resolved.tone==='neutral'?'muted':resolved.tone,resolved.note);
+      cellChip.dataset.bars=resolved.bars;
+      cellChip.dataset.apiPending=String(resolved.pending===true);
+      const icon=cellChip.querySelector('svg');
+      icon.querySelectorAll('.asset-cell-slash,.asset-cell-question').forEach(e=>e.remove());
+      if(resolved.bars==='off'){
+        const slash=document.createElementNS('http://www.w3.org/2000/svg','path');
+        slash.setAttribute('d','M2 3L30 24');slash.setAttribute('class','asset-cell-slash');icon.append(slash);
+      }else if(resolved.bars==='unknown'){
+        const mark=document.createElementNS('http://www.w3.org/2000/svg','text');
+        mark.setAttribute('x','22');mark.setAttribute('y','11');mark.setAttribute('class','asset-cell-question');mark.textContent='?';icon.append(mark);
+      }
+    };
+    if(cell.tone!=='neutral'&&!Object.hasOwn(quickSnapshotResults,'carrier'))void quickRead('carrier').then(result=>{
+      if(!current())return;
+      paintCell(attQuickLook(record,number,result,attPortalIndex()));
+    });
     const unique=/^[A-Z0-9-]{4,64}$/.test(serial)&&(serialCounts?serialCounts.get(serial):records.filter(r=>workspaceSerial(r.serial)===serial).length)===1;
     for(const [kind,label,applicable] of [['mdm','Workspace ONE',true],['intune','Microsoft Intune',true],['apple','Apple Business Manager',apple]]){
       if(kind==='intune'){
