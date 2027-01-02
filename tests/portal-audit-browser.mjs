@@ -64,7 +64,7 @@ try {
  await page.evaluate(async source=>{
   const {snapshotQuickLook,consoleShortcut}=await import('/devices/quick-look.mjs');
   const {attQuickLook,parseAttSnapshot,indexAttPortalIdentifiers}=await import('/devices/att-inventory.mjs');
-  const {intuneQuickLook,intuneDeviceHref,indexIntuneDevices,indexPortalIdentifiers}=await import('/devices/intune-inventory.mjs');
+  const {intuneQuickLook,intuneDeviceHref,parseIntuneSnapshot,indexPortalIdentifiers}=await import('/devices/intune-inventory.mjs');
   const node=(tag,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e};
   let admin=true,demo=false,ready=true,preview=false,loadGeneration=1,signal={aborted:false};
   const appleAsset=r=>/iphone/i.test(r.model),displayPhone=v=>v||'',workspaceSerial=v=>v?.trim().toUpperCase()||'';
@@ -76,7 +76,7 @@ try {
    carrier:parseAttSnapshot({schema:1,source:'att-mobility-ebonding',complete:true,refreshedUtc:now,lines:[{phone:record.phone,serialNumber:record.serial,imei:record.imei,status:'active',statusVerifiedUtc:now}]}),
    mdm:result({serialNumber:'TEST123',imei:record.imei,enrollmentStatus:'Enrolled'}),
    abm:result({serialNumber:'TEST123',imeis:[record.imei],status:'Assigned'}),
-   intune:{...indexIntuneDevices([{id:'00000000-0000-4000-8000-000000000001',serialNumber:'TEST123',imei:record.imei,managementAgent:'mdm',deviceRegistrationState:'registered',enrolledDateTime:now,lastSyncDateTime:now,complianceState:'compliant'}]),time:Date.now()}
+   intune:parseIntuneSnapshot({schema:1,source:'intune',complete:true,total:1,refreshedUtc:now,devices:[{id:'00000000-0000-4000-8000-000000000001',serialNumber:'TEST123',imei:record.imei,manufacturer:'Apple',model:'iPhone 16 Pro Max',operatingSystem:'iOS',osVersion:'18',managementAgent:'mdm',deviceRegistrationState:'registered',enrolledDateTime:now,lastSyncDateTime:now,complianceState:'compliant',managedDeviceOwnerType:'company'}]})
   };
   const syncQuickSnapshotGeneration=()=>{};
   const quickRead=async kind=>quickSnapshotResults[kind];
@@ -90,6 +90,7 @@ try {
   for(const chip of await chips.all()){
    assert.equal(await chip.locator('b').innerText(),value);
    assert.ok(await chip.locator('.asset-quick-note').isVisible());
+   if(kind==='intune')assert.match(await chip.locator('.asset-quick-note').innerText(),/Verified/);
    assert.equal(await chip.locator('b').evaluate(e=>getComputedStyle(e).color),'rgb(72, 245, 140)');
   }
  }

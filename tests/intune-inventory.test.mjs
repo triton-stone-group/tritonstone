@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readIntuneInventory,indexIntuneDevices,indexPortalIdentifiers,intuneQuickLook,intuneDeviceHref,intuneReadError} from '../devices/intune-inventory.mjs';
+import {readIntuneInventory,readIntuneSnapshot,parseIntuneSnapshot,indexIntuneDevices,indexPortalIdentifiers,intuneQuickLook,intuneDeviceHref,intuneReadError} from '../devices/intune-inventory.mjs';
 const date='2026-12-01T12:00:00Z';
 const id='00000000-0000-4000-8000-000000000001';
 const a={serial:'TEST-123',imei:'123456789012345'};
@@ -107,4 +107,35 @@ test('optional admin token stays separate from the portal identity and cannot es
  await assert.rejects(session.getIntuneInventoryToken(false),e=>e.intuneCode==='session');
  const wrong=make({owner,normalClient,adminClient:{acquireTokenPopup:async()=>({account:{...admin,tenantId:'wrong-tenant'},accessToken:'fixture-other',scopes:[scope]})}});
  await assert.rejects(wrong.getIntuneInventoryToken(true),e=>e.intuneCode==='auth-account');
+});
+
+
+const snapshotFields=['id','serialNumber','imei','manufacturer','model','operatingSystem','osVersion','managementAgent','deviceRegistrationState','enrolledDateTime','lastSyncDateTime','complianceState','managedDeviceOwnerType'];
+const snapshotDevice=d=>Object.fromEntries(snapshotFields.map(k=>[k,d[k]||'']));
+const dailySnapshot=(devices=[device,other],time=Date.now())=>({schema:1,source:'intune',complete:true,total:devices.length,refreshedUtc:new Date(time).toISOString(),devices:devices.map(snapshotDevice)});
+test('protected daily snapshot provides enrollment and verification time without an Intune admin token',async()=>{
+ const data=dailySnapshot();
+ let downloads=0;
+ const result=await readIntuneSnapshot({getMetadata:async()=>response({name:'intune-snapshot.json','@microsoft.graph.downloadUrl':'https://tritonstonela.sharepoint.com/private/snapshot'}),fetcher:async(url,opts)=>{
+  downloads++;assert.equal(new URL(url).hostname,'tritonstonela.sharepoint.com');
+  assert.equal(opts.method,'GET');assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');assert.equal(opts.headers,undefined);
+  return response(data);
+ }});
+ assert.equal(downloads,1);assert.equal(result.count,2);assert.equal(result.source,'snapshot');
+ assert.equal(intuneQuickLook(a,result,local).value,'Enrolled');
+ assert.match(intuneQuickLook(a,result,local).note,/Verified/);
+ assert.equal(intuneQuickLook({serial:'MISSING'},result,local).filter,'unmatched');
+});
+test('stale and incomplete snapshots cannot claim current enrollment or absence',()=>{
+ const stale=parseIntuneSnapshot(dailySnapshot([device],Date.now()-49*3600000));
+ assert.equal(intuneQuickLook(a,stale,local).filter,'review');
+ assert.equal(intuneQuickLook(b,stale,local).filter,'review');
+ assert.match(intuneQuickLook(a,stale,local).note,/overdue.*Verified/);
+ for(const bad of [{...dailySnapshot(),complete:false},{...dailySnapshot(),total:9},dailySnapshot([]),dailySnapshot([device,device]),dailySnapshot([device],Date.now()+3600000),{...dailySnapshot(),source:'other'}])
+  assert.throws(()=>parseIntuneSnapshot(bad));
+});
+test('snapshot download refuses unexpected hosts, broken metadata and embedded credentials',async()=>{
+ for(const url of ['https://evil.sharepoint.com/x','https://tritonstonela.sharepoint.com.evil.invalid/x','http://tritonstonela.sharepoint.com/x','https://fake@tritonstonela.sharepoint.com/x']){
+  await assert.rejects(readIntuneSnapshot({getMetadata:async()=>response({name:'intune-snapshot.json','@microsoft.graph.downloadUrl':url}),fetcher:async()=>assert.fail('Unsafe download attempted')}));
+ }
 });
