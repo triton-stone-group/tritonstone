@@ -52,7 +52,13 @@ export function quickMetadata(record){
     inService:recordedField(record,['in service date','in-service date','date in service','placed in service','service start date','asset in service date'])
   };
 }
-const stamp=t=>new Date(t).toLocaleString('en-US',{dateStyle:'short',timeStyle:'short'});
+const stamp=t=>new Date(t).toLocaleString('en-US',{timeZone:'America/New_York',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+export function workspaceCheckInLabel(raw,now=Date.now()){
+  const seen=evidenceText(raw);if(!seen)return '';
+  if(!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(seen))return 'Check-in timezone unverified';
+  const at=Date.parse(seen);if(!Number.isFinite(at)||at>now+5*60000)return 'Check-in timestamp unverified';
+  return 'Last reported '+stamp(at);
+}
 // The same exact-serial/IMEI evidence powers both the badges and the filters.
 export function snapshotQuickLook(kind,record,result,unique,applicable=true){
   const registry=kind==='apple';
@@ -73,8 +79,8 @@ export function snapshotQuickLook(kind,record,result,unique,applicable=true){
   const remote=registry?(Array.isArray(match.imeis)?match.imeis.map(imei).filter(Boolean):[]):[imei(match.imei)].filter(Boolean);
   if(local&&remote.length&&!remote.includes(local))return make('IMEI mismatch','attention',snapshot,'review');
   const value=evidenceText(registry?match.status:match.enrollmentStatus)||'Not reported';
-  const seen=registry?'':evidenceText(match.lastSeen),seenTime=Date.parse(seen),owner=registry?'':evidenceText(match.ownership);
-  const note=[seen?'Last reported '+(Number.isFinite(seenTime)?stamp(seenTime):seen):'',owner,snapshot].filter(Boolean).join(' · ');
+  const seen=registry?'':workspaceCheckInLabel(match.lastSeen),owner=registry?'':evidenceText(match.ownership);
+  const note=[seen,owner,snapshot].filter(Boolean).join(' · ');
   const positive=registry?/^assigned$/i.test(value):/^enrolled$/i.test(value);
   const negative=registry?/^(?:unassigned|released|not assigned|removed)$/i.test(value):/^(?:unenrolled|un-enrolled|not enrolled|inactive|retired|unmanaged|not managed|enrollment failed|removed|deleted)$/i.test(value);
   return make(value+(result.stale?' · stale':''),result.stale?'attention':positive?'positive':negative?'negative':'neutral',note,result.stale?'review':positive?'positive':negative?'negative':'other');
