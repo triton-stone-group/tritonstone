@@ -167,10 +167,8 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  await tapUI(page.getByRole('button',{name:'Audit history for Fictional Laptop B'}));
  await d.getByText('No activity recorded yet',{exact:true}).waitFor();
  await tapUI(d.getByRole('button',{name:'Close',exact:true}));
- await page.reload();await page.waitForFunction(()=>!document.querySelector('.mdl-actions button')?.disabled);await page.getByRole('button',{name:/^Details for /}).first().waitFor({timeout:15000});const workspace=page.getByRole('combobox',{name:'Asset management workspace'});
- if(await workspace.isVisible())await workspace.selectOption('admin');
- else {const dashboard=page.getByRole('button',{name:'Asset dashboard',exact:true});if(await dashboard.isVisible())await tapUI(dashboard);await tapUI(page.locator('.asset-widget-main[data-asset-destination="automation"]'));}
- await tapUI(page.getByRole('navigation',{name:'Related asset management views'}).getByRole('button',{name:'Audit log',exact:true}));
+ await page.reload();await page.waitForFunction(()=>!document.querySelector('.mdl-actions button')?.disabled);await page.getByRole('button',{name:/^Details for /}).first().waitFor({timeout:15000});const dashboard=page.getByRole('button',{name:'Asset dashboard',exact:true});if(await dashboard.isVisible())await tapUI(dashboard);await tapUI(page.locator('.asset-widget-main[data-asset-destination="administration"]'));
+ await tapUI(page.getByRole('region',{name:'Administration tasks'}).getByRole('button',{name:/^Audit log/}));
  await page.getByRole('heading',{name:'Global asset audit log'}).waitFor();
  await page.getByLabel('Search activity').fill('TEST-101');
  await page.locator('.asset-history-row').first().waitFor();
