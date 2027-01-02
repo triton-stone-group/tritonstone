@@ -30,3 +30,17 @@ test('API fingerprints retain a decision for unchanged identity/status, reopen a
  assert.equal(make([],()=>[{filter:'positive',value:'Enrolled'},{filter:'unmatched',value:'No match'},{filter:'na',value:'Not applicable'}]).length,0);
  assert.throws(()=>readApiDecisions({schema:'triton-api-review-v1',decisions:[['a',{status:'No action needed',note:''}]]}));
 });
+
+test('duplicate records with a corroborated exact IMEI are one work item and preserve each source decision',()=>{
+ const assets=[{id:'a',tag:'1323',serial:'ABC123',imei:'123456789012345',phone:'5550100001'},{id:'b',tag:'1323',serial:'ABC123',imei:'123456789012345',phone:'5550100001'},{id:'c',tag:'1108',serial:'ABC123',imei:'123456789012346'}];
+ const inventory=assets.map(a=>({id:a.id,assetId:a.id}));
+ const q=consolidateReconciliation({assets,inventory,wireless:[{id:'w',asset:'1323',number:'5550100001'}]});
+ assert.equal(q.combined,2);assert.equal(q.raw,4);
+ assert.deepEqual(q.outstanding[0].assetIds,['a','b']);
+ assert.equal(q.outstanding[0].findings.length,3);
+});
+test('shared serial and tag with conflicting IMEIs remain separate; a missing-IMEI row cannot bridge the collision',()=>{
+ const assets=[{id:'a',tag:'100',serial:'ABC123',imei:'123456789012345'},{id:'b',tag:'100',serial:'ABC123',imei:'123456789012346'},{id:'c',tag:'100',serial:'ABC123'}];
+ const q=consolidateReconciliation({assets,inventory:assets.map(a=>({id:a.id,assetId:a.id}))});
+ assert.equal(q.combined,3);
+});
