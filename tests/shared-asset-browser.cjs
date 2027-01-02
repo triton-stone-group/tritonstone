@@ -167,7 +167,10 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  await tapUI(page.getByRole('button',{name:'Audit history for Fictional Laptop B'}));
  await d.getByText('No activity recorded yet',{exact:true}).waitFor();
  await tapUI(d.getByRole('button',{name:'Close',exact:true}));
- await page.reload();await page.waitForFunction(()=>!document.querySelector('.mdl-actions button')?.disabled);await page.getByRole('button',{name:/^Details for /}).first().waitFor({timeout:15000});await tapUI(page.getByRole('button',{name:'Administration',exact:true}));await tapUI(page.getByRole('button',{name:'Audit log',exact:true}));
+ await page.reload();await page.waitForFunction(()=>!document.querySelector('.mdl-actions button')?.disabled);await page.getByRole('button',{name:/^Details for /}).first().waitFor({timeout:15000});const workspace=page.getByRole('combobox',{name:'Asset management workspace'});
+ if(await workspace.isVisible())await workspace.selectOption('admin');
+ else {const dashboard=page.getByRole('button',{name:'Asset dashboard',exact:true});if(await dashboard.isVisible())await tapUI(dashboard);await tapUI(page.locator('.asset-widget-main[data-asset-destination="automation"]'));}
+ await tapUI(page.getByRole('navigation',{name:'Related asset management views'}).getByRole('button',{name:'Audit log',exact:true}));
  await page.getByRole('heading',{name:'Global asset audit log'}).waitFor();
  await page.getByLabel('Search activity').fill('TEST-101');
  await page.locator('.asset-history-row').first().waitFor();
@@ -183,9 +186,9 @@ for(const size of [{width:1440,height:900},{width:390,height:844}]){
  assert.deepEqual(errors,[]);
  console.log('PASS',size,dimensions,'transfer/retirement saved, reopened; global and empty history');
  await page.goto(base+'/?inventory=audit&viewer=1');
- await page.getByRole('button',{name:'Equipment',exact:true}).waitFor();
+ const equipmentViews=page.getByRole('group',{name:'Equipment view'});await equipmentViews.waitFor();
  assert.equal(await page.getByRole('button',{name:'Audit log',exact:true}).count(),0);
- await tapUI(page.getByRole('button',{name:'Equipment',exact:true}));
+ const activeList=equipmentViews.getByRole('button',{name:/^Active Devices/});if(await activeList.isEnabled())await tapUI(activeList);
  try{await page.getByRole('button',{name:'Audit history for Fictional Laptop B'}).waitFor({timeout:20000});}catch(error){console.error('Viewer fixture rendered:',(await page.locator('body').innerText()).slice(0,1800),'Page errors:',errors);throw error;}
  assert.equal(await page.getByRole('button',{name:'Audit history for Fictional Laptop A'}).count(),0,'retired record is not in active equipment');
  await tapUI(page.getByRole('button',{name:'Audit history for Fictional Laptop B'}));
