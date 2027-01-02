@@ -21,7 +21,8 @@ test('legacy asset explorer route uses Equipment list and remains hidden from na
 test('grouped navigation retains route permissions and opens the active equipment list',()=>{
  const source=readFileSync(new URL('../devices/roster.mjs',import.meta.url),'utf8');
  assert.match(source,/label:'Planning & Financials',routes:\['lifecycle','financials'\]/);
- assert.match(source,/label:'Administration',routes:\['automation','audit','delta'\]/);
+ assert.match(source,/label:'Administration',routes:\['automation','audit'\]/);
+ assert.match(source,/label:'Reconciliation',routes:\[routes\.indexOf\('delta'\)\],reconciliation:true/);
  assert.match(source,/advanced\.open=false/);
  assert.match(source,/function openAssignedDevices[\s\S]*?if\(!canReadEquipment\|\|signal\.aborted\)return/);
  assert.match(source,/function openAssignedDevices[\s\S]*?appendGroup\('Active devices',active\)/);
