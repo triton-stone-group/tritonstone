@@ -143,7 +143,7 @@ export function intuneQuickLook(record,result,local){
   const sm=s?result.serials.get(s)||[]:[],im=i?result.imeis.get(i)||[]:[];
   if(sm.length>1||im.length>1||sm.length&&im.length&&sm[0]!==im[0])return make('Intune match needs review','attention','Conflicting or duplicate identifiers');
   const d=sm[0]||im[0]||null;
-  if(!d)return make('No Intune match','negative','Not found in accessible Intune inventory','unmatched');
+  if(!d)return make('No Intune match','attention','Not found in accessible Intune inventory; enrollment not established','unmatched');
   if(s&&serial(d.serialNumber)&&s!==serial(d.serialNumber)||i&&imei(d.imei)&&i!==imei(d.imei))return make('Intune ID mismatch','attention','Serial / IMEI differs');
   const method=sm.length&&im.length?'Serial + IMEI':sm.length?'Serial':'IMEI';
   const agent=d.managementAgent.toLowerCase(),registration=d.deviceRegistrationState.toLowerCase();

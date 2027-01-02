@@ -67,7 +67,7 @@ test('confirmed enrollment is positive and confirmed non-enrollment is negative,
   assert.equal(snapshotQuickLook('mdm',record(),{...result,stale:true},true).tone,'attention');
   assert.equal(snapshotQuickLook('mdm',record(),null,true).tone,'attention');
   const absent=snapshotQuickLook('mdm',record(),{...result,data:{devices:{}}},true);
-  assert.equal(absent.tone,'negative');
+  assert.equal(absent.tone,'attention');
   assert.equal(absent.value,'No exact match');
   assert.match(absent.note,/enrollment not established/);
   const appleResult={time:Date.now(),stale:false,data:{devices:{[serial]:{serialNumber:serial,status:'Released',imeis:[imei]}}}};
@@ -79,4 +79,14 @@ test('console links use verified login and device inventory entry points',()=>{
   assert.equal(new URL(consoleShortcut('mdm',record()).href).hash,'#/Device/List');
   assert.match(consoleShortcut('intune',record()).href,/allDevices$/);
   assert.equal(new URL(consoleShortcut('apple',record()).href).pathname,'/login');
+});
+
+
+test('non-match is not a confirmed negative and conflicting IMEI is flagged',()=>{
+  const ws={time:Date.now(),stale:false,data:{devices:{OTHER123:{serialNumber:'OTHER123',imei,enrollmentStatus:'Enrolled'}}}};
+  assert.equal(snapshotQuickLook('mdm',record(),ws,true).filter,'review');
+  const abm={...ws,data:{devices:{OTHER123:{serialNumber:'OTHER123',imeis:[imei],status:'Assigned'}}}};
+  assert.equal(snapshotQuickLook('apple',record(),abm,true).filter,'review');
+  const normalized={...ws,data:{devices:{[serial]:{serialNumber:'  '+serial.toLowerCase()+' ',imei,enrollmentStatus:'Enrolled'}}}};
+  assert.equal(snapshotQuickLook('mdm',record(),normalized,true).filter,'positive');
 });

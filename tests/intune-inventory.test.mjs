@@ -168,3 +168,9 @@ test('review groups do not infer unenrolled from missing Intune evidence or othe
  assert.deepEqual(Object.values(result).map(rows=>rows.length),[1,1,1,1,1,1]);
  assert.equal(result.computerReview[0],pc);assert.equal(result.otherNoMatch[0],chrome);
 });
+
+
+test('Intune non-match is not evidence of confirmed non-enrollment',()=>{
+ assert.equal(intuneQuickLook(a,snapshot(),local).tone,'attention');
+ assert.equal(intuneQuickLook(a,snapshot(),local).filter,'unmatched');
+});

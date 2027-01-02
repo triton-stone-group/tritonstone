@@ -63,7 +63,12 @@ export function snapshotQuickLook(kind,record,result,unique,applicable=true){
   const id=serial(record.serial),devices=result.data.devices;
   const match=Object.hasOwn(devices,id)?devices[id]:null;
   const snapshot=(registry?'Registry snapshot ':'Snapshot ')+stamp(result.time);
-  if(!match||match.serialNumber!==id)return make(registry?'No exact registry match':'No exact match',result.stale?'attention':'negative',snapshot+(result.stale?' · stale':' · no exact serial match; enrollment not established'),result.stale?'review':'unmatched');
+  if(!match||serial(match.serialNumber)!==id){
+    const localImei=imei(record.imei);
+    const candidates=localImei?Object.values(devices).filter(d=>registry?(Array.isArray(d.imeis)&&d.imeis.some(v=>imei(v)===localImei)):imei(d.imei)===localImei):[];
+    if(candidates.length)return make('Identifier needs review','attention',snapshot+' · IMEI found but serial differs or is ambiguous','review');
+    return make(registry?'No exact registry match':'No exact match','attention',snapshot+(result.stale?' · stale':' · not found in snapshot; enrollment not established'),result.stale?'review':'unmatched');
+  }
   const local=imei(record.imei);
   const remote=registry?(Array.isArray(match.imeis)?match.imeis.map(imei).filter(Boolean):[]):[imei(match.imei)].filter(Boolean);
   if(local&&remote.length&&!remote.includes(local))return make('IMEI mismatch','attention',snapshot,'review');
