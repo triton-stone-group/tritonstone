@@ -21,3 +21,6 @@ assert.equal(planAssetDrafts({...args,intune:null}).plans.length,0);
 assert.equal(planAssetDrafts({...args,records:[{...a,employeeDirectoryEmail:''},{...b,employeeDirectoryEmail:''}]}).plans.length,0);
 assert.equal(planAssetDrafts({...args,intune:{...snapshot,devices:snapshot.devices.map(x=>({...x,lastSyncDateTime:'2027-01-01T12:00:00Z'}))}}).plans.length,0);
 console.log('Scheduled draft planning, grouping, CC, activity and deduplication tests passed');
+const current=planAssetDrafts({...args,checkpoint:null,intune:{...snapshot,devices:snapshot.devices.map(x=>({...x,lastSyncDateTime:'2027-01-01T12:00:00Z'}))}});
+assert.equal(current.counts.current,2);assert.equal(current.counts.evidence,0);assert.equal(current.plans.length,0);
+assert.equal(planAssetDrafts({...args,checkpoint:null}).evidenceReasons['Confirm receipt or placement in service for this assignment.'],2);

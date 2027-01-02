@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {planAssetDrafts,normalizeReviewAssets} from './asset-review-automation.mjs';
 import {monthlyExports} from '../knowbe4/history.mjs';
 import {extractRows} from '../knowbe4/report.mjs';
-import {outlookDraftPayload,reviewDay} from './employee-equipment-summary.mjs';
+import {outlookDraftPayload,reviewDay,findVerifiedRecipient,safeRecipient,usageFor} from './employee-equipment-summary.mjs';
 const base='https://graph.microsoft.com/v1.0',env=process.env,now=Date.now();
 const rootFolder=env.ASSET_ROOT_FOLDER_ID,drive=env.DRIVE_ID;
 const enc=encodeURIComponent;
@@ -61,6 +61,12 @@ try{
   async function named(label,fn){try{return await fn()}catch(e){throw Object.assign(Error(label),{status:e.status,source:label})}}
   async function workbook(id,name){const m=await get('/drives/'+enc(drive)+'/items/'+enc(id));if(m.name!==name||m.parentReference?.id!==rootFolder)throw Error('Workbook source mismatch');return signedBytes(m)}
   async function optionalJson(folder,name){try{return JSON.parse(await signedBytes(await get(itemPath(folder,name))))}catch(e){if(e.status===404)return null;throw e}}
+  async function sourceJson(id,folder,name){
+    if(!id)return optionalJson(folder,name);
+    const meta=await get('/drives/'+enc(drive)+'/items/'+enc(id));
+    if(meta.name!==name||meta.parentReference?.id!==folder)throw Error('Evidence source mismatch');
+    return JSON.parse(await signedBytes(meta));
+  }
   async function children(path){
     let next=path,out=[],seen=new Set();
     while(next){if(seen.has(next)||seen.size>100)throw Error('Invalid list pagination');seen.add(next);const page=await get(next);if(!Array.isArray(page.value))throw Error('Invalid directory');out.push(...page.value);next=page['@odata.nextLink'];}
@@ -73,9 +79,9 @@ try{
   const [mdlBytes,carrierBytes,checkpoint,report,intune,workspace,recipients,archive,folderFiles]=await Promise.all([
     named('MDL workbook',()=>workbook(env.ASSET_MDL_ITEM_ID,'MDL - Todd Staged.xlsx')),
     named('AT&T workbook',()=>workbook(env.ASSET_CARRIER_ITEM_ID,'AT&T List.xlsx')),
-    optionalJson(rootFolder,'asset-utilization-reviews-assets-v2.json'),optionalJson(rootFolder,'att-90-day-usage-current.json'),
+    optionalJson(rootFolder,'asset-utilization-reviews-assets-v2.json'),sourceJson(env.ASSET_USAGE_ITEM_ID,rootFolder,'att-90-day-usage-current.json'),
     optionalJson(env.FOLDER_ID,'intune-snapshot.json'),optionalJson(env.FOLDER_ID,'workspace-one-snapshot.json'),
-    optionalJson(rootFolder,'employee-recipient-verifications.json'),
+    sourceJson(env.ASSET_RECIPIENT_ITEM_ID,rootFolder,'employee-recipient-verifications.json'),
     named('employee directory folder',()=>children('/drives/'+enc(drive)+'/items/'+enc(env.ASSET_DIRECTORY_FOLDER_ID)+'/children?$select=id,name,file,size,lastModifiedDateTime')),
     named('private outbox folder',()=>children('/drives/'+enc(drive)+'/items/'+enc(env.FOLDER_ID)+'/children?$select=id,name,file,size'))
   ]);
@@ -98,6 +104,22 @@ try{
   stage='compute asset-level review';
   const result=planAssetDrafts({...normalized,checkpoint,report,intune,workspace,recipients,claims,now});
   console.log('Review counts (no identifiers): '+JSON.stringify(result.counts));
+  console.log('Evidence gaps (no identifiers): '+JSON.stringify(result.evidenceReasons));
+  console.log('Source availability: '+JSON.stringify({checkpoint:!!checkpoint,carrierLines:report?.lines?.length||0,intune:!!intune,workspace:!!workspace,verifiedRecipients:recipients?.entries?.length||0}));
+  if(mode==='verify'&&env.ASSET_REVIEW_TEST_EMAIL){
+    const email=safeRecipient(env.ASSET_REVIEW_TEST_EMAIL).toLowerCase();
+    const entry=recipients?.entries?.find(e=>safeRecipient(e.email).toLowerCase()===email);
+    if(!email||!entry||!Array.isArray(entry.serials))throw Error('Test profile verification missing');
+    const serials=new Set(entry.serials.map(s=>String(s).trim().toUpperCase()));
+    const matches=result.assessments.filter(x=>serials.has(String(x.asset.serial).trim().toUpperCase()));
+    const assets=matches.map(x=>x.asset);
+    if(matches.length!==serials.size||!findVerifiedRecipient(entry.name,assets,recipients,now))throw Error('Test profile identity mismatch');
+    const items=assets.map(a=>({name:a.model||a.device||a.type||'Equipment',tag:a.tag||'',type:a.type||'Equipment',usage:usageFor(a,null,normalized.records,now,report)}));
+    const png=await render(entry.name,items);
+    const payload=outlookDraftPayload({to:email,subject:'IT equipment review — '+entry.name,body:'Read-only preview test',png});
+    if(payload.ccRecipients?.[0]?.emailAddress?.address!=='mthomas@tritonstone.com'||!payload.attachments?.[0]?.isInline)throw Error('Invalid test draft payload');
+    console.log('Verified profile: '+JSON.stringify({assets:assets.length,states:matches.map(m=>m.review.state),exactCarrier:items.filter(m=>m.usage.exact90).length,inlineGraphic:true,ccVerified:true,eligiblePlans:result.plans.filter(p=>p.to.toLowerCase()===email).length}));
+  }
   if(mode==='verify'){console.log('Read-only verification: no files or drafts written.');process.exit(0);}
   stage='render and queue draft-only requests';
   for(const p of result.plans){

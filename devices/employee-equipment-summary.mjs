@@ -289,21 +289,30 @@ export function assetInactivity({asset,all,checkpoint,assignment,report,intune,w
   if(!key)return gap('Unique asset and verified assignee required.');
   const rec=assetReviewState(checkpoint).entries[key]||{};
   const a=dayNumber(assignment),r=dayNumber(rec.received),n=dayNumber(today);
-  if(r===null||r>n||a!==null&&r<a)return gap('Confirm receipt or placement in service for this assignment.');
-  const c=dayNumber(rec.completed),base=Math.max(r,c!==null&&c>=r&&c<=n?c:r);
+  const receiptVerified=r!==null&&r<=n&&(a===null||r>=a);
+  const knownAssignment=a!==null&&a<=n?a:null;
   const checks=[matchedActivity(asset,intune,now),matchedActivity(asset,workspace,now)].filter(x=>x!==null);
   const last=checks.length?Math.max(...checks):null,lastDay=last===null?null:reviewDay(last);
-  const activityDay=dayNumber(lastDay);
-  const schedule=reviewSchedule({assignment:dayString(Math.max(base,activityDay??base)),now});
-  const use=usageFor(asset,null,all,now,report);
+  const activityDay=dayNumber(lastDay),use=usageFor(asset,null,all,now,report);
   const cellular=!!(phone(asset.phone)||imei(asset.imei));
-  if(use.exact90&&use.dataGB>0){
-    const start=dayNumber(use.cycle.split(' to ')[0]);
-    if(start!==null&&start>=r)return {key,state:'active',label:'Cellular activity reported',days:null,lastDay,usage:use};
-    return gap('Positive cellular data spans a previous assignment; exact current-assignment usage is not verified.');
+  // Positive exact device usage always suppresses an inactivity draft. It does not prove a particular employee used it.
+  if(use.exact90&&use.dataGB>0)return {key,state:'active',label:'Cellular activity reported',days:null,lastDay,usage:use};
+  // A documented assignment or fresh recent device check-in can exclude an early review,
+  // even before receipt is confirmed. Neither is silently recorded as a receipt date.
+  const c=dayNumber(rec.completed),base=receiptVerified?Math.max(r,c!==null&&c>=r&&c<=n?c:r):knownAssignment;
+  const observed=[base,activityDay].filter(v=>v!==null&&v<=n);
+  if(observed.length){
+    const schedule=reviewSchedule({assignment:dayString(Math.max(...observed)),now});
+    if(schedule.state==='current')return {...schedule,key,lastDay,usage:use};
   }
-  if(schedule.state==='current')return {...schedule,key,lastDay,usage:use};
+  if(!receiptVerified)return gap('Confirm receipt or placement in service for this assignment.');
+  const schedule=reviewSchedule({assignment:dayString(Math.max(base,activityDay??base)),now});
   if(last===null)return gap('Fresh matched device check-in evidence is unavailable.');
   if(cellular&&(!use.exact90||use.dataGB!==0))return gap('Exact current 90-day cellular usage is unavailable.');
+  // A recent report ending before today cannot prove inactivity through today;
+  // also require a complete window within this assignment for cellular devices.
+  if(cellular){const [from,to]=use.cycle.split(' to ').map(dayNumber);
+    if(from===null||to===null||from<r||to<n-1)return gap('Current-assignment cellular coverage is incomplete.');
+  }
   return {...schedule,key,lastDay,usage:use,cycle:JSON.stringify([key,rec.received,dayString(base),schedule.due])};
 }

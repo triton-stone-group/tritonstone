@@ -73,7 +73,7 @@ assert.equal(score(deviceB).state,'current');
 assert.equal(score(deviceA,{intune:snapshot('2027-01-01T12:00:00Z')}).state,'current');
 assert.equal(score(deviceA,{intune:snapshot('2026-10-10T12:00:00Z')}).state,'upcoming');
 assert.equal(score(deviceA,{intune:null}).state,'evidence');
-assert.equal(score(deviceA,{assignment:'2026-12-28'}).state,'evidence');
+assert.equal(score(deviceA,{assignment:'2026-12-28'}).state,'current');
 assert.equal(score(deviceA,{intune:snapshot('2027-01-03T12:00:00Z')}).state,'evidence');
 assert.equal(assetAssignmentKey(deviceA,[deviceA,deviceA]),'');
 assert.equal(score(deviceA,{checkpoint:recordAssetReview(checkpoint,kA,'2027-01-02','tester','completed',clock)}).state,'current');
@@ -81,3 +81,11 @@ assert.equal(score(deviceA,{now:clock+86400000}).state,'overdue');
 assert.equal(score(deviceA,{asset:{...deviceA,phone:'5551234567'}}).state,'evidence');
 assert.equal(assetReviewState(null).schema,'triton-asset-inactivity-v2');
 console.log('Asset inactivity policy tests passed');
+
+// Missing manual receipt does not make a currently observed device an evidence exception.
+assert.equal(score(deviceA,{checkpoint:null,intune:snapshot('2027-01-01T12:00:00Z')}).state,'current');
+assert.equal(score(deviceA,{checkpoint:null,intune:snapshot('2026-10-04T12:00:00Z')}).state,'evidence');
+assert.equal(score(deviceA,{checkpoint:null,assignment:'2026-12-28'}).state,'current');
+assert.equal(score(deviceA,{checkpoint:null,intune:null}).state,'evidence');
+assert.equal(assetInactivity({asset:{...device,employeeKey:'employee-one'},all:[{...device,employeeKey:'employee-one'}],checkpoint:null,report,now:clock}).state,'active');
+console.log('Receipt-independent active exclusions and missing evidence guards passed');
