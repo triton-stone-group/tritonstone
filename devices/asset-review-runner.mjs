@@ -58,6 +58,8 @@ try{
     return checked(url,{...options,redirect:'error',headers:{Authorization:'Bearer '+token,...options.headers}},statuses);
   }
   async function get(path){return (await graph(path)).json()}
+  async function named(label,fn){try{return await fn()}catch(e){throw Object.assign(Error(label),{status:e.status,source:label})}}
+  async function workbook(id,name){const m=await get('/drives/'+enc(drive)+'/items/'+enc(id));if(m.name!==name||m.parentReference?.id!==rootFolder)throw Error('Workbook source mismatch');return signedBytes(m)}
   async function optionalJson(folder,name){try{return JSON.parse(await signedBytes(await get(itemPath(folder,name))))}catch(e){if(e.status===404)return null;throw e}}
   async function children(path){
     let next=path,out=[],seen=new Set();
@@ -69,13 +71,13 @@ try{
   if(f.id!==env.FOLDER_ID||f.name!=='Dell Sync'||f.parentReference?.id!==rootFolder||f.parentReference?.driveId!==drive)throw Error('Unexpected private review destination');
   stage='private inventory and activity evidence';
   const [mdlBytes,carrierBytes,checkpoint,report,intune,workspace,recipients,archive,folderFiles]=await Promise.all([
-    signedBytes(await get(itemPath(rootFolder,'MDL - Todd Staged.xlsx'))),
-    signedBytes(await get(itemPath(rootFolder,'AT&T List.xlsx'))),
+    named('MDL workbook',()=>workbook(env.ASSET_MDL_ITEM_ID,'MDL - Todd Staged.xlsx')),
+    named('AT&T workbook',()=>workbook(env.ASSET_CARRIER_ITEM_ID,'AT&T List.xlsx')),
     optionalJson(rootFolder,'asset-utilization-reviews-assets-v2.json'),optionalJson(rootFolder,'att-90-day-usage-current.json'),
     optionalJson(env.FOLDER_ID,'intune-snapshot.json'),optionalJson(env.FOLDER_ID,'workspace-one-snapshot.json'),
     optionalJson(rootFolder,'employee-recipient-verifications.json'),
-    children('/drives/'+enc(drive)+'/root:/NexusTek/KnowBe4:/children?$select=id,name,file,size,lastModifiedDateTime'),
-    children('/drives/'+enc(drive)+'/items/'+enc(env.FOLDER_ID)+'/children?$select=id,name,file,size')
+    named('employee directory folder',()=>children('/drives/'+enc(drive)+'/items/'+enc(env.ASSET_DIRECTORY_FOLDER_ID)+'/children?$select=id,name,file,size,lastModifiedDateTime')),
+    named('private outbox folder',()=>children('/drives/'+enc(drive)+'/items/'+enc(env.FOLDER_ID)+'/children?$select=id,name,file,size'))
   ]);
   const xlsx=await import('../runtime-xlsx.mjs');
   const month=monthlyExports(archive)[0];
@@ -108,4 +110,4 @@ try{
     if(JSON.stringify(verified)!==JSON.stringify(item))throw Error('Queue verification failed');
   }
   console.log('Private draft queue created; workflow does not send or create mail directly.');
-}catch(e){console.error('Stopped at '+stage+': '+e.name+(e.status?' HTTP '+e.status:''));process.exitCode=1;}
+}catch(e){console.error('Stopped at '+stage+': '+e.name+(e.source?' ('+e.source+')':'')+(e.status?' HTTP '+e.status:''));process.exitCode=1;}
