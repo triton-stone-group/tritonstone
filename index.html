@@ -2246,7 +2246,7 @@ function renderOperationsDashboard(view) {
     const key=add(training,'div','','ops-key');
     for(const [name,n,color] of parts)if(n||name!=='Unknown'){const label=add(key,'span');add(label,'i').style.backgroundColor=color;add(label,'span',name+' '+n)}
   },failed(training,trainingStat));
-  track(after(350,()=>import(new URL('devices/roster.mjs?v=compact-equipment-270102',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
+  track(after(350,()=>import(new URL('devices/roster.mjs?v=verified-reconciliation-270102b',portalRoot)).then(m=>m.homeFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal))),data=>{
     fleet.replaceChildren();deviceStat(data.total,'MDL · '+data.locations+' inventory labels');
     const top=data.families;
     for(const [name,n] of top){
@@ -2657,6 +2657,21 @@ async function getIntuneMemoryClient(){
     await client.initialize();return client;
   })();
   return intuneMemoryClient;
+}
+// Outlook draft creation uses only a delegated, on-demand token for the
+// current owner. No Mail.Send scope or send endpoint is used.
+async function createEmployeeOutlookDraft(input,signal){
+  const account=microsoftAccount;
+  const active=()=>{signal?.throwIfAborted();if(!account||account!==microsoftAccount||impersonator||portalAccessMode!=='owner'||employeeMode()||!foldAccessOwner(account)||account.tenantId?.toLowerCase()!==oneDriveConfig.tenantId.toLowerCase()||!sessionExpires||Date.now()>=sessionExpires||portalSessionClosing)throw Error('Sign in with your own Triton portal account.');};
+  active();
+  const request={scopes:['Mail.ReadWrite'],account};
+  let authorization;
+  try{authorization=await microsoft.acquireTokenSilent(request);}
+  catch(error){if(error.name!=='InteractionRequiredAuthError')throw error;authorization=await microsoft.acquireTokenPopup(request);}
+  active();
+  if(!authorization.accessToken||authorization.account?.homeAccountId!==account.homeAccountId||authorization.account?.tenantId?.toLowerCase()!==account.tenantId?.toLowerCase()||!authorization.scopes?.some(s=>s.toLowerCase().split('/').at(-1)==='mail.readwrite'))throw Error('Outlook draft permission or account could not be verified.');
+  const {saveOutlookDraft}=await import(new URL('devices/employee-equipment-summary.mjs?v=verified-270102',portalRoot));active();
+  return saveOutlookDraft({input,token:authorization.accessToken,signal});
 }
 async function getIntuneInventoryToken(interactive,signal) {
   const account=microsoftAccount,tenant=oneDriveConfig.tenantId.toLowerCase();
@@ -3907,7 +3922,7 @@ function render() {
     const signal=resourceRequest.signal,account=microsoftAccount,key=current;
     const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('operations/workspace.css?v=alerts261223',portalRoot).href;view.append(stylesheet);
     const scopedRead=async(name,signal,file)=>{const token=await operationsToken(false,false);signal.throwIfAborted();const r=await readOperations(name,token,signal,file);if(!r.etag&&!r.notCreated)throw Error('Source unavailable');return r.records;};
-    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=compact-equipment-270102',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
+    const readFleet=async signal=>{const m=await import(new URL('devices/roster.mjs?v=verified-reconciliation-270102b',portalRoot));return m.operationsFleet({account:account.username,userId:account.localAccountId,getToken:getSharePointToken},signal);};
     const getDirectoryToken=async interactive=>{
       if(account!==microsoftAccount||!await approvedAccount(account))throw Error('Owner account required');
       const request={scopes:['User.ReadBasic.All'],account};
@@ -4001,14 +4016,14 @@ function render() {
   }
   else if(current==='Device Inventory') {
     const signal = resourceRequest.signal;
-    import(new URL('devices/roster.mjs?v=compact-equipment-270102', portalRoot))
+    import(new URL('devices/roster.mjs?v=verified-reconciliation-270102b', portalRoot))
       .then(async ({mountRoster}) => {
         if (signal.aborted) return;
         let term=portalQueryFor('Device Inventory');
         let qrTag='';try{if(location.hash.startsWith('#asset='))qrTag=decodeURIComponent(location.hash.slice(7)).slice(0,60);}catch{}
         if(qrTag)term=qrTag;
         const detail=new URLSearchParams(location.search).get('detail');
-        await mountRoster(view, signal, {node, loadBranches:assetViewer&&!portalCan('asset:locations')?undefined:inventoryBranches, manageLocations:assetViewer?undefined:manageLocations,locationDocuments:assetViewer?undefined:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getIntuneToken:assetViewer||previewAtMount?undefined:interactive=>getIntuneInventoryToken(interactive,signal), getPersonalToken: assetViewer?undefined:operationsToken, getWorkbookWriteToken:writeForMountedView,impersonatorReadOnly:!!previewAtMount,assetOperator:assetViewer,assetGrants:assetViewer?effectiveGrants():undefined, ...previewIdentity(),initialQuery:term,initialDetail:qrTag?'Equipment':detail,exactTag:!!qrTag,portalRoot,initialNavigation:history.state?.assetView,onAssetNavigate:saveAssetView,registerNavigation:controller=>registerAssetNavigation(controller,signal),loadRecentShipments:assetViewer?undefined:async()=> (await readOperations('Shipment Tracker',await operationsToken(false,false),signal,speedShipFile)).records,openRecentShipment:assetViewer?undefined:tracking=>go('Shipment Tracker',new URLSearchParams({feed:'speedship',activity:'1'}),tracking)});
+        await mountRoster(view, signal, {node, loadBranches:assetViewer&&!portalCan('asset:locations')?undefined:inventoryBranches, manageLocations:assetViewer?undefined:manageLocations,locationDocuments:assetViewer?undefined:target=>appendModuleDocuments(target,'Branch Directory',signal), getToken: getSharePointToken, getIntuneToken:assetViewer||previewAtMount?undefined:interactive=>getIntuneInventoryToken(interactive,signal),createEmployeeOutlookDraft:assetViewer||previewAtMount?undefined:input=>createEmployeeOutlookDraft(input,signal), getPersonalToken: assetViewer?undefined:operationsToken, getWorkbookWriteToken:writeForMountedView,impersonatorReadOnly:!!previewAtMount,assetOperator:assetViewer,assetGrants:assetViewer?effectiveGrants():undefined, ...previewIdentity(),initialQuery:term,initialDetail:qrTag?'Equipment':detail,exactTag:!!qrTag,portalRoot,initialNavigation:history.state?.assetView,onAssetNavigate:saveAssetView,registerNavigation:controller=>registerAssetNavigation(controller,signal),loadRecentShipments:assetViewer?undefined:async()=> (await readOperations('Shipment Tracker',await operationsToken(false,false),signal,speedShipFile)).records,openRecentShipment:assetViewer?undefined:tracking=>go('Shipment Tracker',new URLSearchParams({feed:'speedship',activity:'1'}),tracking)});
       })
       .catch(() => { if (!signal.aborted) view.append(node('p', 'IT Assets could not load. Refresh the portal to retry.')); });
   }
@@ -4057,7 +4072,7 @@ function render() {
       .then(({mountEmployeeSetup})=>{if(signal.aborted)return;mountEmployeeSetup(view,signal,{
         node,loadTrainingVideo,
         loadEquipment:(!assetViewer||portalCan('asset:assets')||portalCan('asset:equipment'))?async childSignal=>{
-          const m=await import(new URL('devices/roster.mjs?v=compact-equipment-270102',portalRoot));
+          const m=await import(new URL('devices/roster.mjs?v=verified-reconciliation-270102b',portalRoot));
           childSignal.throwIfAborted();
           return m.employeeEquipmentFleet({...previewIdentity(),getToken:getSharePointToken},childSignal);
         }:undefined,
@@ -5256,7 +5271,7 @@ async function runPortalSearch(term){
  }
  async function searchAssets(){
   try{
-   const {searchFleet}=await import(new URL('devices/roster.mjs?v=compact-equipment-270102',portalRoot));
+   const {searchFleet}=await import(new URL('devices/roster.mjs?v=verified-reconciliation-270102b',portalRoot));
    const result=await searchFleet({...previewIdentity(),getToken:getSharePointToken},term,signal);
    if(!active())return;
    if(result.total>result.matches.length)limited=true;
