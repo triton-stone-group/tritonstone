@@ -4404,7 +4404,7 @@ body:has(.life-report) .life-report .life-scale i{display:none}
 #view .mdl-roster .asset-widget-main:focus-visible,#view .mdl-roster .asset-widget-shortcut:focus-visible{outline:2px solid var(--widget-accent);outline-offset:2px}
 #view .mdl-roster .asset-management-widget:focus-within,#view .mdl-roster .asset-management-widget:hover{border-color:var(--widget-accent)}
 #view .mdl-roster .location-review-list{scroll-margin-top:150px}
-@container(max-width:960px){#view .mdl-roster .asset-management-widgets{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(max-width:740px){#view .mdl-roster .asset-management-widgets{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container(max-width:680px){#view .mdl-roster .asset-management-widget{padding:10px}#view .mdl-roster .asset-widget-main{min-height:110px}#view .mdl-roster .asset-widget-main strong{font-size:15px}#view .mdl-roster .asset-widget-shortcut{min-height:44px;width:100%}}
 @media(max-width:340px){#view .mdl-roster .asset-management-widgets{grid-template-columns:minmax(0,1fr)}}
 /* Equipment Intelligence: same data and permissions, denser read-only presentation. */
