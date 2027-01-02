@@ -20,12 +20,12 @@ import {renderDeviceConfiguration,verifiedModelDocumentation} from './device-con
 import {openDellConfiguration} from './dell-configuration.mjs?v=private261217';
 import {
   mergeAssets,
-  filterAssets as baseFilterAssets, assetMatcher as baseAssetMatcher, assetResultWindow, fleetSearchResults,
+  filterAssets as baseFilterAssets, assetMatcher as baseAssetMatcher, accountSearchMatcher, assetResultWindow, fleetSearchResults,
   normalize,
   deviceType,
   validEid,
   valid
-} from './inventory-model.mjs?v=approved-names261231';
+} from './inventory-model.mjs?v=account-search-270101b';
 
 const easternDayFormatter=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
 const recentDay = at => easternDayFormatter.format(new Date(at));
@@ -269,7 +269,8 @@ function employeeSearchMatcher(records,query){
 function assetMatcher(records,query){
   if(!String(query||'').trim())return ()=>true;
   const employee=employeeSearchMatcher(records,query);
-  if(employee)return employee;
+  const account=accountSearchMatcher(records,query);
+  if(employee||account)return row=>!!employee?.(row)||!!account?.(row);
   const expanded=records.flatMap(row=>[...new Set([row.person,row.employeeName,...(row.employeeAliases||[])].filter(Boolean))].map(person=>({...row,person})));
   const match=baseAssetMatcher(expanded.length?expanded:records,query);
   return row=>match(row)||[...new Set([row.employeeName,...(row.employeeAliases||[])].filter(Boolean))].some(person=>match({...row,person}));
@@ -1315,7 +1316,7 @@ export async function mountRoster(view, signal, {
     demo=active;demoButton.textContent=active?'Demo on · Exit':'Demo';
     demoButton.setAttribute('aria-pressed',String(active));
     demoFlag.hidden=!demo;freshness.hidden=demo;
-    search.placeholder=demo?'Search demo assets…':'Search IT assets…';
+    search.placeholder=demo?'Search demo assets…':'Search names, usernames, asset tags…';
     search.setAttribute('aria-label',demo?'Search demo assets':'Search inventory');
     search.title=demo?'Search sample tags, years, manufacturers, locations and equipment types':'Search by employee, tag, serial, IMEI, EID, model or location';
     actions.hidden=demo;

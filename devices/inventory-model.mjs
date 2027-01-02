@@ -163,20 +163,62 @@ export function mergeAssets(input) {
 const nameParts = value => fold(value).normalize('NFKD').replace(/\p{M}/gu,'')
   .replace(/['’]/g,'').match(/[\p{L}\p{N}]+/gu) || [];
 
+// Search aliases are read-only: account names are never asset join keys or assignments.
+// Only explicit current username fields from the already-authorized inventory sources
+// are indexed; historical users, free-text notes, and credentials are not consulted.
+const accountColumns=['vmw username','vmware username','workspace one username','workspace one user name','mdm username','device username','device user name','username','user name','user principal name','upn','login name'];
+const searchCompact=value=>nameParts(value).join('');
+// These are naming conventions, not device IDs. Match only an observed current
+// account/assignment label; no hard-coded serials or changes to source records.
+const accountFamilies=[
+  ['indriver1','Indy Driver','IN Driver','Indianapolis Driver'],
+  ['vardcdriver','VA Driver','VARDC Driver','Virginia Driver'],
+  ['osrtestunit','OSR Tester','OSR Test Unit','OSR Test','OSR Test - Activation Pending']
+].map(forms=>({forms,keys:new Set(forms.map(searchCompact))}));
+export function assetAccountAliases(row){
+  const aliases=new Set();
+  const add=value=>{
+    if(typeof value!=='string'||!valid(value)||value.length>150)return;
+    const label=value.trim();aliases.add(label);
+    if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(label))aliases.add(label.split('@')[0]);
+  };
+  for(const source of row.sources||[]){
+    for(const key of accountColumns)add(source.values?.get(key));
+    const sourceName=pick(source,'name','employee name','assigned to');
+    if(sourceName&&searchCompact(sourceName)===searchCompact(row.person))add(pick(source,'work email','work contact: work email','email'));
+  }
+  add(row.employeeDirectoryEmail);
+  const labels=[row.person,row.employeeName,row.device,...aliases].map(searchCompact).filter(Boolean);
+  for(const family of accountFamilies)if(labels.some(label=>family.keys.has(label)))for(const form of family.forms)add(form);
+  return [...aliases];
+}
+export function accountSearchMatcher(records,query){
+  const words=nameParts(query),id=words.join('');
+  if(id.length<2||!/[\p{L}]/u.test(id))return null;
+  const matches=new Set(records.filter(row=>assetAccountAliases(row).some(alias=>{
+    const parts=nameParts(alias),key=parts.join('');
+    // Compact prefixes support typed account names with or without punctuation.
+    return key.startsWith(id)||words.every(word=>parts.some(part=>part.startsWith(word)));
+  })));
+  return matches.size?row=>matches.has(row):null;
+}
+
 export function assetMatcher(records, query) {
   const term=fold(query);
   if(!term)return ()=>true;
   const names=nameParts(term);
+  const accounts=accountSearchMatcher(records,term);
   if(names.length && /^[\p{L}\p{M}\s.,’'-]+$/u.test(term)){
     const assigned=row=>{
       const parts=nameParts(row.person);
       return names.every(word=>parts.includes(word));
     };
-    if(records.some(assigned))return assigned;
+    if(records.some(assigned))return row=>assigned(row)||!!accounts?.(row);
     // Match the start of a name word while it is still being typed.
     const partial=row=>{const parts=nameParts(row.person);return names.every(word=>parts.some(part=>part.startsWith(word)));};
-    if(records.some(partial))return partial;
+    if(records.some(partial))return row=>partial(row)||!!accounts?.(row);
   }
+  if(accounts)return accounts;
   const words=term.split(/\s+/),id=compact(term);
   const required=words.filter(word=>/^[a-z]+$/.test(word)&&records.some(r=>nameParts(r.person).includes(word)));
   return row=>{
