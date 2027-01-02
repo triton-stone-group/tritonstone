@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {usageFor,emailText,employeeActivity,draftEml,safeRecipient,validate90DayReport,parse90DaySheets,findVerifiedRecipient,outlookDraftPayload,saveOutlookDraft} from './employee-equipment-summary.mjs';
+import {usageFor,emailText,employeeActivity,EQUIPMENT_REVIEW_CC,draftEml,safeRecipient,validate90DayReport,parse90DaySheets,findVerifiedRecipient,outlookDraftPayload,saveOutlookDraft} from './employee-equipment-summary.mjs';
 const device={phone:'555-123-4567',imei:'123456789012345',serial:'ABC123'};
 const line={number:'5551234567',imeis:[device.imei],serial:device.serial,cycle:'2026-12-20',usage:[0,0,0]};
 const now=Date.parse('2027-01-02');
@@ -15,8 +15,8 @@ assert.equal(assess(line,{lines:[line, line]},[device]).low,false);
 assert.equal(assess(line,{lines:[line]},[device,device]).low,false);
 assert.equal(safeRecipient('other@example.com'),'');
 const body=emailText('Test Employee',[{name:'Test tablet',management:'Enrolled',usage:assess()}]);
-assert.match(body,/routine IT equipment review/);
-assert.match(body,/Melissa and I/);assert.match(body,/arrange a return if helpful/);assert.ok(body.length<400);assert.doesNotMatch(body,/limited cellular use|Please confirm/);
+assert.match(body,/company-wide equipment review/);
+assert.match(body,/should be returned to IT/);assert.match(body,/return shipping label/);assert.doesNotMatch(body,/Melissa|limited cellular use|when you have a moment/i);
 assert.equal(employeeActivity(assess()).tone,'zero');
 assert.equal(employeeActivity(assess({...line,usage:[.2,0,1]})).tone,'low');
 assert.equal(employeeActivity(assess({...line,usage:[2,50,0]})).tone,'good');
@@ -24,7 +24,7 @@ assert.equal(employeeActivity(assess({...line,usage:[0,null,0]})).tone,'neutral'
 assert.equal(employeeActivity(usageFor({},null,[],now)).label,'No cellular line recorded');
 assert.equal(employeeActivity(assess()).period,'3-month average');
 const eml=draftEml('test@tritonstone.com','Test',body,'data:image/png;base64,AAAA');
-assert.match(eml,/X-Unsent: 1/);assert.match(eml,/To: test@tritonstone.com/);assert.match(eml,/Content-Disposition: attachment/);assert.match(eml,/AAAA/);
+assert.match(eml,/X-Unsent: 1/);assert.match(eml,/To: test@tritonstone.com/);assert.match(eml,/Cc: mthomas@tritonstone.com/);assert.match(eml,/Content-Disposition: attachment/);assert.match(eml,/AAAA/);
 console.log('Equipment summary tests passed');
 
 const report={schema:'triton-att-90-day-v1',source:'Fixture carrier report',start:'2026-10-05',end:'2027-01-02',lines:[{number:device.phone,imei:device.imei,serial:device.serial,dataGB:266/1048576,voiceMinutes:0,smsCount:0}]};
@@ -35,6 +35,7 @@ assert.throws(()=>validate90DayReport({...report,start:'2026-10-06'},now));
 assert.throws(()=>validate90DayReport({...report,lines:[...report.lines,...report.lines]},now));
 assert.equal(findVerifiedRecipient('Test Emp',[device],{schema:'triton-employee-recipient-v1',entries:[{name:'Test Emp',email:'test@tritonstone.com',serials:[device.serial],accountEnabled:true,verifiedAt:'2027-01-02'}]},now).email,'test@tritonstone.com');
 const input={to:'test@tritonstone.com',subject:'Test',body:'a & b',png:'data:image/png;base64,AAAA'};
+assert.equal(outlookDraftPayload(input).ccRecipients[0].emailAddress.address,EQUIPMENT_REVIEW_CC);
 const html=outlookDraftPayload(input).body.content;assert.match(html,/cid:triton-equipment-summary/);assert.ok(html.indexOf('cid:triton-equipment-summary')<html.indexOf('a &amp; b'));assert.match(html,/width="680"/);
 const calls=[];const fetcher=async(url,opts)=>{calls.push([url,opts.method||'GET']);return {ok:true,json:async()=>opts.method==='POST'?{id:'draft1',isDraft:true}:{value:[{name:'equipment-summary.png',contentType:'image/png',contentId:'triton-equipment-summary',isInline:true,size:3}]}}};
 const saved=await saveOutlookDraft({input,token:'fixture',fetcher});assert.equal(saved.id,'draft1');assert.equal(saved.attachmentVerified,true); assert.match(calls[1][0],/\/attachments$/);
